@@ -8,6 +8,7 @@
     "test": "node tools/bdd-runner.mjs features && node samples/validate-samples.mjs",
     "test:samples": "node samples/validate-samples.mjs",
     "test:e2e": "node tests/e2e-chromium.mjs",
+    "test:perf-visual": "node tests/perf-visual-audit.mjs",
     "constraints": "node tools/check-constraints.mjs",
     "compliance": "node tools/check-compliance.mjs",
     "committer": "node tools/check-committer.mjs",

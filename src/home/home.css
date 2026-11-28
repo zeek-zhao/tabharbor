@@ -339,6 +339,12 @@
   margin: 0 auto;
   width: 100%;
 }
+/* 2026-11-28 视觉补验：外层容器为普通块，置顶独立行/chip 轨道/站点网格纵向堆叠；
+   只有内层 .home-site-group > .home-sites 才是网格，避免三块被外层 grid 横向分列。 */
+.home-sites-root {
+  display: block;
+  min-width: 0;
+}
 .home-sites-head {
   display: flex;
   align-items: center;

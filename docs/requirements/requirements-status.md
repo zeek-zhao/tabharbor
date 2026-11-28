@@ -330,6 +330,15 @@ BDD 场景总数：371/371 PASS（365 → +6，feature 42）。门禁：constrai
 | F-156 (5) | 音乐一致性 | 添加自动启用；清除外链保留本地；空状态 CSS；时长分秒<60；cover 默认值；公开候选音源（Archive/Radio/Jamendo 说明）；本地路径边界说明 | 已实现 |
 | F-157 (6) | 设置面板 | 六分页导航 + 深链 + 不丢输入 + 配置字段迁移 + 导入导出覆盖 keymap | 已实现 |
 | F-158 (7) | UI/验证 | 焦点环、prefers-reduced-motion、空/失败态；E2E 新增 3 项真实 DOM 契约；BDD 382/382 | 已实现 |
-| F-159 (8) | 真机验收 | 快捷键矩阵/手势/定位授权/iframe CSP/远程资源/大标签性能仍需解包扩展环境逐项复测（风险清单见执行报告） | 待手工验收 |
+| F-159 (8) | 真机验收 | 快捷键矩阵/手势/定位授权/iframe CSP/远程资源仍需解包扩展 + 账号环境逐项复测；其中大标签性能与分类 chip/置顶视觉已由 F-160 补验覆盖（风险清单见执行报告） | 部分补验（见 F-160） |
+| F-160 (9) | 性能/视觉真机补验 | 新增 `tests/perf-visual-audit.mjs`：500/1000 标签大树注入 storage 走真实 onChanged→render，读生产 perfCounters 单例（整树渲染 16.1/44.9ms、DOM 9580/18580、tabsQuery 1、longTasks 0、选中 renders=0 局部更新）；主页宽屏/窄屏截图与 DOM 契约（置顶独立行/chip 单行/6 列/单列回退）；修复外层 `#homeSites` 误带 `.home-sites` grid 导致三块横向分列的真实布局缺陷 | 已实现（真机实测） |
 
 BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：constraints/compliance/format:check/committer/contrast 0 命中；真机 Chromium E2E 全绿（含新增 3 项 DOM 契约）；CI [run 46163048238](https://github.com/zeek-zhao/tabharbor/actions/runs/46163048238) 一次通过（b952811）。红线：无 C11/C12 白名单变更、无新增权限、未注入内容脚本、未读书签/历史。
+
+## 23. 2026-11-28 性能/视觉真机补验（F-160）
+
+- 脚本：`tests/perf-visual-audit.mjs`（命令 `npm run test:perf-visual`），复用真机扩展加载，证据 `evidence/perf-visual-audit.json` + 两张截图。
+- 性能实测（HeadlessChrome 159，本机）：500 标签整树渲染 16.1ms / 1000 标签 44.9ms（均 <50ms 长任务阈值）、DOM 9580/18580、每树 tabsQuery 1 次、longTasks 0；折叠分组 20.8/38.5ms；选中叶子 renders=0（局部 class 更新，未重建整树）。
+- 视觉实测：宽屏 1440×900 三栏布局、分类 chip 9 个单行、选中态存在、置顶独立行在 chip 轨道之前、站点网格 6 列；窄屏 900×900 回退单列、chip 仍单行、无横向溢出。`scrollbar-width: thin`（细滚动条，非完全隐藏，如实记录）。
+- 修复：补验发现外层容器 `#homeSites` 误带 `.home-sites`（display:grid），把置顶行/chip 轨道/站点网格三块横向分列（截图中竖排错乱）。改为专用 `.home-sites-root`（block），仅内层网格保留 `.home-sites`，三块恢复纵向堆叠。
+- 诚实边界：大树以模型数据注入触发渲染，未创建 1000 个真实浏览器标签；headless 实测值不等同用户真机手感，不覆盖账号/定位/第三方 iframe 环境项。

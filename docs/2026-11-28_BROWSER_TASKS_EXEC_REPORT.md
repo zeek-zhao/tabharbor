@@ -48,5 +48,5 @@
 3. 天气定位授权弹窗 / 拒绝 / 超时 / 关闭页面后重开 / 手动城市回退四条路径。
 4. 第三方音乐 iframe 的 CSP / X-Frame-Options / CORS / MIME / 自动播放策略。
 5. 远程壁纸/封面图片的加载与超时回退。
-6. 500/1000 标签下的真实卡顿时长、长任务、DOM 节点数与 tabs.query 次数（`perfCounters` 已埋点，需真机采集）。
-7. 分类 chip 大屏选中态/间距/滚动条隐藏、窄屏单列回退的视觉复核。
+6. ~~500/1000 标签下的真实卡顿时长、长任务、DOM 节点数与 tabs.query 次数~~ → **已补验（2026-11-28）**：`npm run test:perf-visual` 真机实测 500/1000 标签整树渲染 16.1/44.9ms、longTasks 0、tabsQuery 各 1 次、DOM 9580/18580，详见 `evidence/perf-visual-audit.json`。
+7. ~~分类 chip 大屏选中态/间距/滚动条隐藏、窄屏单列回退的视觉复核~~ → **已补验（2026-11-28）**：宽/窄屏截图与 DOM 契约全绿，并修复外层容器误带 grid 导致三块横向分列的布局缺陷；滚动条为 `thin`（细滚动条，非完全隐藏）。详见 `docs/2026-11-28_PERF_VISUAL_AUDIT_REPORT.md`。

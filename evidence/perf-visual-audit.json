@@ -1,0 +1,101 @@
+{
+  "generatedAt": "2026-11-28T17:43:20.882Z",
+  "headless": true,
+  "boundary": "真机 Chromium + 真实 MV3 扩展；perfCounters 为生产埋点单例；大树以模型数据注入 storage 触发展示，非真实浏览器标签。headless 实测值不等同用户真机手感。",
+  "performance": [
+    {
+      "leafCount": 500,
+      "renderedLeaves": 500,
+      "modelCounts": {
+        "windows": 4,
+        "groups": 20,
+        "tabs": 500
+      },
+      "render": {
+        "domNodes": 9580,
+        "tabsQuery": 1,
+        "storageWrites": 0,
+        "renders": 1,
+        "longTasks": 0,
+        "lastRenderMs": 16.09999990463257,
+        "maxRenderMs": 16.09999990463257
+      },
+      "fold": {
+        "domNodes": 9130,
+        "tabsQuery": 0,
+        "storageWrites": 0,
+        "renders": 1,
+        "longTasks": 0,
+        "lastRenderMs": 20.800000190734863,
+        "maxRenderMs": 20.800000190734863
+      },
+      "select": {
+        "domNodes": 0,
+        "tabsQuery": 0,
+        "storageWrites": 0,
+        "renders": 0,
+        "longTasks": 0,
+        "lastRenderMs": 0,
+        "maxRenderMs": 0
+      }
+    },
+    {
+      "leafCount": 1000,
+      "renderedLeaves": 1000,
+      "modelCounts": {
+        "windows": 4,
+        "groups": 20,
+        "tabs": 1000
+      },
+      "render": {
+        "domNodes": 18580,
+        "tabsQuery": 1,
+        "storageWrites": 0,
+        "renders": 1,
+        "longTasks": 0,
+        "lastRenderMs": 44.90000009536743,
+        "maxRenderMs": 44.90000009536743
+      },
+      "fold": {
+        "domNodes": 17680,
+        "tabsQuery": 0,
+        "storageWrites": 0,
+        "renders": 1,
+        "longTasks": 0,
+        "lastRenderMs": 38.5,
+        "maxRenderMs": 38.5
+      },
+      "select": {
+        "domNodes": 0,
+        "tabsQuery": 0,
+        "storageWrites": 0,
+        "renders": 0,
+        "longTasks": 0,
+        "lastRenderMs": 0,
+        "maxRenderMs": 0
+      }
+    }
+  ],
+  "visual": {
+    "wide": {
+      "chipCount": 9,
+      "chipSingleLine": true,
+      "activeChip": true,
+      "pinnedBeforeChips": true,
+      "pinnedCount": 2,
+      "siteGridCols6": true,
+      "siteGridClass": "home-sites cols-6",
+      "homeGridTriple": true,
+      "chipScrollbar": "thin"
+    },
+    "narrow": {
+      "chipSingleLine": true,
+      "homeGridSingle": true
+    },
+    "screenshots": [
+      "evidence/perf-visual-home-wide.png",
+      "evidence/perf-visual-home-narrow.png"
+    ]
+  },
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"
+}
