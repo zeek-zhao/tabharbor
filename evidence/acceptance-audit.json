@@ -1,0 +1,109 @@
+{
+  "generatedAt": "2026-11-28T19:45:07.362Z",
+  "headless": true,
+  "boundary": "真机 Chromium + 真实 MV3 扩展；定位四分支用可控 geolocation stub 覆盖（opaque origin 无法 grant），并记录真实静默授权结论；iframe/壁纸用注定失败 URL 验证兜底。",
+  "geolocation": {
+    "realPermission": {
+      "state": "granted",
+      "hasApi": true
+    },
+    "success": {
+      "name": "success",
+      "expect": "写入坐标并切 location 模式",
+      "state": {
+        "hint": "",
+        "err": "",
+        "errHidden": true,
+        "cardHidden": true,
+        "retryHidden": false,
+        "mode": "location",
+        "latitude": 39.9,
+        "longitude": 116.4
+      }
+    },
+    "denied": {
+      "name": "denied",
+      "expect": "定位被拒绝提示",
+      "state": {
+        "hint": "定位被拒绝：请在浏览器地址栏的权限图标中允许位置访问，或改用手动城市。",
+        "err": "定位被拒绝：请在浏览器地址栏的权限图标中允许位置访问，或改用手动城市。",
+        "errHidden": false,
+        "cardHidden": false,
+        "retryHidden": false,
+        "mode": "location",
+        "latitude": null,
+        "longitude": null
+      }
+    },
+    "unavailable": {
+      "name": "unavailable",
+      "expect": "设备不可用提示",
+      "state": {
+        "hint": "无法获取位置（设备或系统不可用），请稍后重试或改用手动城市。",
+        "err": "无法获取位置（设备或系统不可用），请稍后重试或改用手动城市。",
+        "errHidden": false,
+        "cardHidden": false,
+        "retryHidden": false,
+        "mode": "location",
+        "latitude": null,
+        "longitude": null
+      }
+    },
+    "timeout": {
+      "name": "timeout",
+      "expect": "定位超时提示",
+      "state": {
+        "hint": "定位超时，请重试或改用手动城市。",
+        "err": "定位超时，请重试或改用手动城市。",
+        "errHidden": false,
+        "cardHidden": false,
+        "retryHidden": false,
+        "mode": "location",
+        "latitude": null,
+        "longitude": null
+      }
+    },
+    "noApi": {
+      "name": "noApi",
+      "expect": "环境不支持提示",
+      "state": {
+        "hint": "当前环境不支持定位，请改用手动城市。",
+        "err": "当前环境不支持定位，请改用手动城市。",
+        "errHidden": false,
+        "cardHidden": false,
+        "retryHidden": false,
+        "mode": "location",
+        "latitude": null,
+        "longitude": null
+      }
+    }
+  },
+  "keymap": {
+    "firstFocused": true,
+    "secondFocused": true,
+    "focusPanelFired": true,
+    "sideMsgs": [
+      {
+        "type": "tabharbor:open-side-panel"
+      }
+    ]
+  },
+  "iframe": {
+    "cardHidden": false,
+    "hasIframe": true,
+    "iframeAttrs": {
+      "loading": "lazy",
+      "referrerpolicy": "no-referrer",
+      "allow": "autoplay; encrypted-media"
+    },
+    "fallbackBtn": true
+  },
+  "wallpaper": {
+    "mode": "gradient",
+    "hasImage": false,
+    "hasGradient": true
+  },
+  "sidepanel": {
+    "hasSidePanelApi": true
+  }
+}

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-28T17:43:20.882Z",
+  "generatedAt": "2026-11-28T19:46:04.710Z",
   "headless": true,
   "boundary": "真机 Chromium + 真实 MV3 扩展；perfCounters 为生产埋点单例；大树以模型数据注入 storage 触发展示，非真实浏览器标签。headless 实测值不等同用户真机手感。",
   "performance": [
@@ -17,8 +17,8 @@
         "storageWrites": 0,
         "renders": 1,
         "longTasks": 0,
-        "lastRenderMs": 16.09999990463257,
-        "maxRenderMs": 16.09999990463257
+        "lastRenderMs": 18.5,
+        "maxRenderMs": 18.5
       },
       "fold": {
         "domNodes": 9130,
@@ -26,8 +26,8 @@
         "storageWrites": 0,
         "renders": 1,
         "longTasks": 0,
-        "lastRenderMs": 20.800000190734863,
-        "maxRenderMs": 20.800000190734863
+        "lastRenderMs": 20.700000286102295,
+        "maxRenderMs": 20.700000286102295
       },
       "select": {
         "domNodes": 0,
@@ -53,8 +53,8 @@
         "storageWrites": 0,
         "renders": 1,
         "longTasks": 0,
-        "lastRenderMs": 44.90000009536743,
-        "maxRenderMs": 44.90000009536743
+        "lastRenderMs": 47.5,
+        "maxRenderMs": 47.5
       },
       "fold": {
         "domNodes": 17680,
@@ -62,8 +62,8 @@
         "storageWrites": 0,
         "renders": 1,
         "longTasks": 0,
-        "lastRenderMs": 38.5,
-        "maxRenderMs": 38.5
+        "lastRenderMs": 40.39999961853027,
+        "maxRenderMs": 40.39999961853027
       },
       "select": {
         "domNodes": 0,

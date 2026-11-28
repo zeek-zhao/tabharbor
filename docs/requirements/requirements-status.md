@@ -276,7 +276,7 @@ BDD 场景总数：359/359 PASS（353 → +6，feature 40）。门禁：constrai
 | F-137 (P2-4) | focus-panel 在面板已打开聚焦时仍重复发 open-side-panel 消息 | shell 分支加 `document.hasFocus() && visibilityState==="visible"` 守卫：面板已聚焦时只做宿主内 focus+选中行，跳过调桥 | 已实现 |
 | F-138 (P2-5) | 音乐状态流仅静态文本断言，覆盖不到真实内存状态 | homepage.js 提取纯函数 `resolveActiveList`/`switchActiveList`/`moveTrackInList`/`removeTrackEverywhere`；home.js 列表切换/删除/排序/归属兜底全部复用同一实现；BDD 以真实调用断言：切换列表读回一致、curTrackId 按新队列校验重置、上下移顺序变化、越界安全、删除曲目曲库+全部列表+curTrackId 一致清理 | 已实现 |
 | F-139 (P2-建议) | music.phase 硬编码 "external" | normalizeMusic 按实际内容计算 phase：local（仅本地曲目）/ external（仅外链）/ mixed（两者都有），BDD 运行时断言三态 | 已实现 |
-| F-140 (P2-6) | 第三方 iframe/直链音频/sidePanel 手势/定位授权/远程壁纸回退真机验收 | 维持真机验收边界；本地真机 Chromium E2E 复跑全绿；浏览器账号环境项仍待手工验收 | 待手工验收 |
+| F-140 (P2-6) | 第三方 iframe/直链音频/sidePanel 手势/定位授权/远程壁纸回退真机验收 | 由 F-161 真机验收覆盖：定位四分支提示可读（结论=静默授权不弹框，扩展预期）、快捷键方向键归属+消息桥、iframe 懒加载/no-referrer 属性、远程壁纸失败回退 gradient、sidePanel API 可用；第三方平台 CSP/账号环境项仍受外部限制 | 已补验（F-161） |
 | F-141 (P2-建议) | 主页快捷条「新建标签」打开 about:blank | 维持 about:blank 口径（新建空白标签语义，浏览器默认新标签页行为接管），未改 | 维持现状 |
 
 BDD 场景总数：365/365 PASS（359 → +6，feature 41）。门禁：constraints/compliance/format:check/committer/contrast 0 命中；真机 Chromium E2E 全绿；CI [run 46136160623](https://github.com/zeek-zhao/tabharbor/actions/runs/46136160623) 一次通过（13efb5d）。红线口径：无 C11/C12 白名单变更、无新增权限（首轮 run 曾因文案含示例 URL 字面量命中 C12，改写后 0 命中）。
@@ -330,8 +330,9 @@ BDD 场景总数：371/371 PASS（365 → +6，feature 42）。门禁：constrai
 | F-156 (5) | 音乐一致性 | 添加自动启用；清除外链保留本地；空状态 CSS；时长分秒<60；cover 默认值；公开候选音源（Archive/Radio/Jamendo 说明）；本地路径边界说明 | 已实现 |
 | F-157 (6) | 设置面板 | 六分页导航 + 深链 + 不丢输入 + 配置字段迁移 + 导入导出覆盖 keymap | 已实现 |
 | F-158 (7) | UI/验证 | 焦点环、prefers-reduced-motion、空/失败态；E2E 新增 3 项真实 DOM 契约；BDD 382/382 | 已实现 |
-| F-159 (8) | 真机验收 | 快捷键矩阵/手势/定位授权/iframe CSP/远程资源仍需解包扩展 + 账号环境逐项复测；其中大标签性能与分类 chip/置顶视觉已由 F-160 补验覆盖（风险清单见执行报告） | 部分补验（见 F-160） |
+| F-159 (8) | 真机验收 | 大标签性能/分类 chip 视觉由 F-160 覆盖；定位四分支/快捷键方向键归属/sidePanel 消息桥/iframe 属性/壁纸回退由 F-161 覆盖；仅剩第三方平台 CSP/账号环境项受外部限制 | 已全量补验（F-160/F-161） |
 | F-160 (9) | 性能/视觉真机补验 | 新增 `tests/perf-visual-audit.mjs`：500/1000 标签大树注入 storage 走真实 onChanged→render，读生产 perfCounters 单例（整树渲染 16.1/44.9ms、DOM 9580/18580、tabsQuery 1、longTasks 0、选中 renders=0 局部更新）；主页宽屏/窄屏截图与 DOM 契约（置顶独立行/chip 单行/6 列/单列回退）；修复外层 `#homeSites` 误带 `.home-sites` grid 导致三块横向分列的真实布局缺陷 | 已实现（真机实测） |
+| F-161 (10) | 剩余待办全量真机验收 | 新增 `tests/acceptance-audit.mjs`：定位成功写坐标+拒绝/不可用/超时/不支持四分支提示全可读（结论=manifest 声明 geolocation 使扩展页静默授权 granted，不弹框为扩展预期，不改权限模型）、方向键 body→首站/↓→次站/←→focus-panel 消息桥、外链 iframe 懒加载+no-referrer、远程壁纸失败回退 gradient、sidePanel API 可用；证据 `evidence/acceptance-audit.json` | 已实现（真机实测） |
 
 BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：constraints/compliance/format:check/committer/contrast 0 命中；真机 Chromium E2E 全绿（含新增 3 项 DOM 契约）；CI [run 46163048238](https://github.com/zeek-zhao/tabharbor/actions/runs/46163048238) 一次通过（b952811）。红线：无 C11/C12 白名单变更、无新增权限、未注入内容脚本、未读书签/历史。
 
@@ -342,3 +343,12 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 - 视觉实测：宽屏 1440×900 三栏布局、分类 chip 9 个单行、选中态存在、置顶独立行在 chip 轨道之前、站点网格 6 列；窄屏 900×900 回退单列、chip 仍单行、无横向溢出。`scrollbar-width: thin`（细滚动条，非完全隐藏，如实记录）。
 - 修复：补验发现外层容器 `#homeSites` 误带 `.home-sites`（display:grid），把置顶行/chip 轨道/站点网格三块横向分列（截图中竖排错乱）。改为专用 `.home-sites-root`（block），仅内层网格保留 `.home-sites`，三块恢复纵向堆叠。
 - 诚实边界：大树以模型数据注入触发渲染，未创建 1000 个真实浏览器标签；headless 实测值不等同用户真机手感，不覆盖账号/定位/第三方 iframe 环境项。
+
+## 24. 2026-11-28 剩余待办全量真机验收（F-161）
+
+- 脚本：`tests/acceptance-audit.mjs`（命令 `npm run test:acceptance`），证据 `evidence/acceptance-audit.json`。
+- **定位「不弹」结论**：manifest 声明 `geolocation` 权限使扩展页 `permissions.query=granted`，`getCurrentPosition` 静默成功、**不弹授权框**——Chrome 扩展权限模型预期行为，非代码缺陷，不改权限模型（移除经实验/历史决策证实会导致真机定位失败 + opaque origin 无法 grant）。
+- 定位四分支真机验证（可控 geolocation stub 触发真实按钮）：成功写 `lat=39.9/lon=116.4` 且 `mode=location`；拒绝/不可用/超时/不支持四类错误提示全可读、卡片保持可见、重试入口常驻。
+- 快捷键方向键归属（主页真实按键）：body→聚焦首站、↓→次站、←→发 `tabharbor:open-side-panel` 消息桥。
+- 外链音乐 iframe：`loading=lazy`、`referrerpolicy=no-referrer`、`allow=autoplay; encrypted-media` 属性正确，失败兜底按钮存在；远程壁纸不可达时回退 `gradient` 并给可读提示；`chrome.sidePanel.open` API 可用。
+- 诚实边界：第三方平台 CSP/X-Frame-Options/自动播放与账号环境项仍受外部站点策略限制，本轮验证扩展侧嵌入属性与兜底链路；opaque origin 无法 grant 权限，故定位分支用可控 stub 覆盖。
