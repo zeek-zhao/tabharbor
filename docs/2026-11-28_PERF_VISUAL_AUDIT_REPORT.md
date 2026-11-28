@@ -54,3 +54,4 @@
 - `npm run test:perf-visual`：补验脚本 PASS（性能阈值 + 视觉 DOM 契约全绿）。
 - 六项门禁（test / constraints / compliance / format:check / committer / contrast）：0 命中。
 - 真机 Chromium E2E（`npm run test:e2e`）：回归全绿。
+- CI：[run 46172169767](https://github.com/zeek-zhao/tabharbor/actions/runs/46172169767) 一次通过（`c78f617`，test + e2e 双 job success）。
