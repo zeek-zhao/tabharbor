@@ -152,22 +152,89 @@ export function normalizeBeforeWrite(kind, value) {
   return value;
 }
 
+/* ---------- 写入结果与失败反馈（A3：禁止静默丢弃批次） ---------- */
+// 写失败不再让调用方静默以为「已保存」：批次回写 pending + 记录 lastWriteResult +
+// 通知 onWriteError 订阅方（UI 弹可读提示）。不抛异常是为了避免 30+ 处 fire-and-forget
+// 调用产生未捕获拒绝；调用方与测试统一经 getLastWriteResult() / onWriteError 读取明确结果。
+export class WriteValidationError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "WriteValidationError";
+  }
+}
+
+let lastWriteResult = { ok: true, error: null, keys: [] };
+const writeErrorHandlers = new Set();
+
+export function getLastWriteResult() {
+  return lastWriteResult;
+}
+export function onWriteError(handler) {
+  writeErrorHandlers.add(handler);
+  return () => writeErrorHandlers.delete(handler);
+}
+// 供测试/诊断读取尚未落库的键（正常情况为空）。
+export function getPendingKeys() {
+  return [...pending.keys()];
+}
+
+/* ---------- 写前结构校验（A3：校验失败不进入 pending 批次） ---------- */
+function validateBeforeWrite(kind, value) {
+  if (kind === "trash") {
+    if (!Array.isArray(value)) throw new WriteValidationError("回收站必须是数组");
+    return;
+  }
+  if (kind === "settings" || kind === "bounds" || kind === "model") {
+    if (!isPlainObject(value)) throw new WriteValidationError(`${kind} 必须是对象`);
+  }
+}
+
 /* ---------- 合并写入（同一 tick 内多次写合并为一次 set） ---------- */
 const pending = new Map(); // key -> value（本批次待写）
 let flushPromise = null;
 
+async function flushBatch(chromeApi) {
+  // 循环到 pending 为空：flush 期间新排入的写入不会被本次快照漏掉。
+  while (pending.size) {
+    const out = Object.fromEntries(pending);
+    pending.clear();
+    markPerf("storageWrites");
+    try {
+      await chromeApi.storage.local.set(out);
+      lastWriteResult = { ok: true, error: null, keys: Object.keys(out) };
+    } catch (error) {
+      // 失败回退：未落库批次写回 pending（此后新写入的同名键优先，不被旧值覆盖）。
+      for (const [k, v] of Object.entries(out)) if (!pending.has(k)) pending.set(k, v);
+      lastWriteResult = { ok: false, error, keys: Object.keys(out) };
+      for (const handler of writeErrorHandlers) {
+        try {
+          handler(lastWriteResult);
+        } catch {
+          // 订阅方异常不影响其他订阅方与后续重试
+        }
+      }
+      return lastWriteResult;
+    }
+  }
+  return lastWriteResult;
+}
+
 function scheduleWrite(batch, chromeApi = globalThis.chrome) {
   for (const [k, v] of Object.entries(batch)) pending.set(k, v);
   if (!flushPromise) {
-    flushPromise = Promise.resolve().then(async () => {
-      const out = Object.fromEntries(pending);
-      pending.clear();
-      flushPromise = null;
-      markPerf("storageWrites");
-      await chromeApi.storage.local.set(out);
-    });
+    flushPromise = Promise.resolve()
+      .then(() => flushBatch(chromeApi))
+      .finally(() => {
+        flushPromise = null;
+      });
   }
   return flushPromise;
+}
+
+// 显式冲刷：测试与「失败后重试」入口用；返回本次写入结果。
+export async function flushPending(chromeApi = globalThis.chrome) {
+  await scheduleWrite({}, chromeApi);
+  return lastWriteResult;
 }
 
 /* ---------- 读 ---------- */
@@ -190,7 +257,40 @@ export async function readAll(chromeApi = globalThis.chrome) {
 }
 
 /* ---------- 写 ---------- */
+// A1（2026-11-29 复核）：写入基线一律「pending → cache → storage」，且「合并」步骤串行排队，
+// 避免同一同步链里两个 patch 各自读旧快照、后写覆盖先写。落库仍在合并之后统一调度，
+// 同 tick 的多个 patch 依旧会并进同一批次（一次 storage.set）。
+const readSettingsBase = async (chromeApi) => {
+  if (pending.has("settings")) return pending.get("settings");
+  if (cache && cache.settings) return cache.settings;
+  const { settings } = await readAll(chromeApi);
+  return settings;
+};
+
+// bounds 体积小且可能被其他上下文（独立窗/主页）改写，这里只认 pending 与已落库值，
+// 不读 cache，避免用陈旧快照覆盖外部写入。
+const readBoundsBase = async (chromeApi) => {
+  if (pending.has("lastBounds")) return pending.get("lastBounds");
+  const got = await chromeApi.storage.local.get(["lastBounds"]);
+  return got.lastBounds || {};
+};
+
+let settingsQueue = Promise.resolve();
+let boundsQueue = Promise.resolve();
+// 串行执行「读基线 + 合并 + 规范化」，返回规范化结果；落库由调用方在队列外调度。
+const serialize = (chain, run) => {
+  const result = chain.then(run, run);
+  return {
+    result,
+    chain: result.then(
+      () => {},
+      () => {}
+    ),
+  };
+};
+
 export async function saveModel(m, chromeApi = globalThis.chrome) {
+  validateBeforeWrite("model", m);
   const next = normalizeBeforeWrite("model", m);
   cache = cache ? { ...cache, ...next } : cache;
   const batch = {
@@ -203,15 +303,26 @@ export async function saveModel(m, chromeApi = globalThis.chrome) {
   await scheduleWrite(batch, chromeApi);
 }
 
-export async function saveSettings(patch, chromeApi = globalThis.chrome) {
-  const { settings } = await readAll(chromeApi);
-  const next = normalizeBeforeWrite("settings", { ...settings, ...(patch || {}) });
-  cache = cache ? { ...cache, settings: next } : cache;
-  await scheduleWrite({ settings: next }, chromeApi);
-  return next;
+export function saveSettings(patch, chromeApi = globalThis.chrome) {
+  if (patch != null) validateBeforeWrite("settings", patch);
+  const { result, chain } = serialize(settingsQueue, async () => {
+    const base = await readSettingsBase(chromeApi);
+    const next = normalizeBeforeWrite("settings", { ...base, ...(patch || {}) });
+    cache = cache ? { ...cache, settings: next } : cache;
+    // 关键：入批（pending.set）必须在串行区内完成，保证后一个 patch 一定看到前一个的值；
+    // 但不等 flush——同 tick 的多个 patch 仍并进同一批次，一次 storage.set 落库。
+    const write = scheduleWrite({ settings: next }, chromeApi);
+    return { next, write };
+  });
+  settingsQueue = chain;
+  return result.then(async ({ next, write }) => {
+    await write;
+    return next;
+  });
 }
 
 export async function saveTrash(trash, chromeApi = globalThis.chrome) {
+  validateBeforeWrite("trash", trash);
   const next = normalizeBeforeWrite("trash", trash);
   cache = cache ? { ...cache, trash: next } : cache;
   await scheduleWrite({ trash: next }, chromeApi);
@@ -219,12 +330,20 @@ export async function saveTrash(trash, chromeApi = globalThis.chrome) {
 }
 
 // 合并写入（2026-11-25 审计 §8.2）：只更新传入的 patch 字段，不清空窗口位置/高度等其他 bounds。
-export async function saveBounds(patch, chromeApi = globalThis.chrome) {
-  const got = await chromeApi.storage.local.get(["lastBounds"]);
-  const next = normalizeBeforeWrite("bounds", { ...(got.lastBounds || {}), ...(patch || {}) });
-  cache = cache ? { ...cache, lastBounds: next } : cache;
-  await scheduleWrite({ lastBounds: next }, chromeApi);
-  return next;
+export function saveBounds(patch, chromeApi = globalThis.chrome) {
+  if (patch != null) validateBeforeWrite("bounds", patch);
+  const { result, chain } = serialize(boundsQueue, async () => {
+    const base = await readBoundsBase(chromeApi);
+    const next = normalizeBeforeWrite("bounds", { ...base, ...(patch || {}) });
+    cache = cache ? { ...cache, lastBounds: next } : cache;
+    const write = scheduleWrite({ lastBounds: next }, chromeApi);
+    return { next, write };
+  });
+  boundsQueue = chain;
+  return result.then(async ({ next, write }) => {
+    await write;
+    return next;
+  });
 }
 
 /* ---------- 订阅 ---------- */

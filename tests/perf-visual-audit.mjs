@@ -67,6 +67,8 @@ function buildTree(leafCount) {
           url: `https://example.com/perf/${n}`,
           parentId: gid,
           open: false,
+          // 2026-11-29 复核 E1：只给 5 个不同 favicon URL，用于观察「同图标是否被重复请求」。
+          favicon: `https://example.com/fav/${n % 5}.ico`,
         });
         n += 1;
       }
@@ -85,6 +87,88 @@ const resetPerf = (page) =>
   page.evaluate(async () => {
     const mod = await import(chrome.runtime.getURL("core/perf.js"));
     mod.resetPerf();
+  });
+
+// 2026-11-29 复核 E1：交互延迟采样——从派发交互到连续两帧 rAF 完成（含渲染提交）。
+// 只用真实 DOM 交互与真实渲染链路，不 mock 计时。
+const sampleLatency = async (page, action, times = 10) => {
+  const values = [];
+  for (let i = 0; i < times; i += 1) {
+    const ms = await page.evaluate(async (act) => {
+      const t0 = performance.now();
+      if (act === "select") {
+        const leaves = document.querySelectorAll("#spBody .leaf");
+        leaves[leaves.length - 1]?.click();
+      } else if (act === "fold") {
+        document.querySelector(".node[data-kind='group'] > .node-row")?.click();
+      } else if (act === "search") {
+        const q = document.querySelector("#q");
+        if (q) {
+          q.value = q.value === "e" ? "ex" : "e";
+          q.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      } else if (act === "click") {
+        document.querySelector("#spBody .leaf .title")?.click();
+      }
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      return performance.now() - t0;
+    }, action);
+    values.push(ms);
+  }
+  values.sort((a, b) => a - b);
+  const at = (p) => values[Math.min(values.length - 1, Math.floor(p * values.length))] ?? 0;
+  return {
+    samples: values.length,
+    p50: Number(at(0.5).toFixed(2)),
+    p95: Number(at(0.95).toFixed(2)),
+    min: Number((values[0] ?? 0).toFixed(2)),
+    max: Number((values[values.length - 1] ?? 0).toFixed(2)),
+  };
+};
+
+// 搜索延迟必须含 120ms 防抖窗口：等 perfCounters.renders 真正递增再计时，
+// 否则只量到 input 事件本身，会把防抖成本漏掉。
+const sampleSearchLatency = async (page, times = 5) => {
+  const values = [];
+  for (let i = 0; i < times; i += 1) {
+    const ms = await page.evaluate(async () => {
+      const mod = await import(chrome.runtime.getURL("core/perf.js"));
+      const before = mod.perfCounters.renders;
+      const t0 = performance.now();
+      const q = document.querySelector("#q");
+      if (!q) return 0;
+      q.value = q.value === "e" ? "ex" : "e";
+      q.dispatchEvent(new Event("input", { bubbles: true }));
+      while (mod.perfCounters.renders === before && performance.now() - t0 < 2000) {
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      return performance.now() - t0;
+    });
+    if (ms) values.push(ms);
+  }
+  values.sort((a, b) => a - b);
+  const at = (p) => values[Math.min(values.length - 1, Math.floor(p * values.length))] ?? 0;
+  return {
+    samples: values.length,
+    p50: Number(at(0.5).toFixed(2)),
+    p95: Number(at(0.95).toFixed(2)),
+    min: Number((values[0] ?? 0).toFixed(2)),
+    max: Number((values[values.length - 1] ?? 0).toFixed(2)),
+    includesDebounceMs: 120,
+  };
+};
+
+// favicon 重复加载观察：DOM 中 fav 图片数 vs 去重 URL 数（差值即重复请求面）。
+const faviconStats = (page) =>
+  page.evaluate(() => {
+    const imgs = [...document.querySelectorAll("#spBody img.fav")];
+    const urls = imgs.map((i) => i.getAttribute("src") || "").filter(Boolean);
+    return {
+      faviconImgs: imgs.length,
+      uniqueUrls: new Set(urls).size,
+      duplicateRefs: urls.length - new Set(urls).size,
+      lazy: imgs.every((i) => i.getAttribute("loading") === "lazy"),
+    };
   });
 
 const report = {
@@ -154,6 +238,16 @@ try {
     await win.waitForTimeout(150);
     const selectPerf = await readPerf(win);
 
+    // 2026-11-29 复核 E1：p50/p95 延迟采样（选中 / 折叠 / 点击 / 搜索防抖）。
+    const latency = {
+      select: await sampleLatency(win, "select"),
+      fold: await sampleLatency(win, "fold"),
+      click: await sampleLatency(win, "click"),
+      search: await sampleSearchLatency(win),
+    };
+    const favicons = await faviconStats(win);
+    const writePerf = await readPerf(win);
+
     const entry = {
       leafCount: tree.leafCount,
       renderedLeaves,
@@ -165,12 +259,20 @@ try {
       render: renderPerf,
       fold: foldPerf,
       select: selectPerf,
+      latency,
+      favicons,
+      storageWrites: writePerf.storageWrites,
     };
     report.performance.push(entry);
     console.log(
       `补验性能 ${leafCount}：叶子 ${renderedLeaves}，渲染 ${renderPerf.renders} 次 / ` +
         `last ${renderPerf.lastRenderMs.toFixed(2)}ms / max ${renderPerf.maxRenderMs.toFixed(2)}ms / ` +
         `DOM ${renderPerf.domNodes} / tabsQuery ${renderPerf.tabsQuery} / longTasks ${renderPerf.longTasks}`
+    );
+    console.log(
+      `  延迟 p50/p95：选中 ${latency.select.p50}/${latency.select.p95}ms · ` +
+        `折叠 ${latency.fold.p50}/${latency.fold.p95}ms · 点击 ${latency.click.p50}/${latency.click.p95}ms · ` +
+        `搜索 ${latency.search.p50}/${latency.search.p95}ms · favicon 图 ${favicons.faviconImgs}/去重 ${favicons.uniqueUrls}`
     );
   }
 

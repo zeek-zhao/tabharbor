@@ -35,9 +35,13 @@ export const KEY_ACTIONS = [
     id: "locate-selected",
     label: "定位当前标签",
     desc: "在浏览器中定位该标签",
-    key: "Alt+Shift+L",
+    // 2026-11-29 复核 B1：原 Alt+Shift+L 与 manifest 全局命令 locate-tab 同号（双向重号），
+    // 面板动作改用非重号组合 Alt+Shift+J。
+    key: "Alt+Shift+J",
   },
-  { id: "toggle-collapse", label: "展开 / 收起全部", desc: "切换树状态", key: "Ctrl+E" },
+  // 2026-11-29 复核 B1：Ctrl+E 是 Chrome 地址栏搜索保留键，面板内会被浏览器抢走，
+  // 改为 Alt+Shift+C（与 manifest 的 Alt+Shift+E 展开全部也不重号）。
+  { id: "toggle-collapse", label: "展开 / 收起全部", desc: "切换树状态", key: "Alt+Shift+C" },
   { id: "toggle-links", label: "显示 / 隐藏链接", desc: "切换链接列", key: "Alt+Shift+K" },
   {
     id: "open-group",
@@ -64,6 +68,25 @@ export const KEY_ACTIONS = [
 ];
 
 const DEFAULT_MAP = Object.fromEntries(KEY_ACTIONS.map((a) => [a.id, a.key]));
+
+// 2026-11-29 复核 B1：浏览器全局命令（manifest commands）与面板动作分簿。
+// 全局命令由 Chrome 命令系统管理（唤起侧边栏/独立窗/全局定位），面板 keymap 只控制
+// 侧边栏、独立窗、PiP、主页内的插件动作。两簿同号会被浏览器先截获，导致面板动作
+// 「按了没反应」——因此面板绑定不得与下表重号。
+export const GLOBAL_COMMANDS = [
+  { id: "open-side", label: "打开侧边栏（浏览器全局）", key: "Alt+Shift+B" },
+  { id: "open-window", label: "打开独立窗口（浏览器全局）", key: "Alt+Shift+W" },
+  { id: "locate-tab", label: "定位当前标签（浏览器全局）", key: "Alt+Shift+L" },
+  { id: "expand-all", label: "展开全部（浏览器全局）", key: "Alt+Shift+E" },
+  // collapse-all 未预置默认键，由用户在 chrome://extensions/shortcuts 自绑，无法静态判定。
+  { id: "collapse-all", label: "收起全部（浏览器全局）", key: "" },
+];
+
+// 与给定面板绑定重号的全局命令（空列表表示不冲突）。
+export function findGlobalConflicts(binding) {
+  if (!binding) return [];
+  return GLOBAL_COMMANDS.filter((c) => c.key && c.key === binding);
+}
 
 // 合法主键：单字符（含符号/数字/字母）或命名键白名单。
 const NAMED_KEYS = new Set([
@@ -121,12 +144,14 @@ export function normalizeKeyBinding(v) {
 }
 
 // 键位映射规范化：只保留注册表内动作 + 合法键串；非法/空条目回退默认。
+// 2026-11-29 复核 B1：与浏览器全局命令重号的存量绑定同样回退新默认（只影响被判冲突的项，
+// 其余用户自定义绑定原样保留）。
 export function normalizeKeymap(raw) {
   const src = raw && typeof raw === "object" ? raw : {};
   const out = {};
   for (const a of KEY_ACTIONS) {
     const v = normalizeKeyBinding(src[a.id]);
-    out[a.id] = v || DEFAULT_MAP[a.id];
+    out[a.id] = !v || findGlobalConflicts(v).length ? DEFAULT_MAP[a.id] : v;
   }
   return out;
 }
@@ -145,9 +170,11 @@ export function formatKeyEvent(e) {
 }
 
 // 匹配：事件 → actionId（按 keymap 精确比对；未配置动作用默认键）。
+// 2026-11-29 复核 B1：事件串必须先规范化再比对——否则 Ctrl+C 的 e.key 是小写 "c"，
+// 与规范串 "Ctrl+C" 不等，真实浏览器里复制快捷键会匹配不上。
 export function matchAction(keymap, e) {
   const map = normalizeKeymap(keymap);
-  const binding = formatKeyEvent(e);
+  const binding = normalizeKeyBinding(formatKeyEvent(e));
   if (!binding) return null;
   for (const a of KEY_ACTIONS) {
     if (map[a.id] === binding) return a.id;

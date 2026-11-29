@@ -31,6 +31,19 @@ const WMO = {
   96: "雷雨",
   99: "强雷雨",
 };
+// 2026-11-29 复核 D3：定位权限状态 → 可读文案（纯函数，便于 BDD 直接断言）。
+// 红线：不承诺「在扩展内重新授权即可」——浏览器定位权限只能在浏览器/系统站点权限里恢复。
+export const GEO_PERMISSION_STATES = ["granted", "denied", "prompt", "unknown"];
+
+export function geoPermissionText(state) {
+  const s = GEO_PERMISSION_STATES.includes(state) ? state : "unknown";
+  if (s === "granted") return "定位权限：已授权，可直接使用当前位置。";
+  if (s === "denied")
+    return "定位权限：已被浏览器/系统拒绝。恢复步骤：点击地址栏左侧的站点权限图标（或浏览器设置 → 隐私与安全 → 网站设置 → 位置信息）重新允许本扩展页面，然后点「重试」；也可直接改用手动城市。";
+  if (s === "prompt") return "定位权限：尚未授权。点击「使用当前位置」后再在弹窗中允许即可。";
+  return "定位权限：无法读取当前状态（浏览器未提供权限查询）。可改用手动城市，或直接点「使用当前位置」尝试。";
+}
+
 export function weatherLabel(code) {
   return WMO[Number(code)] || "未知天气";
 }

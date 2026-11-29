@@ -531,6 +531,50 @@ export const MUSIC_SUGGESTIONS = [
   },
 ];
 
+/**
+ * 2026-11-29 复核 D5：公开候选音源/壁纸元数据（合规优先，不硬编码版权链接）。
+ * 只给「来源 + 许可说明 + 目录/合集名」，链接一律用协议常量 P 拼接（C12：源码不出现字面 URL）。
+ * 红线：不接入 Spotify/网易云/YouTube/热门 SoundCloud 版权曲目；候选不默认自动播放。
+ */
+export const MUSIC_CANDIDATES = [
+  {
+    id: "archive-78rpm",
+    name: "78rpm 公共领域唱片",
+    kind: "archive",
+    source: "Internet Archive · 78rpm 合集",
+    license: "公共领域（美国 1929 年前录音为主，逐条核对条目页许可）",
+    note: "合集内逐条选曲；details 链接自动转 embed，不自动播放。",
+    url: `${P}archive.org/details/78rpm`,
+  },
+  {
+    id: "archive-netlabels",
+    name: "netlabels 独立音乐",
+    kind: "archive",
+    source: "Internet Archive · netlabels 合集",
+    license: "CC 授权（各条目许可不同，逐条核对）",
+    note: "独立厂牌 CC 曲目，适合测试单曲播放与列表切换。",
+    url: `${P}archive.org/details/netlabels`,
+  },
+  {
+    id: "archive-etree",
+    name: "etree 现场录音",
+    kind: "archive",
+    source: "Internet Archive · etree 合集",
+    license: "允许非商业传播的现场录音（逐条核对 taper 许可）",
+    note: "现场长音频，适合验证进度拖动与时长显示。",
+    url: `${P}archive.org/details/etree`,
+  },
+  {
+    id: "radio-browser",
+    name: "Radio Browser 开放电台目录",
+    kind: "radio",
+    source: "radio-browser.info（社区开放数据，CC0）",
+    license: "电台流许可由各电台自定，仅收录公开 HTTPS 流",
+    note: "直播流不支持上一首/下一首，需标注电台来源；目录站不含具体曲目。",
+    url: `${P}www.radio-browser.info`,
+  },
+];
+
 // 候选来源 → 可填入配置面板的公开链接（协议用 P 拼接，遵守 C12 出站白名单扫描）。
 export function musicSuggestionUrl(kind, value) {
   const v = String(value || "").trim();
@@ -664,15 +708,28 @@ export function normalizeMusicLocal(raw) {
   const tracks = (Array.isArray(src.tracks) ? src.tracks : [])
     .filter((t) => t && typeof t === "object")
     .slice(0, 50)
-    .map((t) => ({
-      id: String(t.id || `track-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`),
-      title: String(t.title || "").slice(0, 120) || "未命名曲目",
-      artist: String(t.artist || "").slice(0, 80),
-      url: normalizeMusicUrl(t.url),
-      cover: normalizeMusicUrl(t.cover) || "",
-      duration: Number.isFinite(Number(t.duration)) ? Math.max(0, Number(t.duration)) : 0,
-    }))
-    .filter((t) => t.url);
+    .map((t) => {
+      // 2026-11-29 复核 C：曲目分三态——https 直链（可持久）、本地文件（会话 object URL，
+      // 不持久化播放地址）、外链 embed（走 external，不入曲目表）。
+      const isFile = t.source === "file";
+      const rawUrl = String(t.url || "");
+      // 红线：file:/// 绝对路径、blob: 会话地址、data: 大文件一律不得进配置。
+      const rejectedScheme = /^(file:|blob:|data:)/i.test(rawUrl.trim());
+      return {
+        id: String(t.id || `track-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`),
+        title: String(t.title || "").slice(0, 120) || "未命名曲目",
+        artist: String(t.artist || "").slice(0, 80),
+        source: isFile ? "file" : "https",
+        // 本地文件只存元数据；播放地址由本次会话的 object URL 提供，刷新即失效。
+        url: isFile || rejectedScheme ? "" : normalizeMusicUrl(rawUrl),
+        // 本地文件名（用于刷新后提示「需重新选择」与重新选择时比对）。
+        fileName: isFile ? String(t.fileName || "").slice(0, 200) : "",
+        cover: normalizeMusicUrl(t.cover) || "",
+        duration: Number.isFinite(Number(t.duration)) ? Math.max(0, Number(t.duration)) : 0,
+      };
+    })
+    // https 曲目必须有合法直链；本地文件曲目允许空 url（会话地址不入库）。
+    .filter((t) => t.url || t.source === "file");
   const idSet = new Set(tracks.map((t) => t.id));
   const playlists = (Array.isArray(src.playlists) ? src.playlists : [])
     .filter((pl) => pl && typeof pl === "object")

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29T04:56:09.295Z",
+  "generatedAt": "2026-11-29T05:47:02.953Z",
   "headless": true,
   "boundary": "真机 Chromium + 真实 MV3 扩展；定位四分支用可控 geolocation stub 覆盖（opaque origin 无法 grant），并记录真实静默授权结论；iframe/壁纸用注定失败 URL 验证兜底。",
   "geolocation": {
@@ -11,7 +11,7 @@
       "name": "success",
       "expect": "写入坐标并切 location 模式",
       "state": {
-        "hint": "正在获取当前位置…",
+        "hint": "已获取当前位置，天气已更新。",
         "err": "",
         "errHidden": true,
         "cardHidden": true,
@@ -105,5 +105,912 @@
   },
   "sidepanel": {
     "hasSidePanelApi": true
-  }
+  },
+  "shortcutMatrix": {
+    "hosts": {
+      "sidebar": [
+        {
+          "action": "cursor-next",
+          "key": "ArrowDown",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "after": {
+            "status": "",
+            "toast": "",
+            "nodes": 4,
+            "leaves": 4,
+            "selected": "t2",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "cursor-prev",
+          "key": "ArrowUp",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "after": {
+            "status": "",
+            "toast": "",
+            "nodes": 4,
+            "leaves": 4,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "open-selected",
+          "key": "Enter",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "after": {
+            "status": "",
+            "toast": "已打开网页（前台）",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "open-selected-focus",
+          "key": "Control+Shift+Enter",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "after": {
+            "status": "",
+            "toast": "已打开网页（前台）",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "trash-selected",
+          "key": "Delete",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "after": {
+            "status": "",
+            "toast": "已移入回收站（可从工具栏回收站恢复）",
+            "nodes": 6,
+            "leaves": 7,
+            "selected": "t2",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "copy-selected",
+          "key": "Control+c",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "after": {
+            "status": "",
+            "toast": "已复制 1 条（单标签·Markdown）",
+            "nodes": 6,
+            "leaves": 8,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "locate-selected",
+          "key": "Alt+Shift+J",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "after": {
+            "status": "",
+            "toast": "当前激活的是 TabHarbor 内部页，不在书签树中",
+            "nodes": 6,
+            "leaves": 8,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "toggle-collapse",
+          "key": "Alt+Shift+C",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "after": {
+            "status": "",
+            "toast": "已全部收起",
+            "nodes": 4,
+            "leaves": 5,
+            "selected": null,
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "toggle-links",
+          "key": "Alt+Shift+K",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "after": {
+            "status": "",
+            "toast": "已显示链接",
+            "nodes": 6,
+            "leaves": 8,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "open-group",
+          "key": "Alt+Shift+G",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "after": {
+            "status": "",
+            "toast": "已打开 2 个网页",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "toggle-pip",
+          "key": "Alt+Shift+P",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "after": {
+            "status": "",
+            "toast": "",
+            "nodes": 7,
+            "leaves": 11,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "focus-web",
+          "key": "ArrowRight",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "after": {
+            "status": "",
+            "toast": "已打开网页（前台）",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "focus-panel",
+          "key": "ArrowLeft",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "after": {
+            "status": "",
+            "toast": "焦点已回到面板",
+            "nodes": 8,
+            "leaves": 13,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "open-trash",
+          "key": "Control+Backspace",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "after": {
+            "status": "",
+            "toast": "",
+            "nodes": 8,
+            "leaves": 13,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": true,
+            "theme": "dark"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "toggle-theme",
+          "key": "Alt+Shift+T",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "after": {
+            "status": "已切换为浅色主题",
+            "toast": "已切换为浅色主题",
+            "nodes": 8,
+            "leaves": 13,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "verdict": "已触发"
+        }
+      ],
+      "window": [
+        {
+          "action": "cursor-next",
+          "key": "ArrowDown",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "after": {
+            "status": "",
+            "toast": "",
+            "nodes": 8,
+            "leaves": 13,
+            "selected": "t2",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "cursor-prev",
+          "key": "ArrowUp",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "after": {
+            "status": "",
+            "toast": "",
+            "nodes": 8,
+            "leaves": 13,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "open-selected",
+          "key": "Enter",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "after": {
+            "status": "",
+            "toast": "已打开网页（前台）",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "open-selected-focus",
+          "key": "Control+Shift+Enter",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "after": {
+            "status": "",
+            "toast": "已打开网页（前台）",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "trash-selected",
+          "key": "Delete",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "after": {
+            "status": "",
+            "toast": "已移入回收站（可从工具栏回收站恢复）",
+            "nodes": 10,
+            "leaves": 16,
+            "selected": "t2",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "copy-selected",
+          "key": "Control+c",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "after": {
+            "status": "",
+            "toast": "已复制 1 条（单标签·Markdown）",
+            "nodes": 10,
+            "leaves": 17,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "locate-selected",
+          "key": "Alt+Shift+J",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "after": {
+            "status": "",
+            "toast": "当前激活的是 TabHarbor 内部页，不在书签树中",
+            "nodes": 10,
+            "leaves": 17,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "toggle-collapse",
+          "key": "Alt+Shift+C",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "after": {
+            "status": "",
+            "toast": "已全部收起",
+            "nodes": 8,
+            "leaves": 14,
+            "selected": null,
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "toggle-links",
+          "key": "Alt+Shift+K",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": true,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "after": {
+            "status": "",
+            "toast": "已隐藏链接",
+            "nodes": 10,
+            "leaves": 17,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "open-group",
+          "key": "Alt+Shift+G",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "after": {
+            "status": "",
+            "toast": "已打开 2 个网页",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "toggle-pip",
+          "key": "Alt+Shift+P",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "after": {
+            "status": "",
+            "toast": "已置顶：浮动小窗悬浮在其他窗口之上（窗口原位保持不动）",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "focus-web",
+          "key": "ArrowRight",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "after": {
+            "status": "",
+            "toast": "已打开网页（前台）",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "focus-panel",
+          "key": "ArrowLeft",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "after": {
+            "status": "",
+            "toast": "焦点已回到面板",
+            "nodes": 12,
+            "leaves": 22,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "open-trash",
+          "key": "Control+Backspace",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "after": {
+            "status": "",
+            "toast": "",
+            "nodes": 12,
+            "leaves": 22,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": true,
+            "theme": "light"
+          },
+          "verdict": "已触发"
+        },
+        {
+          "action": "toggle-theme",
+          "key": "Alt+Shift+T",
+          "changed": true,
+          "before": {
+            "status": "",
+            "toast": "",
+            "nodes": 3,
+            "leaves": 3,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "light"
+          },
+          "after": {
+            "status": "已切换为深色主题",
+            "toast": "已切换为深色主题",
+            "nodes": 12,
+            "leaves": 22,
+            "selected": "t1",
+            "showLink": false,
+            "trashOpen": false,
+            "theme": "dark"
+          },
+          "verdict": "已触发"
+        }
+      ]
+    },
+    "pip": {
+      "hasApi": true,
+      "hasBtn": true,
+      "opened": true,
+      "pipLeaves": 22,
+      "verdict": "浮窗已打开并渲染树"
+    },
+    "home": {
+      "focusPanel": {
+        "fired": true,
+        "verdict": "已触发"
+      },
+      "otherActions": "主页仅绑定 focus-panel 与站点导航；树动作依赖选中叶子，主页无目标，未绑定（设计口径）"
+    },
+    "globalCommands": {
+      "panelKeys": [
+        "ArrowUp",
+        "ArrowDown",
+        "Enter",
+        "Ctrl+Shift+Enter",
+        "Delete",
+        "Ctrl+C",
+        "Alt+Shift+J",
+        "Alt+Shift+C",
+        "Alt+Shift+K",
+        "Alt+Shift+G",
+        "Alt+Shift+P",
+        "ArrowRight",
+        "ArrowLeft",
+        "Ctrl+Backspace",
+        "Alt+Shift+T"
+      ],
+      "globalKeys": [
+        "Alt+Shift+B",
+        "Alt+Shift+W",
+        "Alt+Shift+L",
+        "Alt+Shift+E"
+      ],
+      "duplicated": [],
+      "registryMismatch": []
+    },
+    "pipSelect": "t1"
+  },
+  "musicLocal": {
+    "picked": {
+      "tracks": [
+        {
+          "id": "track-1795931244528-somnu",
+          "title": "local-tone",
+          "source": "file",
+          "url": "",
+          "fileName": "local-tone.wav"
+        }
+      ],
+      "enabled": true,
+      "cardHidden": false,
+      "rowCount": 1,
+      "played": [
+        "blob:"
+      ]
+    },
+    "afterReload": {
+      "tag": "需重新选择",
+      "needsReselect": true
+    }
+  },
+  "weatherPermission": [
+    {
+      "expected": "granted",
+      "text": "定位权限：已授权，可直接使用当前位置。",
+      "state": "granted",
+      "hidden": false
+    },
+    {
+      "expected": "denied",
+      "text": "定位权限：已被浏览器/系统拒绝。恢复步骤：点击地址栏左侧的站点权限图标（或浏览器设置 → 隐私与安全 → 网站设置 → 位置信息）重新允许本扩展页面，然后点「重试」；也可直接改用手动城市。",
+      "state": "denied",
+      "hidden": false
+    },
+    {
+      "expected": "prompt",
+      "text": "定位权限：尚未授权。点击「使用当前位置」后再在弹窗中允许即可。",
+      "state": "prompt",
+      "hidden": false
+    },
+    {
+      "expected": "unknown",
+      "text": "定位权限：无法读取当前状态（浏览器未提供权限查询）。可改用手动城市，或直接点「使用当前位置」尝试。",
+      "state": "unknown",
+      "hidden": false
+    }
+  ],
+  "incrementalFingerprint": [
+    {
+      "change": "标题",
+      "domTitle": "新标题",
+      "rendersDelta": 0,
+      "ok": true
+    },
+    {
+      "change": "URL",
+      "domText": "第二example.com/new-url",
+      "rendersDelta": 0,
+      "ok": true
+    },
+    {
+      "change": "父级",
+      "inG2": true,
+      "inG1": false,
+      "rendersDelta": 0,
+      "ok": true
+    },
+    {
+      "change": "tabId 解绑",
+      "open": false,
+      "dimmed": true,
+      "rendersDelta": 0,
+      "ok": true
+    }
+  ]
 }

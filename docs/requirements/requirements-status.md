@@ -57,7 +57,7 @@
 
 | ID | 功能 | 源码 | 验收标准 | 状态 | 测试 | 限制 |
 | --- | --- | --- | --- | --- | --- | --- |
-| F-40 | 设置三分类（外观/备份/复制） | `shell.js` 设置面板 | 单击行即时保存并广播所有宿主 | 已验证 | 02_shell（25 场景）；E2E 4 | — |
+| F-40 | 壳设置分类（外观/快捷键/备份/复制，2026-11-29 由三分类扩为四分类） | `shell.js` 设置弹窗 | 单击行即时保存并广播所有宿主 | 已验证 | 02_shell（25 场景）；E2E 4 | — |
 | F-41 | 本地文件备份（明文/加密可选） | `import-export.js` `exportLocalSnapshot` + `crypto.js` | 默认明文 .json / 可选加密 .tbh；密码不落盘；**明文只下载不写扩展历史**；加密快照最多 20、条目区分明文/加密；恢复四类失败提示 | 已实现 | 09/16/21 feature；真机 E2E | 明文含敏感信息，UI 已明示；真实文件选择器待复核 |
 | F-42 | GitHub Gist 加密备份与恢复 | `import-export.js` `backupToGist`/`restoreFromGist` + `service-worker.js` | 私有 Gist POST/PATCH；密码 = `GET /user` 的 login（不落盘）；GET Gist + `owner.login` 解密恢复；旧 Gist 手动密码兜底；定时 alarm 用 Token 取 login 无人值守备份 | 已实现 | 09/16/21 feature（mock）；真机 E2E | **真实线上 Token 演练待完成；login 非强密码（UI 已明示）** |
 | F-43 | JSON/HTML/LinkMap 导入导出 + 完整快照分类 | `import-export.js` `isFullSnapshot`/`sniffImport` + `shell.js` | 完整快照 JSON 走二次确认全量覆盖（树/回收站/设置/主页配置）；HTML/LinkMap/纯书签树 JSON 合并为「导入书签」窗口不覆盖；主页配置只覆盖主页；嗅探按内容、非法拒绝 | 已实现 | 09 + 22 feature；真机 E2E | — |
@@ -367,3 +367,26 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 - BDD 场景总数：**396/396 PASS**（382 → +14，feature 45）。门禁：constraints/compliance/format:check/committer/contrast 0 命中；真机 Chromium E2E 全绿（含四分类/快捷键双表/回收站一键清空 3 项新增契约）；`test:perf-visual` 与 `test:acceptance` 均 PASS。
 - 红线：无新增权限、未注入内容脚本、未读书签/历史、无 C11/C12 白名单变更、未引入 IndexedDB。
 - 未真机验收风险：快捷键真实触发与 `sidePanel.open` 手势、定位授权弹窗（扩展页静默授权不弹框为权限模型预期）、第三方 iframe CSP/自动播放、远程壁纸真实超时回退、PiP 内四分类与录制交互、Gist 真实备份演练。
+
+## 26. 2026-11-29 对 9ce854a 的复核修复（F-163）
+
+| 编号 | 项 | 落地内容 | 状态 |
+| --- | --- | --- | --- |
+| F-163 (A1) | 设置写入并发合并 | 写入基线改为 pending → cache → storage；`saveSettings`/`saveBounds` 的合并步骤串行排队且入批在串行区内完成，同 tick 多个 patch 互不覆盖；`saveModel`/`saveTrash` 全量写 + 写前校验 | 已实现 |
+| F-163 (A2) | 增量刷新内容指纹 | `nodeSignature`（kind/parentId/title/url/tabId/note）；指纹一致只刷派生态，指纹变化按受影响父级 `renderChildrenInner` 局部重建，父级迁移重建新旧两侧，无法安全判断回退整树 | 已实现（真机实测 renders 增量为 0） |
+| F-163 (A3) | 写入失败回退 | `flushBatch` 循环清空 pending；失败回写批次（不覆盖新值）+ `getLastWriteResult()` + `onWriteError` → 壳 toast；`WriteValidationError` 在入批前拦截，非法数据不触发 storage 写入 | 已实现 |
+| F-163 (B1) | 快捷键分簿 | `locate-selected` → `Alt+Shift+J`（解除与 manifest `locate-tab` 重号）；`toggle-collapse` `Ctrl+E` → `Alt+Shift+C`；新增 `GLOBAL_COMMANDS` + `findGlobalConflicts`，录制跨簿重号拒绝保存，存量重号绑定回退新默认；修 `matchAction` 未规范化导致 `Ctrl+C` 匹配失败 | 已实现 |
+| F-163 (B2) | 快捷键验收矩阵 | `test:acceptance` 内逐条真机按键：侧边栏 15/15、独立窗 15/15、PiP 浮窗真实打开并可操作、主页 `←` 消息桥、跨簿重号 0 | 已验证（真机） |
+| F-163 (C) | 本地音乐文件选择器 | 文件选择器 + 隐藏 `input[accept=audio/*]`；`createObjectURL` 会话地址存内存、`pagehide` 回收；配置只存元数据（`source=file`、`url=""`、`fileName`）；拒绝 `file:`/`blob:`/`data:`/http；刷新后「需重新选择」；三态文案区分 | 已实现（真机实测 blob 播放 + 刷新失效） |
+| F-163 (D1) | 搜索防抖共享 | `createSearchDebouncer(run, 120)` 主壳/独立窗/PiP 统一复用，序号自增防旧渲染覆盖，清空输入即时 `flush` | 已实现 |
+| F-163 (D2) | 主页去重 | 移除右栏「站点分组」统计卡与死绑定/样式；分类数量改为「常用网址」设置分页一行摘要，主页分类选择只剩中栏 chip | 已实现 |
+| F-163 (D3) | 天气权限四态 | `geoPermissionState()` + `weather.geoPermissionText()`：granted/denied/prompt/unknown；denied 给浏览器/系统权限恢复步骤 + 手动城市，不承诺扩展内重新授权；状态行不依赖天气请求结果 | 已实现（真机四态实测） |
+| F-163 (D4) | 便签边界 | 「到期高亮，仅在主页打开时可见，不会发送系统通知」；无 notifications 权限、无 chrome.alarms、无 new Notification | 已实现 |
+| F-163 (D5) | 公开候选音源 | `MUSIC_CANDIDATES` 4 条（78rpm 公共领域 / netlabels CC / etree 现场 / Radio Browser 目录），带来源+许可+说明，链接 `P+host` 拼接不硬编码；不默认自动播放 | 已实现 |
+| F-163 (D6) | 文档口径统一 | 壳设置四分类 vs 主页配置六分页明确区分（module-map / user-guide / requirements-status / test-matrix） | 已实现 |
+| F-163 (E) | 性能复核与清理 | 50/200/500/1000 四档 p50/p95（选中/折叠/点击/搜索含防抖）、tabs.query、storage.set、favicon 去重；清理右栏统计卡/死绑定/旧别名；`bootAlign` 按任务书保留 | 已实现（真机实测） |
+
+- 交付物：`docs/2026-11-29_REVIEW_9CE854A_EXEC_REPORT.md`；新增 `features/46_2026_11_29_review_9ce854a.feature`（11 场景）；证据 `evidence/perf-visual-audit.json`、`evidence/acceptance-audit.json` 与两张主页截图。
+- BDD 场景总数：**407/407 PASS**（396 → +11）。门禁 constraints/compliance/format:check/committer/contrast 0 命中；真机 Chromium E2E 全绿；`test:perf-visual`、`test:acceptance` 均 PASS。
+- 红线：无新增权限、未注入内容脚本、未读书签/历史、无 C11/C12 白名单变更、未引入 IndexedDB、未接入版权保护音乐平台、未硬编码外部 URL 字面量。
+- 未真机验收风险：系统级快捷键抢占、`sidePanel.open` 手势弹窗、本地音频真实出声/进度、第三方 iframe CSP 与自动播放、远程壁纸真实超时、Gist 真实备份、SW 重启后定时备份、1000 标签折叠 p95≈170ms 的可感知卡顿（本轮按任务书不预重写渲染架构）。

@@ -57,6 +57,9 @@
             </button>
           </section>
           <p id="homeWeatherError" class="home-weather-error" hidden></p>
+          <!-- 2026-11-29 复核 D3：定位权限状态与恢复说明（granted / denied / prompt / 未知）。
+               不承诺「扩展内重新授权」——浏览器定位权限只能在浏览器/系统站点权限里恢复。 -->
+          <p id="homeWeatherPerm" class="home-weather-perm" hidden></p>
 
           <section id="homeQuickbar" class="home-quickbar" hidden aria-label="快捷操作">
             <button class="home-mini" data-act="new-tab" type="button" title="新建标签">
@@ -74,6 +77,10 @@
               <span class="home-sites-title">本地便签</span>
               <span class="home-notes-hint">仅存本机</span>
             </div>
+            <!-- 2026-11-29 复核 D4：明确「只高亮、不通知」——避免用户误以为到点会弹系统提醒。 -->
+            <p class="home-hint home-notes-scope">
+              到期高亮，仅在主页打开时可见，不会发送系统通知。
+            </p>
             <!-- 2026-11-27 复核 P1-5：旧单条便签 textarea 已收敛为多条便签列表（noteItems）。 -->
             <div id="homeNoteItems" class="home-note-items"></div>
             <button id="homeNoteAdd" class="home-mini" type="button">+ 添加便签</button>
@@ -139,6 +146,7 @@
             <div id="homeMusicEmpty" class="home-music-empty" hidden>
               <span class="home-music-empty-text">音乐已启用：添加本地曲目或配置外链后在此播放</span>
               <button id="homeMusicEmptyAdd" class="home-mini" type="button">+ 添加曲目</button>
+              <button id="homeMusicEmptyPick" class="home-mini" type="button">选择本地音频</button>
               <button id="homeMusicEmptyCfg" class="home-mini" type="button">配置外链</button>
             </div>
             <div id="homeMusicPlaylists" class="home-music-playlists"></div>
@@ -211,14 +219,9 @@
             <div id="homeKeysList" class="home-keys-list"></div>
           </section>
 
-          <!-- AI 任务：右栏站点分组管理——分类统计 + 管理入口。 -->
-          <section id="homeGroupCard" class="home-group-card" hidden aria-label="站点分组">
-            <div class="home-sites-head">
-              <span class="home-sites-title">站点分组</span>
-              <button id="homeGroupManage" class="home-mini" type="button">管理</button>
-            </div>
-            <div id="homeGroupStats" class="home-group-stats"></div>
-          </section>
+          <!-- 2026-11-29 复核 D2：右栏重复的「站点分组」统计卡已移除——中栏分类 chip
+               已是唯一分类筛选控件，右栏再列一组分类会让人误以为是第二套筛选条件。
+               分类数量与站点管理入口统一收进「主页设置 → 常用网址」分页。 -->
         </aside>
       </div>
     </main>
@@ -331,7 +334,9 @@
             <label class="deco-toggle"
               ><input id="decoQuickbar" type="checkbox" /> 快捷操作条</label
             >
-            <label class="deco-toggle"><input id="decoNotes" type="checkbox" /> 本地便签</label>
+            <label class="deco-toggle"
+              ><input id="decoNotes" type="checkbox" /> 本地便签（到期高亮，不发系统通知）</label
+            >
             <label class="deco-toggle"><input id="decoKeys" type="checkbox" /> 快捷键提示卡</label>
           </section>
 
@@ -366,6 +371,8 @@
           <!-- 常用网址 -->
           <section class="home-cfg-card home-cfg-page" data-page="sites">
             <div class="sec-title">常用网址</div>
+            <!-- 2026-11-29 复核 D2：站点数量与分类摘要（纯文字，不渲染第二组 chip）。 -->
+            <p id="sitesGroupSummary" class="home-hint home-sites-summary"></p>
             <p class="home-hint">可编辑名称 / 网址，或用 ↑↓ 调整顺序、删除站点。</p>
             <div class="field-row">
               <label for="siteColumns">分类排列</label>
@@ -408,9 +415,30 @@
             <div class="modal-actions">
               <button id="musicApply" class="btn" type="button">解析并应用</button>
               <button id="musicClear" class="btn" type="button">清除音乐</button>
-              <button id="musicAddTrack" class="btn" type="button">添加本地曲目</button>
+              <button id="musicAddTrack" class="btn" type="button">添加 https 直链曲目</button>
+              <button id="musicPickFile" class="btn" type="button">选择本地音频</button>
             </div>
+            <!-- 2026-11-29 复核 C：本地音频文件选择器——只生成会话 object URL，
+                 不读取任意本地绝对路径、不把文件内容写进 chrome.storage。 -->
+            <input
+              id="musicFileInput"
+              class="home-file-input"
+              type="file"
+              accept="audio/*"
+              multiple
+              hidden
+            />
             <p id="musicHint" class="home-hint"></p>
+            <ul class="home-hint home-music-source-legend">
+              <li><b>本地文件</b>：仅本次会话可播放，刷新后需重新选择。</li>
+              <li><b>https 直链</b>：公开可访问的音频直链，可持久保存。</li>
+              <li><b>外链 embed</b>：外部平台嵌入播放，不保证所有曲目可外链。</li>
+            </ul>
+            <!-- 2026-11-29 复核 D5：公开候选音源（来源 + 许可说明齐全，不硬编码版权链接）。 -->
+            <div class="home-music-candidates">
+              <span class="home-sites-title">公开候选音源（含来源与许可）</span>
+              <div id="musicCandidates" class="home-music-candidate-list"></div>
+            </div>
             <!-- 2026-11-28 浏览器实测任务：公开可测试候选音源（不预置版权保护曲目）。 -->
             <div class="home-music-suggestions">
               <span class="home-sites-title">公开候选音源</span>

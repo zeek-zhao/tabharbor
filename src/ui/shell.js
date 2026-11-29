@@ -53,6 +53,40 @@ export function applyTheme(doc, theme) {
   doc.documentElement.setAttribute("data-theme", theme);
 }
 
+// 2026-11-29 复核 D1：共享搜索防抖工具。
+// 背景：主壳搜索有 120ms 防抖，PiP/独立窗宿主却是逐键直接重渲染，行为不一致且逐键全量渲染卡顿。
+// 语义：延迟窗口内重复输入只保留最后一次；序号自增保证「上一次未完成的渲染」不会覆盖新输入结果。
+export const SEARCH_DEBOUNCE_MS = 120;
+export function createSearchDebouncer(run, delay = SEARCH_DEBOUNCE_MS) {
+  let timer = 0;
+  let seq = 0;
+  const cancel = () => {
+    if (timer) clearTimeout(timer);
+    timer = 0;
+    seq++;
+  };
+  return {
+    // 延迟执行；同一窗口内多次调用只跑最后一次。
+    schedule() {
+      cancel();
+      const mine = seq;
+      timer = setTimeout(() => {
+        timer = 0;
+        if (mine === seq) void run();
+      }, delay);
+    },
+    // 立即执行（回车/清空等需要即时反馈的场景）。
+    flush() {
+      cancel();
+      void run();
+    },
+    cancel,
+    get pending() {
+      return timer !== 0;
+    },
+  };
+}
+
 // C12 红线：源码禁止字面非 GitHub API 的 https URL。反馈 FAB 的 issues 地址用协议拼接表达。
 const GH_FEEDBACK_URL = "https:" + "//github.com/zeek-zhao/tabharbor/issues";
 
@@ -253,7 +287,8 @@ export async function bootShell(root) {
     return dz;
   };
   ensureDropzone();
-  const { renderTree, renderEmpty, renderStats, buildRenderIndex } = await import("./render.js");
+  const { renderTree, renderEmpty, renderStats, buildRenderIndex, renderChildrenInner } =
+    await import("./render.js");
 
   // ===== 合并审计 P1-2（2026-11-24）：宿主上下文（主页面 / PiP 各一份）=====
   // 状态栏、toast、弹窗输入框、右键菜单都按宿主文档隔离；核心数据动作共享闭包，
@@ -285,6 +320,12 @@ export async function bootShell(root) {
     for (const h of allHosts()) if (h.status) h.status.textContent = text;
     toast(text);
   };
+  // A3（2026-11-29 复核 P1）：仓储写入失败必须可见——失败批次已回写 pending 可重试，
+  // 但 UI 不能沉默，否则用户会误以为改动已落库。每个壳只注册一次，避免重复提示。
+  if (typeof store.onWriteError === "function" && !globalThis.__thWriteErrorBound) {
+    globalThis.__thWriteErrorBound = true;
+    store.onWriteError(() => say("保存失败：改动尚未写入本地存储，请重试"));
+  }
 
   // ---- 渲染（#30：折叠 / 选中 / 搜索过滤为派生视图态，不入库） ----
   let openIds = new Set();
@@ -308,6 +349,31 @@ export async function bootShell(root) {
     pipState.openIds = new Set(openIds);
     pipState.favicons = favicons;
   };
+  // A2（2026-11-29 复核 P1）：增量刷新内容指纹。
+  // 只比对 DOM data-id 集合会漏掉「id 不变、标题/URL/父级/tabId/备注变了」的情况，
+  // 造成 DOM 残留旧文案/旧归属。指纹刻意不含 open/collapsed/selectedId 等派生态——
+  // 打开态与选中态由 applyOpenState + class 切换刷新，不应触发 DOM 重建。
+  let lastFingerprints = new Map(); // id -> { sig, parentId }
+  const nodeSignature = (n) =>
+    [n.kind, n.parentId || "", n.title || "", n.url || "", n.tabId ?? "", n.note || ""].join(
+      "\u0001"
+    );
+  const buildFingerprints = (model) => {
+    const map = new Map();
+    const nodes = [...(model.windows || []), ...(model.groups || []), ...(model.tabs || [])];
+    for (const n of nodes) map.set(n.id, { sig: nodeSignature(n), parentId: n.parentId || null });
+    return map;
+  };
+  // 局部重建用的深度：子树深度 = 祖先 .node 个数（窗口 0 → 其子 1）。
+  const childrenDepth = (el) => {
+    let depth = 0;
+    let cur = el.parentElement;
+    while (cur && cur !== body) {
+      if (cur.classList?.contains("node")) depth++;
+      cur = cur.parentElement;
+    }
+    return depth;
+  };
   const render = async () => {
     const view = searchQ ? editOp.searchFilter(m, searchQ) : m;
     // 2026-11-28 浏览器实测任务：父级索引 O(n) 预构建 + 渲染计数/耗时/DOM 节点数。
@@ -326,6 +392,8 @@ export async function bootShell(root) {
     });
     perfCounters.domNodes = body.querySelectorAll("*").length;
     if (perfCounters.domNodes > 500) visibleBatches(perfCounters.domNodes, 500);
+    // A2：整树渲染后记录内容指纹基线，供 storage 变更时的增量判断使用。
+    lastFingerprints = buildFingerprints(view);
     ensureDropzone();
     const stats = root.querySelector("#stats");
     if (stats) stats.innerHTML = renderStats(m, openIds);
@@ -1527,6 +1595,14 @@ export async function bootShell(root) {
         refreshKeyTables();
         return;
       }
+      // 2026-11-29 复核 B1：面板动作不得与浏览器全局命令同号——同号会被浏览器先截获，
+      // 面板动作「按了没反应」。这里直接拒绝保存并说明原因。
+      const globalConflicts = keymap.findGlobalConflicts(binding);
+      if (globalConflicts.length) {
+        toast(`与浏览器全局命令「${globalConflicts[0].label}」重号，请换一个键`);
+        refreshKeyTables();
+        return;
+      }
       await saveKeymap(actionId, binding);
       refreshKeyTables();
       toast("快捷键已更新");
@@ -1727,11 +1803,15 @@ export async function bootShell(root) {
   });
   const searchInput = root.querySelector("#q");
   // 2026-11-28 浏览器实测任务：搜索输入 120ms 防抖（逐键全量渲染卡顿主因之一）。
-  let searchTimer = 0;
-  searchInput?.addEventListener("input", async () => {
+  // 2026-11-29 复核 D1：改走共享防抖工具，主壳/独立窗/PiP 行为一致，旧渲染可被取消。
+  const searchDebouncer = createSearchDebouncer(() => render());
+  searchInput?.addEventListener("input", () => {
     searchQ = searchInput.value;
-    window.clearTimeout(searchTimer);
-    searchTimer = window.setTimeout(() => void render(), 120);
+    if (!searchQ) {
+      searchDebouncer.flush(); // 清空即时恢复原树，不等防抖窗口
+      return;
+    }
+    searchDebouncer.schedule();
   });
 
   // ---- 设置弹窗：四分类 + 外观/备份方式/复制默认参数 ----
@@ -2051,9 +2131,15 @@ export async function bootShell(root) {
     q("#btnGuide")?.addEventListener("click", () => void runTool("guide"));
     const sQ = q("#q");
     if (sQ) {
-      sQ.addEventListener("input", async () => {
+      // 2026-11-29 复核 D1：PiP/独立窗宿主与主壳共用同一防抖语义（此前逐键直接重渲染）。
+      const pipSearchDebouncer = createSearchDebouncer(() => renderView());
+      sQ.addEventListener("input", () => {
         view.searchQ = sQ.value;
-        await renderView();
+        if (!sQ.value) {
+          pipSearchDebouncer.flush();
+          return;
+        }
+        pipSearchDebouncer.schedule();
       });
     }
 
@@ -2959,14 +3045,25 @@ export async function bootShell(root) {
       window.clearTimeout(modelRefreshTimer);
       modelRefreshTimer = window.setTimeout(() => {
         void (async () => {
-          const domIds = new Set(
-            [...body.querySelectorAll("[data-id]")].map((el) => el.dataset.id)
+          // 搜索过滤态：DOM 只是模型的子集，直接整树刷新最安全。
+          if (searchQ) {
+            await refreshOpen();
+            return;
+          }
+          const nextFp = buildFingerprints(m);
+          const prevFp = lastFingerprints;
+          const sameIds =
+            prevFp.size === nextFp.size && [...nextFp.keys()].every((id) => prevFp.has(id));
+          if (!sameIds) {
+            await refreshOpen();
+            return;
+          }
+          // A2：ID 集合一致但内容指纹可能变化（标题/URL/父级/tabId/备注）。
+          const changed = [...nextFp.entries()].filter(
+            ([id, info]) => prevFp.get(id)?.sig !== info.sig
           );
-          const modelIds = new Set(
-            [...(m.windows || []), ...(m.groups || []), ...(m.tabs || [])].map((n) => n.id)
-          );
-          const same = domIds.size === modelIds.size && [...modelIds].every((id) => domIds.has(id));
-          if (same) {
+          if (!changed.length) {
+            // 结构/内容都一致：只刷新打开态等派生态，不重建 DOM（避免吃掉折叠/选中交互）。
             await applyOpenState();
             body.querySelectorAll(".leaf[data-id]").forEach((el) => {
               const node = findNode(m, el.dataset.id);
@@ -2980,9 +3077,52 @@ export async function bootShell(root) {
               }
             });
             pipRefresh();
-          } else {
-            await refreshOpen();
+            return;
           }
+          // 内容变化：按受影响父级子树局部重建。父级归属变化时新旧父级都要重建；
+          // 窗口自身内容变化或父级容器无法定位时，回退整树刷新。
+          const parents = new Set();
+          let safe = true;
+          for (const [id, info] of changed) {
+            const prev = prevFp.get(id);
+            for (const pid of [prev?.parentId, info.parentId]) {
+              if (!pid) {
+                safe = false;
+                break;
+              }
+              parents.add(pid);
+            }
+            if (!safe) break;
+          }
+          if (!safe || !parents.size) {
+            await refreshOpen();
+            return;
+          }
+          const targets = [...parents].map((pid) => ({
+            pid,
+            el: body.querySelector(`.node[data-id="${pid}"] > .node-children`),
+          }));
+          if (targets.some((t) => !t.el)) {
+            await refreshOpen();
+            return;
+          }
+          await applyOpenState();
+          const index = buildRenderIndex(m);
+          const opts = {
+            openIds,
+            favicons,
+            linkShow: !!settings.linkShow,
+            selectedId,
+            collapsed,
+            index,
+          };
+          for (const { pid, el } of targets) {
+            el.innerHTML = renderChildrenInner(m, pid, opts, childrenDepth(el));
+          }
+          lastFingerprints = nextFp;
+          perfCounters.domNodes = body.querySelectorAll("*").length;
+          updateTrashBadge();
+          pipRefresh();
         })();
       }, 80);
     }

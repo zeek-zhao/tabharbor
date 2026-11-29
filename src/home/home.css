@@ -79,21 +79,14 @@
 .home-footer-version {
   opacity: 0.8;
 }
-/* AI 任务：右栏站点分组统计卡。 */
-.home-group-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.home-group-stat {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
+/* 2026-11-29 复核 D2：右栏分组统计卡样式已删除；常用网址设置分页只用一行摘要文字。 */
+.home-notes-scope {
+  margin: 2px 0 6px;
   color: var(--fg2);
-  border: 1px solid var(--line2);
-  border-radius: 999px;
-  padding: 3px 9px;
+}
+.home-sites-summary {
+  margin: 0 0 4px;
+  color: var(--fg1);
 }
 /* AI 任务：完整播放器（v5 原型右栏）。 */
 .home-music-playlists {
@@ -196,6 +189,61 @@
 .home-music-track .d {
   color: var(--fg2);
   font-size: 10px;
+}
+/* 2026-11-29 复核 C：本地文件曲目在会话 object URL 失效后标注「需重新选择」。 */
+.home-music-track .t .tag {
+  margin-left: 6px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 10px;
+  color: var(--warn);
+  border: 1px solid color-mix(in oklab, var(--warn) 45%, transparent);
+}
+.home-music-track.needs-reselect .t {
+  color: var(--fg2);
+}
+/* 隐藏的文件选择器：只用按钮触发，不参与布局。 */
+.home-file-input {
+  display: none;
+}
+/* 2026-11-29 复核 D5：公开候选音源（名称/来源/许可三行元数据）。 */
+.home-music-candidate-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+.home-music-candidate {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+}
+.home-music-candidate .n {
+  font-size: 12px;
+  font-weight: 600;
+}
+.home-music-candidate .s,
+.home-music-candidate .l,
+.home-music-candidate .h {
+  grid-column: 1 / 2;
+  font-size: 10px;
+  color: var(--fg2);
+}
+.home-music-candidate button {
+  grid-column: 2 / 3;
+  grid-row: 1 / 2;
+  align-self: start;
+}
+.home-music-source-legend {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  list-style: disc;
+}
+.home-music-source-legend li {
+  margin: 2px 0;
 }
 /* 2026-11-28 复核 G6：封面缩略图 + 曲目行内编辑/删除按钮。 */
 .home-music-cover {

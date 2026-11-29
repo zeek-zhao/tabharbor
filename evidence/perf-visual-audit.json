@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29T04:56:00.401Z",
+  "generatedAt": "2026-11-29T05:48:04.210Z",
   "headless": true,
   "boundary": "真机 Chromium + 真实 MV3 扩展；perfCounters 为生产埋点单例；大树以模型数据注入 storage 触发展示，非真实浏览器标签。headless 实测值不等同用户真机手感。",
   "performance": [
@@ -12,22 +12,22 @@
         "tabs": 50
       },
       "render": {
-        "domNodes": 1480,
+        "domNodes": 1330,
         "tabsQuery": 1,
         "storageWrites": 0,
         "renders": 1,
         "longTasks": 0,
-        "lastRenderMs": 3,
-        "maxRenderMs": 3
+        "lastRenderMs": 2.9000000953674316,
+        "maxRenderMs": 2.9000000953674316
       },
       "fold": {
-        "domNodes": 1426,
+        "domNodes": 1285,
         "tabsQuery": 0,
         "storageWrites": 0,
         "renders": 1,
         "longTasks": 0,
-        "lastRenderMs": 3.0999999046325684,
-        "maxRenderMs": 3.0999999046325684
+        "lastRenderMs": 3.3999996185302734,
+        "maxRenderMs": 3.3999996185302734
       },
       "select": {
         "domNodes": 0,
@@ -37,7 +37,45 @@
         "longTasks": 0,
         "lastRenderMs": 0,
         "maxRenderMs": 0
-      }
+      },
+      "latency": {
+        "select": {
+          "samples": 10,
+          "p50": 32.2,
+          "p95": 32.6,
+          "min": 15.2,
+          "max": 32.6
+        },
+        "fold": {
+          "samples": 10,
+          "p50": 31.1,
+          "p95": 32.2,
+          "min": 30.2,
+          "max": 32.2
+        },
+        "click": {
+          "samples": 10,
+          "p50": 32.2,
+          "p95": 32.4,
+          "min": 31.1,
+          "max": 32.4
+        },
+        "search": {
+          "samples": 5,
+          "p50": 141.5,
+          "p95": 143.2,
+          "min": 136.7,
+          "max": 143.2,
+          "includesDebounceMs": 120
+        }
+      },
+      "favicons": {
+        "faviconImgs": 47,
+        "uniqueUrls": 5,
+        "duplicateRefs": 42,
+        "lazy": true
+      },
+      "storageWrites": 0
     },
     {
       "leafCount": 200,
@@ -48,22 +86,22 @@
         "tabs": 200
       },
       "render": {
-        "domNodes": 4180,
+        "domNodes": 3580,
         "tabsQuery": 1,
         "storageWrites": 0,
         "renders": 1,
         "longTasks": 0,
-        "lastRenderMs": 6.900000095367432,
-        "maxRenderMs": 6.900000095367432
+        "lastRenderMs": 7.400000095367432,
+        "maxRenderMs": 7.400000095367432
       },
       "fold": {
-        "domNodes": 4000,
+        "domNodes": 3430,
         "tabsQuery": 0,
         "storageWrites": 0,
         "renders": 1,
         "longTasks": 0,
-        "lastRenderMs": 8.199999809265137,
-        "maxRenderMs": 8.199999809265137
+        "lastRenderMs": 8,
+        "maxRenderMs": 8
       },
       "select": {
         "domNodes": 0,
@@ -73,7 +111,45 @@
         "longTasks": 0,
         "lastRenderMs": 0,
         "maxRenderMs": 0
-      }
+      },
+      "latency": {
+        "select": {
+          "samples": 10,
+          "p50": 32.3,
+          "p95": 32.4,
+          "min": 12,
+          "max": 32.4
+        },
+        "fold": {
+          "samples": 10,
+          "p50": 38.3,
+          "p95": 47.4,
+          "min": 31.2,
+          "max": 47.4
+        },
+        "click": {
+          "samples": 10,
+          "p50": 32,
+          "p95": 32.4,
+          "min": 14.8,
+          "max": 32.4
+        },
+        "search": {
+          "samples": 5,
+          "p50": 155.7,
+          "p95": 165.2,
+          "min": 153.8,
+          "max": 165.2,
+          "includesDebounceMs": 120
+        }
+      },
+      "favicons": {
+        "faviconImgs": 190,
+        "uniqueUrls": 5,
+        "duplicateRefs": 185,
+        "lazy": true
+      },
+      "storageWrites": 0
     },
     {
       "leafCount": 500,
@@ -84,22 +160,22 @@
         "tabs": 500
       },
       "render": {
-        "domNodes": 9580,
+        "domNodes": 8080,
         "tabsQuery": 1,
         "storageWrites": 0,
         "renders": 1,
         "longTasks": 0,
-        "lastRenderMs": 17.5,
-        "maxRenderMs": 17.5
+        "lastRenderMs": 16.5,
+        "maxRenderMs": 16.5
       },
       "fold": {
-        "domNodes": 9130,
+        "domNodes": 7705,
         "tabsQuery": 0,
         "storageWrites": 0,
         "renders": 1,
         "longTasks": 0,
-        "lastRenderMs": 24.699999809265137,
-        "maxRenderMs": 24.699999809265137
+        "lastRenderMs": 19.300000190734863,
+        "maxRenderMs": 19.300000190734863
       },
       "select": {
         "domNodes": 0,
@@ -109,7 +185,45 @@
         "longTasks": 0,
         "lastRenderMs": 0,
         "maxRenderMs": 0
-      }
+      },
+      "latency": {
+        "select": {
+          "samples": 10,
+          "p50": 32.2,
+          "p95": 32.5,
+          "min": 8,
+          "max": 32.5
+        },
+        "fold": {
+          "samples": 10,
+          "p50": 72.2,
+          "p95": 86.7,
+          "min": 62,
+          "max": 86.7
+        },
+        "click": {
+          "samples": 10,
+          "p50": 32.3,
+          "p95": 32.4,
+          "min": 20.1,
+          "max": 32.4
+        },
+        "search": {
+          "samples": 5,
+          "p50": 189.4,
+          "p95": 201.2,
+          "min": 181,
+          "max": 201.2,
+          "includesDebounceMs": 120
+        }
+      },
+      "favicons": {
+        "faviconImgs": 475,
+        "uniqueUrls": 5,
+        "duplicateRefs": 470,
+        "lazy": true
+      },
+      "storageWrites": 0
     },
     {
       "leafCount": 1000,
@@ -120,22 +234,22 @@
         "tabs": 1000
       },
       "render": {
-        "domNodes": 18580,
+        "domNodes": 15580,
         "tabsQuery": 1,
         "storageWrites": 0,
         "renders": 1,
         "longTasks": 0,
-        "lastRenderMs": 31.699999809265137,
-        "maxRenderMs": 31.699999809265137
+        "lastRenderMs": 29.90000009536743,
+        "maxRenderMs": 29.90000009536743
       },
       "fold": {
-        "domNodes": 17680,
+        "domNodes": 14830,
         "tabsQuery": 0,
         "storageWrites": 0,
         "renders": 1,
         "longTasks": 0,
-        "lastRenderMs": 35.90000009536743,
-        "maxRenderMs": 35.90000009536743
+        "lastRenderMs": 43.40000009536743,
+        "maxRenderMs": 43.40000009536743
       },
       "select": {
         "domNodes": 0,
@@ -145,7 +259,45 @@
         "longTasks": 0,
         "lastRenderMs": 0,
         "maxRenderMs": 0
-      }
+      },
+      "latency": {
+        "select": {
+          "samples": 10,
+          "p50": 32.2,
+          "p95": 32.5,
+          "min": 9.7,
+          "max": 32.5
+        },
+        "fold": {
+          "samples": 10,
+          "p50": 140.6,
+          "p95": 170.2,
+          "min": 114.1,
+          "max": 170.2
+        },
+        "click": {
+          "samples": 10,
+          "p50": 31.9,
+          "p95": 32.7,
+          "min": 8.3,
+          "max": 32.7
+        },
+        "search": {
+          "samples": 5,
+          "p50": 248.6,
+          "p95": 281.7,
+          "min": 238.4,
+          "max": 281.7,
+          "includesDebounceMs": 120
+        }
+      },
+      "favicons": {
+        "faviconImgs": 950,
+        "uniqueUrls": 5,
+        "duplicateRefs": 945,
+        "lazy": true
+      },
+      "storageWrites": 0
     }
   ],
   "visual": {

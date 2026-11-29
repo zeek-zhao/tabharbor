@@ -391,19 +391,20 @@ function onSiteClick(e) {
   void chromeApi.tabs.create({ url, active: mode !== "background" });
 }
 
-// AI 任务：右栏站点分组统计卡（分类计数 + 管理入口打开设置面板）。
+// 2026-11-29 复核 D2：右栏重复分类统计卡已移除。分类数量只在「常用网址」设置分页
+// 以一行摘要文字呈现（不渲染第二组 chip，主页分类选择只有中栏一处）。
 function renderGroupStats() {
-  const card = $("#homeGroupCard");
-  const box = $("#homeGroupStats");
+  const box = $("#sitesGroupSummary");
   if (!box) return;
   const sites = cfg.sites || [];
-  const rows = [];
+  const parts = [];
   for (const cat of hp.SITE_CATEGORIES) {
     const n = sites.filter((s) => (s.category || "other") === cat.id).length;
-    if (n) rows.push(`<span class="home-group-stat">${escapeHtml(cat.name)} · ${n}</span>`);
+    if (n) parts.push(`${cat.name} ${n}`);
   }
-  box.innerHTML = rows.join("");
-  if (card) card.hidden = !rows.length;
+  box.textContent = parts.length
+    ? `共 ${sites.length} 个站点 · ${parts.join(" / ")}`
+    : "还没有站点，可点下方「恢复推荐站点」补回内置推荐。";
 }
 
 // ===== 2026-11-26 离线装饰（纯本地计算，不出站、不申请权限）=====
@@ -531,6 +532,8 @@ async function refreshWeather() {
     retryBtn.hidden = false;
     retryBtn.title = w.mode === "location" ? "重新定位" : "重新获取天气";
   }
+  // 2026-11-29 复核 D3：权限状态行不依赖天气请求结果——先渲染，避免网络慢时状态缺失。
+  void renderWeatherPermission();
   // 2026-11-29 阶段 D：手动城市模式仍走 geocoding；城市名为空不发请求（不出站、不误导失败）。
   if (w.mode === "manual" && (coords.latitude == null || coords.longitude == null)) {
     if (!w.city) {
@@ -568,9 +571,12 @@ async function refreshWeather() {
     }
     const daysBox0 = $("#homeWeatherDays");
     if (daysBox0) daysBox0.innerHTML = "";
+    void renderWeatherPermission();
     return;
   }
   if (errEl) errEl.hidden = true;
+  // 2026-11-29 复核 D3：定位模式下同步刷新权限状态行（granted/denied/prompt/未知）。
+  void renderWeatherPermission();
   const cityEl = $("#homeWeatherCity");
   const tempEl = $("#homeWeatherTemp");
   const descEl = $("#homeWeatherDesc");
@@ -636,6 +642,42 @@ async function onWeatherAction(e) {
 // 2026-11-27 审计 P1：用户显式定位（配置面板「使用当前位置」与卡片「重新定位」共用）。
 // 2026-11-29 阶段 D：补状态机（定位中禁用按钮 + 等待提示）、冻结文案、成功后回写 cfg。
 // 仅用户点击触发、只取一次（不 watchPosition）；按错误码给可读提示，失败不隐藏定位入口。
+// 2026-11-29 复核 D3：定位权限状态机（granted / denied / prompt / unknown）。
+// 只读不猜：Permissions API 不可用或查询异常时进入「状态未知」，不伪造 granted/denied。
+// 红线：不承诺「在扩展内重新授权即可」——浏览器定位权限只能在浏览器/系统站点权限中恢复。
+async function geoPermissionState() {
+  if (!navigator.permissions?.query) return "unknown";
+  try {
+    const status = await navigator.permissions.query({ name: "geolocation" });
+    return ["granted", "denied", "prompt"].includes(status.state) ? status.state : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+async function renderWeatherPermission() {
+  const el = $("#homeWeatherPerm");
+  if (!el) return "unknown";
+  const w = cfg.weather || hp.DEFAULT_HOMEPAGE.weather;
+  // 仅在启用且为定位模式时展示权限状态；手动城市模式与权限无关，不打扰。
+  if (!w.enabled || w.mode !== "location") {
+    el.hidden = true;
+    el.textContent = "";
+    return "unknown";
+  }
+  const state = await geoPermissionState();
+  el.textContent = weather.geoPermissionText(state);
+  el.dataset.state = state;
+  el.hidden = false;
+  // 拒绝态：同时把手动城市入口与重试入口暴露出来（不自动重试）。
+  const retryBtn = $("#homeWeatherRetry");
+  if (retryBtn && state === "denied") {
+    retryBtn.hidden = false;
+    retryBtn.title = "重新定位";
+  }
+  return state;
+}
+
 function geoErrorMessage(code) {
   if (code === 1)
     return "定位被拒绝：位置权限已被浏览器拒绝，可在浏览器地址栏权限设置中重新允许；当前可改用手动城市。";
@@ -703,9 +745,11 @@ async function requestLocation() {
         hint.textContent = "已获取当前位置，但天气获取失败，可点击重试。";
     },
     (error) => {
-      // 失败保留上一次成功配置，不写脏坐标；不自动重试。
+      // 失败保留上一次成功配置，不写脏坐标；不自动重试（只有用户点「重试」才再次定位）。
       setBusy(false);
       showErr(geoErrorMessage(error && error.code));
+      // 2026-11-29 复核 D3：拒绝/失败后刷新权限状态行，让恢复步骤与真实权限状态一致。
+      void renderWeatherPermission();
     },
     { timeout: 8000, maximumAge: 0 }
   );
@@ -714,6 +758,21 @@ async function requestLocation() {
 // ===== 2026-11-26 外链音乐（阶段 1）：iframe 卡片，默认不自动播放 =====
 // AI 任务：完整播放器状态（内存态；音量/循环/随机/静音持久化在 music.local）。
 let musicAudio = null; // <audio> 单例
+// 2026-11-29 复核 C：本地音频只走「文件选择器 → 会话 object URL」。
+// object URL 绝不落库（刷新即失效），配置里只保存曲目元数据与 source=file。
+const musicSessionUrls = new Map(); // trackId -> blob: object URL（仅本次会话有效）
+const musicResolveTrackUrl = (track) =>
+  track && track.source === "file" ? musicSessionUrls.get(track.id) || "" : track.url || "";
+const musicReleaseSessionUrls = () => {
+  for (const url of musicSessionUrls.values()) {
+    try {
+      URL.revokeObjectURL(url);
+    } catch {
+      // 忽略：已失效的 object URL
+    }
+  }
+  musicSessionUrls.clear();
+};
 let musicQueue = []; // 当前播放列表曲目引用
 let musicIndex = -1; // 当前曲目索引
 const fmtTime = (sec) => {
@@ -840,7 +899,13 @@ function renderMusicPlayer() {
     tracksBox.innerHTML = musicQueue
       .map(
         (t, i) =>
-          `<div class="home-music-track${i === musicIndex ? " active" : ""}" data-idx="${i}"><span class="no">${i + 1}</span><span class="t">${escapeHtml(t.title)}</span><span class="a">${escapeHtml(t.artist)}</span><span class="d">${fmtTime(t.duration)}</span><span class="ops"><button class="track-move" data-idx="${i}" data-dir="-1" type="button" title="上移"${i === 0 ? " disabled" : ""}>↑</button><button class="track-move" data-idx="${i}" data-dir="1" type="button" title="下移"${i === musicQueue.length - 1 ? " disabled" : ""}>↓</button><button class="track-edit" data-idx="${i}" type="button" title="编辑曲目">✎</button><button class="track-del" data-idx="${i}" type="button" title="删除曲目">✕</button></span></div>`
+          `<div class="home-music-track${i === musicIndex ? " active" : ""}${
+            t.source === "file" && !musicResolveTrackUrl(t) ? " needs-reselect" : ""
+          }" data-idx="${i}"><span class="no">${i + 1}</span><span class="t">${escapeHtml(t.title)}${
+            t.source === "file" && !musicResolveTrackUrl(t)
+              ? '<span class="tag">需重新选择</span>'
+              : ""
+          }</span><span class="a">${escapeHtml(t.artist)}</span><span class="d">${fmtTime(t.duration)}</span><span class="ops"><button class="track-move" data-idx="${i}" data-dir="-1" type="button" title="上移"${i === 0 ? " disabled" : ""}>↑</button><button class="track-move" data-idx="${i}" data-dir="1" type="button" title="下移"${i === musicQueue.length - 1 ? " disabled" : ""}>↓</button><button class="track-edit" data-idx="${i}" type="button" title="编辑曲目">✎</button><button class="track-del" data-idx="${i}" type="button" title="删除曲目">✕</button></span></div>`
       )
       .join("");
   }
@@ -893,7 +958,14 @@ function musicPlayAt(i) {
   const audio = musicEnsureAudio();
   const track = musicQueue[musicIndex];
   const local = (cfg.music || hp.DEFAULT_HOMEPAGE.music).local || {};
-  audio.src = track.url;
+  const playUrl = musicResolveTrackUrl(track);
+  if (!playUrl) {
+    // 本地文件刷新后 object URL 失效：不静默播放失败，给可读提示与重选入口。
+    say("本地音频仅本次会话可播放，请重新选择文件");
+    renderMusicPlayer();
+    return;
+  }
+  audio.src = playUrl;
   audio.volume = local.muted ? 0 : local.volume;
   // 2026-11-28 复核 G6：当前曲目 id 持久化（下次打开主页可恢复定位）。
   if (track.id && cfg.music?.local) {
@@ -954,6 +1026,19 @@ function renderMusicControls() {
         `<button class="home-site-chip" data-suggest="${escapeHtml(s.id)}" type="button" title="${escapeHtml(s.hint)}">${escapeHtml(s.name)}</button>`
     ).join("");
   }
+  // 2026-11-29 复核 D5：公开候选音源元数据（名称 + 来源 + 许可），点击填入链接。
+  const candidates = $("#musicCandidates");
+  if (candidates && !candidates.childElementCount) {
+    candidates.innerHTML = hp.MUSIC_CANDIDATES.map(
+      (c) => `<div class="home-music-candidate" data-candidate="${escapeHtml(c.id)}">
+        <span class="n">${escapeHtml(c.name)}</span>
+        <span class="s">来源：${escapeHtml(c.source)}</span>
+        <span class="l">许可：${escapeHtml(c.license)}</span>
+        <span class="h">${escapeHtml(c.note)}</span>
+        <button class="home-mini" data-candidate-fill="${escapeHtml(c.id)}" type="button">填入链接</button>
+      </div>`
+    ).join("");
+  }
   const hint = $("#musicHint");
   if (hint) hint.textContent = music.external.embedUrl ? "已解析嵌入链接。" : "";
 }
@@ -961,6 +1046,71 @@ function renderMusicControls() {
 // 2026-11-28 四轮复核 P2-4：列表 id 带随机段（与曲目 id 口径一致），避免同毫秒新建碰撞。
 function musicCreateListId() {
   return `list-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+// 2026-11-29 复核 C：本地音频文件选择器第一版。
+// 只做三件事：选文件 → URL.createObjectURL 生成会话播放地址 → 存曲目元数据（不含 blob）。
+// 明确不做：读取任意本地绝对路径、把文件内容/Blob 写进 chrome.storage、承诺刷新后仍可播放。
+async function musicPickLocalFiles(fileList) {
+  const files = [...(fileList || [])].filter((f) => f && /^audio\//.test(f.type || ""));
+  if (!files.length) {
+    say("未选择音频文件（仅支持 audio/* 类型）");
+    return;
+  }
+  cfg.music.enabled = true;
+  const added = [];
+  for (const file of files.slice(0, 50)) {
+    const id = `track-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    let url = "";
+    try {
+      url = URL.createObjectURL(file);
+    } catch {
+      continue; // 个别环境禁用 object URL：跳过该文件，不影响其他曲目
+    }
+    musicSessionUrls.set(id, url);
+    added.push({
+      id,
+      // 标题默认取文件名（去扩展名），用户可在曲目编辑里改。
+      title: file.name.replace(/\.[^.]+$/, "").slice(0, 120) || "未命名曲目",
+      artist: "",
+      source: "file",
+      url: "", // 关键：object URL 不入配置，只存元数据
+      fileName: file.name.slice(0, 200),
+      cover: "",
+      duration: 0,
+    });
+  }
+  if (!added.length) {
+    say("本地音频无法生成会话播放地址（浏览器限制）");
+    return;
+  }
+  cfg.music.local = hp.normalizeMusicLocal({
+    ...(cfg.music.local || {}),
+    tracks: [...(cfg.music.local?.tracks || []), ...added].slice(0, 50),
+  });
+  // 自动补入当前播放列表（无列表则建默认列表）。
+  let pl = hp.resolveActiveList(cfg.music.local.playlists, cfg.music.local.activeListId);
+  if (!pl) {
+    const listId = musicCreateListId();
+    cfg.music.local.playlists = [
+      {
+        id: listId,
+        name: "默认播放列表",
+        trackIds: cfg.music.local.tracks.map((t) => t.id),
+      },
+    ];
+    cfg.music.local.activeListId = listId;
+  } else {
+    pl.trackIds = [...new Set([...pl.trackIds, ...added.map((t) => t.id)])];
+  }
+  cfg.music.local.curTrackId = added[0].id;
+  await persistMusicLocal();
+  renderMusic();
+  renderMusicControls();
+  // 选中新加入的第一首并播放（用户刚刚点过按钮，属于用户手势内）。
+  const idx = musicQueue.findIndex((t) => t.id === added[0].id);
+  if (idx >= 0) musicPlayAt(idx);
+  say(`已加入 ${added.length} 首本地音频（仅本次会话可播放，刷新后需重新选择）`);
 }
 
 // 2026-11-28 四轮复核 P1-1：新增曲目流程抽为独立函数——卡片添加按钮、空状态入口
@@ -1104,6 +1254,9 @@ async function onMusicAction(e) {
   } else if (id === "homeMusicAddTrack" || id === "homeMusicEmptyAdd" || id === "musicAddTrack") {
     // 2026-11-28 四轮复核 P1-1：卡片按钮 / 空状态入口 / 设置面板入口共用同一新增流程。
     await musicAddTrackFlow();
+  } else if (id === "musicPickFile" || id === "homeMusicEmptyPick") {
+    // 打开系统文件选择器（隐藏 input，避免原生控件破坏卡片排版）。
+    $("#musicFileInput")?.click();
   } else if (id === "homeMusicEmptyCfg") {
     // 空状态「配置外链」：打开配置面板音乐分区。
     openHomeConfig("#musicEnabled");
@@ -1362,6 +1515,20 @@ function bind() {
   // 2026-11-28 浏览器实测任务：公开候选音源按钮（委托）——Archive 填 details 链接并切
   // provider；Radio 填 https 电台直链并提示直播流边界；Jamendo 仅说明 client_id 配置。
   $("#homeCfgMask")?.addEventListener("click", (e) => {
+    // 2026-11-29 复核 D5：候选音源「填入链接」——直接填 metadata 里的公开目录/合集地址，
+    // 不猜具体曲目直链；用户仍需自行核对条目许可后再解析。
+    const fill = e.target.closest("[data-candidate-fill]");
+    if (fill) {
+      const cand = hp.MUSIC_CANDIDATES.find((c) => c.id === fill.dataset.candidateFill);
+      if (!cand) return;
+      const provider = $("#musicProvider");
+      const source = $("#musicSource");
+      // Archive 合集走 archive provider（details → embed 自动转换）；电台目录走 custom。
+      if (provider) provider.value = cand.kind === "radio" ? "custom" : "archive";
+      if (source) source.value = cand.url;
+      say(`已填入「${cand.name}」目录地址；请逐条核对许可后点「解析并应用」`);
+      return;
+    }
     const btn = e.target.closest("#musicSuggestions [data-suggest]");
     if (!btn) return;
     const kind = btn.dataset.suggest;
@@ -1408,10 +1575,20 @@ function bind() {
     "#homeMusicMute",
     "#homeMusicAddTrack",
     "#homeMusicEmptyAdd",
+    "#homeMusicEmptyPick",
+    "#musicPickFile",
     "#homeMusicEmptyCfg",
   ]) {
     $(id)?.addEventListener("click", onMusicAction);
   }
+  // 2026-11-29 复核 C：本地音频文件选择（change 事件，选完即清空 value 便于重选同一文件）。
+  $("#musicFileInput")?.addEventListener("change", async (e) => {
+    const files = e.target.files;
+    await musicPickLocalFiles(files);
+    e.target.value = "";
+  });
+  // 会话 object URL 释放：主页卸载/刷新时回收，避免内存泄漏。
+  window.addEventListener("pagehide", musicReleaseSessionUrls);
   // 播放器交互委托：进度/音量（input）、播放列表/曲目（click）。
   $("#homeMusicPlaylists")?.addEventListener("click", onMusicPlayerClick);
   $("#homeMusicTracks")?.addEventListener("click", onMusicPlayerClick);
@@ -1493,11 +1670,8 @@ function bind() {
     if (btn) switchConfigPage(btn.dataset.page);
   });
   $("#homeSettings")?.addEventListener("click", () => openHomeConfig(null));
-  // 2026-11-27 审计 P1-8：顶部音乐图标——已配置则切换播放器显示，未配置则打开音乐分区。
-  // AI 任务：右栏分组卡「管理」按钮——打开设置面板常用网址区。
-  $("#homeGroupManage")?.addEventListener("click", () => {
-    openHomeConfig("#siteEditList");
-  });
+  // 2026-11-29 复核 D2：右栏「站点分组」卡与其「管理」按钮已移除（分类筛选只保留中栏 chip），
+  // 常用网址管理统一从主页设置 →「常用网址」分页进入，故不再保留该处死绑定。
   // 2026-11-28 浏览器实测任务：右上角音乐图标已移除，音乐只在右栏卡片呈现。
   $("#homeCfgClose")?.addEventListener("click", () => {
     $("#homeCfgMask").hidden = true;

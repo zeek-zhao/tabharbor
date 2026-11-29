@@ -5159,7 +5159,9 @@ step("那么", "快捷键卡位于搜索框下方且默认展示", () => {
   const groupIdx = html.indexOf('id="homeGroupCard"');
   if (keysIdx < 0 || rightCol < 0) throw new Error("快捷键卡/右栏缺失");
   if (!(rightCol < keysIdx)) throw new Error("快捷键卡未位于右栏");
-  if (!(keysIdx < groupIdx)) throw new Error("分组卡应在快捷键卡之后");
+  // 2026-11-29 复核 D2：右栏重复的「站点分组」统计卡已移除——右栏不再出现第二组分类按钮。
+  if (groupIdx >= 0) throw new Error("右栏站点分组统计卡应已移除");
+  if (html.includes('id="homeGroupStats"')) throw new Error("右栏分组统计容器仍存在");
   // 默认值：decorations.keysCard=true。
   const def = homepage.normalizeDecorations({});
   if (def.keysCard !== true) throw new Error("快捷键卡默认未开启");
@@ -5297,10 +5299,14 @@ step("那么", "常用网址支持分类chip切换与每行列数配置", () => 
   // 三栏大屏布局（v5）。
   if (!css.includes(".home-grid") || !css.includes("grid-template-columns: minmax(240px, 280px)"))
     throw new Error("缺三栏大屏布局");
-  // 右栏分组统计卡。
-  if (!homeJs.includes("renderGroupStats")) throw new Error("缺分组统计渲染");
-  if (!repoFile("src/home/home.html").includes('id="homeGroupCard"'))
-    throw new Error("缺分组管理卡");
+  // 2026-11-29 复核 D2：分类数量收进「常用网址」设置分页的一行摘要（不重复渲染 chip），
+  // 主页分类选择控件只保留中栏一处。
+  if (!homeJs.includes("sitesGroupSummary")) throw new Error("缺站点数量摘要渲染");
+  if (repoFile("src/home/home.html").includes('id="homeGroupCard"'))
+    throw new Error("右栏重复分类统计卡应已移除");
+  // chip 轨道由 renderSites 动态生成，全仓库只允许这一处产出分类按钮。
+  const chipHosts = (homeJs.match(/class="home-site-chips"/g) || []).length;
+  if (chipHosts !== 1) throw new Error("主页分类选择控件应只有一组，实际 " + chipHosts);
 });
 
 step("那么", "主页搜索与站点点击统一走 openTabMode", () => {
@@ -6347,12 +6353,16 @@ step("那么", "默认键位避开浏览器保留键且自定义能力保留", (
     for (const [id, key] of Object.entries(map))
       if (key === banned) throw new Error("默认键仍占用保留键 " + banned + "（" + id + "）");
   }
+  // 2026-11-29 复核 B1：locate-selected 由 Alt+Shift+L 改为 Alt+Shift+J（解除与
+  // manifest 全局命令 locate-tab 的双向重号）；toggle-collapse 由 Ctrl+E（Chrome 地址栏
+  // 搜索保留键）改为 Alt+Shift+C。
   const expected = {
-    "locate-selected": "Alt+Shift+L",
+    "locate-selected": "Alt+Shift+J",
     "toggle-links": "Alt+Shift+K",
     "open-group": "Alt+Shift+G",
     "toggle-pip": "Alt+Shift+P",
     "toggle-theme": "Alt+Shift+T",
+    "toggle-collapse": "Alt+Shift+C",
   };
   for (const [id, key] of Object.entries(expected))
     if (map[id] !== key) throw new Error(id + " 默认键应为 " + key + "，实际 " + map[id]);
@@ -6449,16 +6459,22 @@ step("那么", "渲染索引与性能计数可执行断言", async () => {
 step("那么", "搜索防抖与存储变更合并且增量刷新不重建树", () => {
   const shellJs = repoFile("src/ui/shell.js");
   // 任务2.1：搜索 input 120ms 防抖。
-  if (!shellJs.includes("window.setTimeout(() => void render(), 120)"))
-    throw new Error("搜索输入未做 120ms 防抖");
+  // 2026-11-29 复核 D1：抽为共享防抖工具，主壳与 PiP/独立窗宿主统一复用（可取消旧渲染）。
+  if (!shellJs.includes("createSearchDebouncer")) throw new Error("搜索输入未走共享防抖工具");
+  if (!/SEARCH_DEBOUNCE_MS = 120/.test(shellJs)) throw new Error("搜索防抖延迟非 120ms");
+  if ((shellJs.match(/createSearchDebouncer\(/g) || []).length < 3)
+    throw new Error("主壳与 PiP 宿主未共用同一防抖实现");
   // 任务2.4：storage 变更 80ms 合并 + 结构未变增量刷新（不重建整树）。
   if (!shellJs.includes("modelRefreshTimer = window.setTimeout(() => {"))
     throw new Error("storage 变更未合并");
   const timerIdx = shellJs.indexOf("modelRefreshTimer = window.setTimeout(");
-  const timerBlock = shellJs.slice(timerIdx, timerIdx + 1400);
+  // 2026-11-29 复核 A2：增量刷新块加了指纹判断，窗口放宽到 6000 字符。
+  const timerBlock = shellJs.slice(timerIdx, timerIdx + 6000);
   if (!/\},\s*80\s*\)/.test(timerBlock)) throw new Error("storage 合并间隔非 80ms");
-  if (!shellJs.includes("const same =") || !shellJs.includes("await applyOpenState();"))
+  // 2026-11-29 复核 A2：判断口径由「DOM id 集合」升级为「id 集合 + 内容指纹」。
+  if (!shellJs.includes("const sameIds =") || !shellJs.includes("await applyOpenState();"))
     throw new Error("结构未变时未增量刷新打开态");
+  if (!shellJs.includes("buildFingerprints(m)")) throw new Error("增量刷新未比对内容指纹");
   // 任务2.3：选中态局部 class 更新。
   const selIdx = shellJs.indexOf("const selectLeaf = async (id) => {");
   const selBlock = shellJs.slice(selIdx, shellJs.indexOf("const visibleLeaves", selIdx));
@@ -6866,4 +6882,330 @@ step("那么", "无用别名与旧键表常量已删除", () => {
   if (!render.includes("const FOLDER_PLUS")) throw new Error("FOLDER_PLUS 被误删");
   const shell = repoFile("src/ui/shell.js");
   if (shell.includes("const KEYS_TABLE = [")) throw new Error("静态键表未删除");
+});
+
+/* ========== 2026-11-29 复核（9ce854a）：阶段 A–E 修复（features/46）========== */
+
+// 可统计/可拒绝的仓储 mock：只实现 storage.local.get/set 与 onChanged 空壳。
+function mkRepoMock() {
+  const store = new Map();
+  const state = { fail: false, setCalls: 0 };
+  const chrome = {
+    storage: {
+      local: {
+        async get(keys) {
+          const out = {};
+          for (const k of keys || []) if (store.has(k)) out[k] = store.get(k);
+          return out;
+        },
+        async set(obj) {
+          state.setCalls += 1;
+          if (state.fail) throw new Error("mock 写入拒绝");
+          for (const [k, v] of Object.entries(obj)) store.set(k, v);
+        },
+      },
+      onChanged: { addListener() {}, removeListener() {} },
+    },
+  };
+  return { chrome, store, state };
+}
+
+step("假如", "一个空白仓储与可统计写入的 mock", () => {
+  ctx.repoA = mkRepoMock();
+  repo.invalidate();
+});
+
+step("当", "同一同步链内连续写入主题与复制格式且中间不等待", async () => {
+  const { chrome } = ctx.repoA;
+  // 关键：两次调用之间不 await，模拟同一 tick 内连续 patch。
+  const p1 = repo.saveSettings({ theme: "light" }, chrome);
+  const p2 = repo.saveSettings({ copyFormat: "txt" }, chrome);
+  await Promise.all([p1, p2]);
+});
+
+step("那么", "落库设置同时保留主题与复制格式", async () => {
+  const got = await ctx.repoA.chrome.storage.local.get(["settings"]);
+  const s = got.settings || {};
+  if (s.theme !== "light") throw new Error("先写 patch 被后写覆盖：theme=" + s.theme);
+  if (s.copyFormat !== "txt") throw new Error("后写 patch 未生效：copyFormat=" + s.copyFormat);
+});
+
+step("假如", "一个已写入主题与复制内容的仓储", async () => {
+  ctx.repoB = mkRepoMock();
+  repo.invalidate();
+  await repo.saveSettings({ theme: "light", copyContent: "title" }, ctx.repoB.chrome);
+});
+
+step("当", "并发写入复制格式与主页引擎", async () => {
+  const { chrome } = ctx.repoB;
+  await Promise.all([
+    repo.saveSettings({ copyFormat: "html" }, chrome),
+    repo.saveSettings({ homepage: { engine: "bing" } }, chrome),
+  ]);
+});
+
+step("那么", "主题与复制内容仍保留且新 patch 生效", async () => {
+  const got = await ctx.repoB.chrome.storage.local.get(["settings"]);
+  const s = got.settings || {};
+  if (s.theme !== "light") throw new Error("主题被并发 patch 清空");
+  if (s.copyContent !== "title") throw new Error("复制内容被并发 patch 清空");
+  if (s.copyFormat !== "html") throw new Error("复制格式 patch 未生效");
+  if (s.homepage?.engine !== "bing") throw new Error("主页引擎 patch 未生效");
+});
+
+step("假如", "一个会拒绝写入的 mock 仓储", () => {
+  ctx.repoC = mkRepoMock();
+  ctx.repoC.state.fail = true;
+  ctx.repoNotified = null;
+  repo.invalidate();
+  ctx.repoOff = repo.onWriteError((res) => {
+    ctx.repoNotified = res;
+  });
+});
+
+step("当", "写入设置并触发冲刷", async () => {
+  await repo.saveSettings({ theme: "light" }, ctx.repoC.chrome);
+  await repo.flushPending(ctx.repoC.chrome);
+});
+
+step("那么", "写入结果标记失败且批次仍在待写队列", () => {
+  const res = repo.getLastWriteResult();
+  if (res.ok !== false) throw new Error("写入失败未被标记");
+  if (!repo.getPendingKeys().includes("settings")) throw new Error("失败批次被静默丢弃");
+  if (!ctx.repoNotified) throw new Error("失败未通知订阅方（UI 无法提示）");
+});
+
+step("而且", "恢复写入后再次冲刷成功且待写队列清空", async () => {
+  ctx.repoC.state.fail = false;
+  await repo.flushPending(ctx.repoC.chrome);
+  if (repo.getLastWriteResult().ok !== true) throw new Error("恢复后重试未成功");
+  if (repo.getPendingKeys().length) throw new Error("成功后待写队列未清空");
+  const got = await ctx.repoC.chrome.storage.local.get(["settings"]);
+  if (got.settings?.theme !== "light") throw new Error("重试后设置未落库");
+  ctx.repoOff?.();
+});
+
+step("假如", "一个可统计写入次数的 mock 仓储", async () => {
+  ctx.repoD = mkRepoMock();
+  repo.invalidate();
+  await repo.flushPending(ctx.repoD.chrome); // 清掉上一个场景可能残留的待写批次
+  ctx.repoD.state.setCalls = 0;
+});
+
+step("当", "写入非数组回收站与非对象设置", async () => {
+  ctx.repoRejects = [];
+  for (const run of [
+    () => repo.saveTrash("not-array", ctx.repoD.chrome),
+    () => repo.saveSettings("not-object", ctx.repoD.chrome),
+  ]) {
+    try {
+      await run();
+      ctx.repoRejects.push(false);
+    } catch (err) {
+      ctx.repoRejects.push(err.name === "WriteValidationError");
+    }
+  }
+});
+
+step("那么", "两次写入均被校验拒绝且存储写入次数为 0", () => {
+  if (ctx.repoRejects.some((ok) => !ok)) throw new Error("非法数据未被校验拒绝");
+  if (ctx.repoD.state.setCalls !== 0)
+    throw new Error("非法数据触发了存储写入：" + ctx.repoD.state.setCalls);
+});
+
+step("那么", "面板默认键与 manifest 全局命令零重号", () => {
+  const map = keymap.defaultKeymap();
+  const manifest = JSON.parse(repoFile("src/manifest.json"));
+  const globalKeys = Object.values(manifest.commands || {})
+    .map((c) => c.suggested_key?.default)
+    .filter(Boolean);
+  const dup = Object.entries(map).filter(([, k]) => globalKeys.includes(k));
+  if (dup.length) throw new Error("面板与全局命令重号：" + JSON.stringify(dup));
+  // 面板动作之间也不允许同号。
+  const vals = Object.values(map);
+  if (new Set(vals).size !== vals.length) throw new Error("面板动作内部存在重号");
+});
+
+step("而且", "存量面板绑定与全局命令同号时回退新默认", () => {
+  // 旧版本把 locate-selected 存在 Alt+Shift+L，与 manifest locate-tab 重号。
+  const normalized = keymap.normalizeKeymap({ "locate-selected": "Alt+Shift+L" });
+  if (normalized["locate-selected"] !== keymap.defaultKeymap()["locate-selected"])
+    throw new Error("重号存量绑定未回退新默认");
+  if (normalized["locate-selected"] === "Alt+Shift+L") throw new Error("仍保留重号绑定");
+  // 不重号的自定义绑定必须原样保留。
+  const custom = keymap.normalizeKeymap({ "locate-selected": "Alt+Shift+9" });
+  if (custom["locate-selected"] !== "Alt+Shift+9") throw new Error("合法自定义键被误改");
+});
+
+step("而且", "全局命令注册表与 manifest 一致", () => {
+  const manifest = JSON.parse(repoFile("src/manifest.json"));
+  for (const cmd of keymap.GLOBAL_COMMANDS) {
+    if (!cmd.key) continue; // 未预置默认键的命令（collapse-all）不参与对账
+    const actual = manifest.commands?.[cmd.id]?.suggested_key?.default;
+    if (actual !== cmd.key)
+      throw new Error(`全局命令 ${cmd.id} 注册表(${cmd.key}) 与 manifest(${actual}) 不一致`);
+  }
+});
+
+step("那么", "共享防抖在窗口内只执行最后一次且可立即冲刷", async () => {
+  let runs = 0;
+  const d = shell.createSearchDebouncer(() => {
+    runs += 1;
+  }, 20);
+  d.schedule();
+  d.schedule();
+  d.schedule();
+  if (runs !== 0) throw new Error("防抖窗口内不应立即执行");
+  await new Promise((r) => setTimeout(r, 60));
+  if (runs !== 1) throw new Error("防抖窗口内多次输入应只执行一次，实际 " + runs);
+  d.schedule();
+  d.flush();
+  if (runs !== 2) throw new Error("flush 未立即执行");
+  d.schedule();
+  d.cancel();
+  await new Promise((r) => setTimeout(r, 60));
+  if (runs !== 2) throw new Error("cancel 未取消待执行渲染");
+  if (shell.SEARCH_DEBOUNCE_MS !== 120) throw new Error("防抖延迟应为 120ms");
+});
+
+step("而且", "主壳与 PiP 宿主复用同一防抖实现", () => {
+  const js = repoFile("src/ui/shell.js");
+  const uses = (js.match(/createSearchDebouncer\(/g) || []).length;
+  if (uses < 3) throw new Error("主壳与 PiP 宿主未共用同一防抖实现，调用点 " + uses);
+  if (/sQ\.addEventListener\("input", async/.test(js))
+    throw new Error("PiP 搜索仍是逐键直接渲染（未接防抖）");
+});
+
+step("那么", "本地文件曲目只保留元数据且不保存播放地址", () => {
+  const local = homepage.normalizeMusicLocal({
+    tracks: [
+      {
+        id: "f1",
+        title: "本地歌",
+        source: "file",
+        url: "blob:chrome-extension://abc/xyz",
+        fileName: "a.mp3",
+      },
+      { id: "h1", title: "直链歌", source: "https", url: "https://example.com/a.mp3" },
+    ],
+  });
+  const file = local.tracks.find((t) => t.id === "f1");
+  const https = local.tracks.find((t) => t.id === "h1");
+  if (!file) throw new Error("本地文件曲目被丢弃");
+  if (file.url !== "") throw new Error("会话 object URL 被持久化到配置");
+  if (file.source !== "file") throw new Error("本地曲目 source 标记丢失");
+  if (file.fileName !== "a.mp3") throw new Error("本地文件名未保留（无法提示重新选择）");
+  if (!https || https.url !== "https://example.com/a.mp3") throw new Error("https 直链曲目被误改");
+});
+
+step("而且", "文件协议与会话协议与内联数据均被拒绝", () => {
+  const local = homepage.normalizeMusicLocal({
+    tracks: [
+      { id: "b1", title: "绝对路径", source: "https", url: "file:///C:/secret.mp3" },
+      { id: "b2", title: "内联数据", source: "https", url: "data:audio/mp3;base64,AAAA" },
+      { id: "b3", title: "明文 http", source: "https", url: "http://example.com/a.mp3" },
+    ],
+  });
+  if (local.tracks.length)
+    throw new Error("伪协议/明文链接未被拒绝：" + JSON.stringify(local.tracks));
+});
+
+step("那么", "定位权限四态文案齐备且拒绝态给出恢复步骤", () => {
+  for (const state of ["granted", "denied", "prompt", "unknown"]) {
+    const text = weather.geoPermissionText(state);
+    if (!text || !text.includes("定位权限")) throw new Error("缺权限状态文案：" + state);
+  }
+  const denied = weather.geoPermissionText("denied");
+  if (!/恢复步骤/.test(denied)) throw new Error("拒绝态未给恢复步骤");
+  if (!/手动城市/.test(denied)) throw new Error("拒绝态未给手动城市回退");
+  // 红线：不得承诺「在扩展内重新授权即可」。
+  if (/扩展内.*(授权|允许)/.test(denied)) throw new Error("拒绝态错误承诺扩展内重新授权");
+  if (/重新授权即可/.test(denied)) throw new Error("拒绝态承诺重新授权即可");
+});
+
+step("而且", "定位权限状态机只读不猜", () => {
+  const js = repoFile("src/home/home.js");
+  if (!js.includes("navigator.permissions?.query")) throw new Error("未读取 Permissions API");
+  if (!js.includes('name: "geolocation"')) throw new Error("未查询 geolocation 权限");
+  if (!js.includes('return "unknown"')) throw new Error("缺「状态未知」兜底");
+  if (/navigator\.geolocation\.watchPosition\s*\(/.test(js))
+    throw new Error("仍在使用 watchPosition");
+  if (!js.includes("不会发送系统通知")) throw new Error("便签未声明不发系统通知");
+});
+
+step("那么", "便签文案声明只高亮且清单不含通知与定时权限", () => {
+  const html = repoFile("src/home/home.html");
+  if (!html.includes("到期高亮，仅在主页打开时可见，不会发送系统通知"))
+    throw new Error("便签边界文案缺失");
+  const manifest = JSON.parse(repoFile("src/manifest.json"));
+  // 通知权限本轮不得申请；alarms 是既有备份定时所需权限，但主页/便签不得使用它。
+  if ((manifest.permissions || []).includes("notifications"))
+    throw new Error("不应申请 notifications 权限");
+  const js = repoFile("src/home/home.js");
+  if (/chrome\.alarms/.test(js)) throw new Error("主页/便签不应使用 chrome.alarms");
+  if (/chrome\.alarms\./.test(js)) throw new Error("便签不应注册后台定时");
+  if (/new\s+Notification\(/.test(js)) throw new Error("便签不应发系统通知");
+});
+
+step("而且", "便签到期判断为纯本地日期比较", () => {
+  const js = repoFile("src/home/home.js");
+  if (!js.includes("n.date < today")) throw new Error("缺逾期判断");
+  if (!js.includes("n.date === today")) throw new Error("缺到期当天判断");
+  // 日期来自本地 Date，不请求网络/不依赖时区服务。
+  if (!js.includes("function todayStr()")) throw new Error("缺本地日期计算");
+});
+
+step("当", "导出含音乐天气便签快捷键的设置并重新导入", async () => {
+  const settings = {
+    theme: "light",
+    keymap: { "locate-selected": "Alt+Shift+9" },
+    homepage: {
+      music: {
+        enabled: true,
+        local: {
+          tracks: [
+            { id: "f1", title: "本地歌", source: "file", fileName: "a.mp3", url: "" },
+            { id: "h1", title: "直链歌", source: "https", url: "https://example.com/a.mp3" },
+          ],
+          playlists: [{ id: "l1", name: "默认", trackIds: ["f1", "h1"] }],
+          activeListId: "l1",
+        },
+      },
+      weather: { enabled: true, mode: "location", latitude: 39.9, longitude: 116.4 },
+      noteItems: [{ id: "n1", text: "交房租", date: "2026-12-01", done: false }],
+    },
+  };
+  const model0 = {
+    windows: [{ id: "w1", kind: "window", title: "W" }],
+    groups: [{ id: "g1", kind: "group", title: "G", parentId: "w1" }],
+    tabs: [{ id: "t1", kind: "tab", title: "T", parentId: "g1", url: "https://example.com" }],
+    trash: [],
+  };
+  const json = await io.exportJSON(model0, settings);
+  ctx.roundTrip = await io.importJSON(JSON.parse(json), model0);
+});
+
+step("那么", "导入后四类配置字段完整保留", () => {
+  const s = ctx.roundTrip.settings || {};
+  const music = s.homepage?.music?.local;
+  if (!music) throw new Error("音乐配置丢失");
+  if (music.tracks.length !== 2) throw new Error("曲目数丢失：" + music.tracks.length);
+  const file = music.tracks.find((t) => t.id === "f1");
+  if (!file || file.source !== "file" || file.url !== "")
+    throw new Error("本地曲目会话元数据迁移口径错误");
+  if (s.homepage.weather?.mode !== "location" || s.homepage.weather?.latitude !== 39.9)
+    throw new Error("天气配置丢失");
+  if (!Array.isArray(s.homepage.noteItems) || s.homepage.noteItems.length !== 1)
+    throw new Error("便签配置丢失");
+  if (s.keymap?.["locate-selected"] !== "Alt+Shift+9") throw new Error("快捷键配置丢失");
+});
+
+step("那么", "主页分类按钮只由一处渲染且右栏统计卡已移除", () => {
+  const html = repoFile("src/home/home.html");
+  const js = repoFile("src/home/home.js");
+  if (html.includes('id="homeGroupCard"') || html.includes('id="homeGroupStats"'))
+    throw new Error("右栏重复分类统计卡未移除");
+  const chipHosts = (js.match(/class="home-site-chips"/g) || []).length;
+  if (chipHosts !== 1) throw new Error("分类按钮渲染点应只有一处，实际 " + chipHosts);
+  if (!js.includes("sitesGroupSummary")) throw new Error("分类数量摘要未收进设置分页");
 });
