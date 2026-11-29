@@ -76,6 +76,8 @@
 
 ## 四、验证结果
 
+- CI：[run 46230803203](https://github.com/zeek-zhao/tabharbor/actions/runs/46230803203) 一次通过（`test` + `e2e` 双 job success，提交 `2292112`）。
+
 ### BDD 与门禁
 
 | 项 | 结果 |
