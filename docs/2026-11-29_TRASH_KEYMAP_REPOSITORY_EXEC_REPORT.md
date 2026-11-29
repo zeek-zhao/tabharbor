@@ -103,6 +103,8 @@ R1–R6 在上一轮已落地（ArrowLeft 专属 `focus-panel`、添加曲目自
 
 ## 五、验证结果
 
+- CI：[run 46227105668](https://github.com/zeek-zhao/tabharbor/actions/runs/46227105668) 一次通过（`test` + `e2e` 双 job success，提交 `bc12cb0`）。
+
 ### 门禁（全部 0 命中）
 
 | 门禁 | 结果 |
