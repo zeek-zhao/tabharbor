@@ -3,7 +3,7 @@
 
 场景: 双模式复用同一渲染入口与数据源
 那么 "src/sidebar/sidebar.html" 与 "src/window/window.html" 引用同一渲染入口 "shell.js"
-那么 "src/core/store.js" 包含 "chromeApi.storage.local.get"
+那么 "src/core/repository.js" 包含 "chromeApi.storage.local.get"
 那么 "src/ui/shell.js" 包含 "windows"
 那么 "src/ui/shell.js" 包含 "renderTree"
 
@@ -70,7 +70,7 @@
 场景: 快捷键表与上手指南弹窗
 那么 "src/window/window.html" 包含 "modalKeys"
 那么 "src/window/window.html" 包含 "modalGuide"
-那么 "src/ui/shell.js" 包含 "KEYS_TABLE"
+那么 "src/ui/shell.js" 包含 "renderKeyTables"
 那么 "src/ui/shell.js" 包含 "GUIDE_HTML"
 
 场景: 回收站弹窗与数量角标

@@ -113,8 +113,8 @@ try {
     timeout: 10000,
   });
 
-  // —— 性能：500 / 1000 标签大树整树渲染 + 折叠/选中交互 ——
-  for (const leafCount of [500, 1000]) {
+  // —— 性能：50 / 200 / 500 / 1000 标签大树整树渲染 + 折叠/选中交互 ——
+  for (const leafCount of [50, 200, 500, 1000]) {
     const tree = buildTree(leafCount);
     // reload 重置内存视图态（collapsed/selected），再清空 storage 清掉跨规模残留。
     await win.reload({ waitUntil: "domcontentloaded" });

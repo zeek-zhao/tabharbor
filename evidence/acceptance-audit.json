@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-28T19:45:07.362Z",
+  "generatedAt": "2026-11-29T04:56:09.295Z",
   "headless": true,
   "boundary": "真机 Chromium + 真实 MV3 扩展；定位四分支用可控 geolocation stub 覆盖（opaque origin 无法 grant），并记录真实静默授权结论；iframe/壁纸用注定失败 URL 验证兜底。",
   "geolocation": {
@@ -11,7 +11,7 @@
       "name": "success",
       "expect": "写入坐标并切 location 模式",
       "state": {
-        "hint": "",
+        "hint": "正在获取当前位置…",
         "err": "",
         "errHidden": true,
         "cardHidden": true,
@@ -25,8 +25,8 @@
       "name": "denied",
       "expect": "定位被拒绝提示",
       "state": {
-        "hint": "定位被拒绝：请在浏览器地址栏的权限图标中允许位置访问，或改用手动城市。",
-        "err": "定位被拒绝：请在浏览器地址栏的权限图标中允许位置访问，或改用手动城市。",
+        "hint": "定位被拒绝：位置权限已被浏览器拒绝，可在浏览器地址栏权限设置中重新允许；当前可改用手动城市。",
+        "err": "定位被拒绝：位置权限已被浏览器拒绝，可在浏览器地址栏权限设置中重新允许；当前可改用手动城市。",
         "errHidden": false,
         "cardHidden": false,
         "retryHidden": false,
@@ -39,8 +39,8 @@
       "name": "unavailable",
       "expect": "设备不可用提示",
       "state": {
-        "hint": "无法获取位置（设备或系统不可用），请稍后重试或改用手动城市。",
-        "err": "无法获取位置（设备或系统不可用），请稍后重试或改用手动城市。",
+        "hint": "无法获取位置：当前设备不可用定位，请输入城市。",
+        "err": "无法获取位置：当前设备不可用定位，请输入城市。",
         "errHidden": false,
         "cardHidden": false,
         "retryHidden": false,
@@ -53,8 +53,8 @@
       "name": "timeout",
       "expect": "定位超时提示",
       "state": {
-        "hint": "定位超时，请重试或改用手动城市。",
-        "err": "定位超时，请重试或改用手动城市。",
+        "hint": "定位超时，请重试或输入城市。",
+        "err": "定位超时，请重试或输入城市。",
         "errHidden": false,
         "cardHidden": false,
         "retryHidden": false,

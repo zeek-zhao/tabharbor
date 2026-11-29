@@ -130,24 +130,7 @@ function buildShellSkeleton(mode = "pip") {
   return holder.innerHTML;
 }
 
-const KEYS_TABLE = [
-  ["上 / 下选择标签", "↑ / ↓"],
-  ["打开选中标签（前台跳转，也可双击）", "Enter"],
-  ["显式聚焦网页到浏览器", "Ctrl+Shift+Enter"],
-  ["打开整组已关闭标签", "Ctrl + O"],
-  ["定位当前标签", "Ctrl + L"],
-  ["展开 / 收起全部", "Ctrl + E"],
-  ["切换显示链接", "Ctrl + Shift + L"],
-  ["复制当前选中标签 / 右键对象（按默认参数直出）", "Ctrl + C"],
-  ["删除到回收站", "Delete"],
-  ["打开回收站", "Ctrl + Backspace"],
-  ["浏览器历史", "Ctrl + H"],
-  ["全屏抓取视图", "F11"],
-  ["导出书签（设置内）", "Ctrl + S"],
-  ["切换主题", "Ctrl + D"],
-  ["置顶 / 取消置顶（仅独立窗口）", "Ctrl + P"],
-];
-
+// 2026-11-29 AI 任务（阶段 B）：静态 KEYS_TABLE 已删除——快捷键表一律由 keymap 动态生成。
 const GUIDE_HTML = `
 <ol>
   <li><b>双击打开：</b>双击标签即在浏览器打开（无行内「打开」按钮）；行内复制图标一键复制，末尾 X 关闭网页（仅已打开叶子显示、常显不悬停）。</li>
@@ -449,6 +432,8 @@ export async function bootShell(root) {
     if (el) el.hidden = true;
     // 2026-11-28 复核 G3：设置弹窗关闭时取消进行中的快捷键录制并清理捕获监听器。
     if (id === "modalSetting") cancelKeymapRecording();
+    // 2026-11-29 AI 任务（阶段 A）：关闭回收站弹窗退出清空确认态并清定时器。
+    if (id === "modalTrash") resetTrashPurge();
   };
   root.querySelectorAll(".mask").forEach((mask) => {
     mask.addEventListener("click", (e) => {
@@ -456,6 +441,8 @@ export async function bootShell(root) {
         mask.hidden = true;
         // 2026-11-28 复核 G3：遮罩点空关闭设置弹窗同样取消录制。
         if (mask.id === "modalSetting") cancelKeymapRecording();
+        // 2026-11-29 AI 任务（阶段 A）：遮罩关闭回收站同样退出清空确认态。
+        if (mask.id === "modalTrash") resetTrashPurge();
       }
     });
   });
@@ -1450,6 +1437,8 @@ export async function bootShell(root) {
   // ---- AI 任务：快捷键动作注册表 UI（录制 / 冲突提示 / 恢复默认）----
   // 2026-11-28 复核 G3：录制捕获监听器统一挂移除函数——切换录制目标/取消/弹窗关闭时
   // 都先清理上一次捕获，杜绝 keydown 捕获监听器泄漏与双捕获竞态。
+  // 2026-11-29 AI 任务（阶段 B）：录制表与只读指南表共用 renderKeyTables，同一份生效 keymap；
+  // 删除静态 KEYS_TABLE，只读表一律从当前 keymap 动态生成（改键后两表同步）。
   let keymapRecording = null; // 正在录制的动作 id
   let keymapCaptureRemover = null; // 录制捕获监听器的移除函数
   const removeKeymapCapture = () => {
@@ -1458,31 +1447,42 @@ export async function bootShell(root) {
       keymapCaptureRemover = null;
     }
   };
+  const keyTableRows = (map, { editable }) =>
+    keymap.KEY_ACTIONS.map((a) => {
+      const recording = editable && keymapRecording === a.id;
+      const keyHtml = editable
+        ? `<button class="keymap-key" data-act="${a.id}" type="button">${
+            recording ? "按任意键…" : map[a.id]
+          }</button>`
+        : `<kbd class="keymap-kbd">${map[a.id]}</kbd>`;
+      return `<div class="keymap-row${recording ? " recording" : ""}" data-act="${a.id}"><div class="keymap-label"><span class="t">${a.label}</span><span class="d">${a.desc || ""}</span></div>${keyHtml}</div>`;
+    }).join("");
+  const renderKeyTables = (host = mainHost, { editable = false } = {}) => {
+    const map = keymap.normalizeKeymap(settings.keymap);
+    if (editable) {
+      const list = host.root.querySelector("#keymapList");
+      if (list) list.innerHTML = keyTableRows(map, { editable: true });
+    }
+    const keys = host.root.querySelector("#keysList");
+    if (keys) keys.innerHTML = keyTableRows(map, { editable: false });
+  };
+  const renderKeymapList = (host = mainHost) => renderKeyTables(host, { editable: true });
   const cancelKeymapRecording = () => {
     removeKeymapCapture();
     keymapRecording = null;
-    renderKeymapList(host);
+    for (const h of allHosts()) renderKeymapList(h);
   };
-  const renderKeymapList = () => {
-    const list = root.querySelector("#keymapList");
-    if (!list) return;
-    const map = keymap.normalizeKeymap(settings.keymap);
-    list.innerHTML = keymap.KEY_ACTIONS.map(
-      (a) => `
-      <div class="keymap-row${keymapRecording === a.id ? " recording" : ""}" data-act="${a.id}">
-        <div class="keymap-label"><span class="t">${a.label}</span><span class="d">${a.desc || ""}</span></div>
-        <button class="keymap-key" data-act="${a.id}" type="button">${
-          keymapRecording === a.id ? "按任意键…" : map[a.id]
-        }</button>
-      </div>`
-    ).join("");
+  // 双表同步：改键/恢复默认/取消录制后，所有宿主的录制表与只读表一起刷新。
+  const refreshKeyTables = () => {
+    for (const h of allHosts()) renderKeyTables(h, { editable: true });
   };
   const saveKeymap = async (actionId, binding) => {
     settings.keymap = keymap.normalizeKeymap({ ...settings.keymap, [actionId]: binding });
     await store.saveSettings(settings);
   };
-  const onKeymapListClick = async (e) => {
-    const doc = root.ownerDocument || document;
+  // 录制表点击：宿主化（主页面与 PiP 各自的设置弹窗都能录制）。
+  const onKeymapListClick = async (e, host = mainHost) => {
+    const doc = host.doc;
     const btn = e.target.closest(".keymap-key");
     const resetBtn = e.target.closest("#keymapReset");
     if (resetBtn) {
@@ -1502,20 +1502,20 @@ export async function bootShell(root) {
     // 2026-11-28 复核 G3：切换录制目标前先清理上一次捕获监听器，避免泄漏/双捕获。
     removeKeymapCapture();
     keymapRecording = actionId;
-    renderKeymapList(host);
+    refreshKeyTables();
     const capture = async (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
       removeKeymapCapture();
       keymapRecording = null;
       if (ev.key === "Escape") {
-        renderKeymapList(host);
+        refreshKeyTables();
         return;
       }
       const binding = keymap.normalizeKeyBinding(keymap.formatKeyEvent(ev));
       keymapRecording = null;
       if (!binding) {
-        renderKeymapList(host);
+        refreshKeyTables();
         return;
       }
       const conflicts = keymap.findConflicts(settings.keymap, binding, actionId);
@@ -1524,20 +1524,17 @@ export async function bootShell(root) {
           .map((id) => keymap.KEY_ACTIONS.find((a) => a.id === id)?.label || id)
           .join("、");
         toast(`与「${names}」冲突，请换一个键`);
-        renderKeymapList(host);
+        refreshKeyTables();
         return;
       }
       await saveKeymap(actionId, binding);
-      renderKeymapList(host);
+      refreshKeyTables();
       toast("快捷键已更新");
     };
     doc.addEventListener("keydown", capture, true);
     keymapCaptureRemover = () => doc.removeEventListener("keydown", capture, true);
   };
-  root.addEventListener("click", onKeymapListClick);
-  // 打开设置弹窗时同步快捷键列表（复用 btnSettings 的打开动作，追加渲染）。
-  root.querySelector("#btnSettings")?.addEventListener("click", () => renderKeymapList());
-  // keymapReset 也在 click 委托里处理（见 onKeymapListClick）。
+  // keymapReset 也在同一 click 委托里处理（见 onKeymapListClick）；按宿主在 bindSettingPanelControls 注册。
 
   // ---- #30 右键菜单（menuHtml 模板 + data-act 分发） ----
   const ctxMenu = root.querySelector("#ctxMenu");
@@ -1772,19 +1769,38 @@ export async function bootShell(root) {
   // 设置弹窗内部控件——宿主化，主页面与 PiP 共用同一套绑定（P0-1）。
   const bindSettingPanelControls = (host) => {
     const r = host.root;
+    // 2026-11-29 AI 任务（阶段 B）：四分类切换收敛为单一入口，供点击与深链复用。
+    const activateCat = (cat) => {
+      const tabs = r.querySelectorAll(".cat-tab");
+      if (!tabs.length) return;
+      const valid = [...tabs].some((t) => t.dataset.cat === cat);
+      const target = valid ? cat : "appearance";
+      tabs.forEach((t) => t.classList.toggle("active", t.dataset.cat === target));
+      r.querySelectorAll(".cat-panel").forEach((p) => (p.hidden = p.dataset.panel !== target));
+    };
+    // 深链：#keymap / #cat=keymap 等直接定位到对应分类（主页/其他入口跳转用）。
+    const hashCat = () => {
+      const raw = String(globalThis.location?.hash || "").replace(/^#/, "");
+      if (!raw) return "";
+      const hit = /(?:^|[?&])cat=([\w-]+)/.exec(raw);
+      const cat = hit ? hit[1] : raw;
+      return ["appearance", "keymap", "backup", "copy"].includes(cat) ? cat : "";
+    };
     r.querySelector("#btnSettings")?.addEventListener("click", async () => {
       syncSettingRows(host);
+      renderKeyTables(host, { editable: true });
+      activateCat(hashCat() || "appearance");
       openModal("modalSetting", host.doc);
       syncBackupFields(host);
       await refreshBackups(host);
     });
     r.querySelectorAll(".cat-tab").forEach((tab) => {
-      tab.addEventListener("click", () => {
-        r.querySelectorAll(".cat-tab").forEach((t) => t.classList.toggle("active", t === tab));
-        r.querySelectorAll(".cat-panel").forEach(
-          (p) => (p.hidden = p.dataset.panel !== tab.dataset.cat)
-        );
-      });
+      tab.addEventListener("click", () => activateCat(tab.dataset.cat));
+    });
+    // 录制表点击（录制 / 取消 / 恢复默认）——按宿主注册，PiP 设置弹窗同样可录制。
+    r.addEventListener("click", (e) => {
+      if (!e.target.closest("#keymapList, #keymapReset")) return;
+      void onKeymapListClick(e, host);
     });
     // L5（2026-11-24 主页审计）：设置「主页」分类入口 → 新标签打开扩展内部主页并配置。
     r.querySelector("#homeCfgEntry")?.addEventListener("click", () => {
@@ -1848,12 +1864,8 @@ export async function bootShell(root) {
   bindSettingPanelControls(mainHost);
 
   // ---- 快捷键 / 指南弹窗 ----
-  const keysList = root.querySelector("#keysList");
-  if (keysList && !keysList.childElementCount) {
-    keysList.innerHTML = KEYS_TABLE.map(
-      ([label, kbd]) => `<div class="kv"><span>${label}</span><kbd>${kbd}</kbd></div>`
-    ).join("");
-  }
+  // 只读快捷键表：从当前生效 keymap 动态生成（改键后与录制表同步）。
+  renderKeyTables(mainHost, { editable: false });
   const guideBody = root.querySelector("#guideBody");
   if (guideBody && !guideBody.childElementCount) guideBody.innerHTML = GUIDE_HTML;
   root.querySelector("#btnKeys")?.addEventListener("click", () => openModal("modalKeys"));
@@ -1869,6 +1881,7 @@ export async function bootShell(root) {
   };
   root.querySelector("#btnTheme")?.addEventListener("click", () => void toggleTheme());
   root.querySelector("#btnTrash")?.addEventListener("click", () => {
+    resetTrashPurge();
     renderTrashList(mainHost);
     openModal("modalTrash", document);
   });
@@ -1910,14 +1923,10 @@ export async function bootShell(root) {
   // 视图态（选中 / 折叠 / 搜索）各自持有，模型与设置通过共享闭包 + chrome.storage 同步。
   // 已取消 pipToolAct「点击主页面按钮」桥接：PiP 工具栏直接执行动作，弹窗在 PiP 文档内打开。
   // ============================================================================
-  const fillStaticPanels = (doc) => {
-    const kl = doc.querySelector("#keysList");
-    if (kl && !kl.childElementCount) {
-      kl.innerHTML = KEYS_TABLE.map(
-        ([label, kbd]) => `<div class="kv"><span>${label}</span><kbd>${kbd}</kbd></div>`
-      ).join("");
-    }
-    const gb = doc.querySelector("#guideBody");
+  const fillStaticPanels = (host) => {
+    // 只读快捷键表与指南：按宿主渲染，内容与主页面录制表同源（keymap）。
+    renderKeyTables(host, { editable: false });
+    const gb = host.doc.querySelector("#guideBody");
     if (gb && !gb.childElementCount) gb.innerHTML = GUIDE_HTML;
   };
 
@@ -1955,7 +1964,7 @@ export async function bootShell(root) {
         badge.style.display = n ? "inline-block" : "none";
         badge.textContent = String(n);
       }
-      fillStaticPanels(doc);
+      fillStaticPanels(host);
     };
     host.render = renderView; // 供 locateActiveTab(host) 在 PiP 宿主内刷新选中/滚动
     // 合并审计 P0-1：PiP 弹窗/面板复用主页面同一套宿主化绑定，
@@ -1985,15 +1994,17 @@ export async function bootShell(root) {
     // 工具栏动作：直接执行共享动作，不点击主页面按钮（消除 pipToolAct 桥接）
     const runTool = async (act) => {
       if (act === "settings") {
-        fillStaticPanels(doc);
+        fillStaticPanels(host);
         openModal("modalSetting", doc);
       } else if (act === "keys") {
-        fillStaticPanels(doc);
+        fillStaticPanels(host);
         openModal("modalKeys", doc);
       } else if (act === "guide") {
-        fillStaticPanels(doc);
+        fillStaticPanels(host);
         openModal("modalGuide", doc);
       } else if (act === "trash") {
+        resetTrashPurge();
+        renderTrashList(host);
         openModal("modalTrash", doc);
       } else if (act === "locate") {
         // 合并审计任务三：PiP 直接走共享 locateActiveTab，不再桥接点击主页面按钮。
@@ -2301,10 +2312,30 @@ export async function bootShell(root) {
     ?.addEventListener("click", () => toast("全屏卡片视图待实现"));
 
   // 回收站列表（#31 接线：恢复 / 彻底删除）——宿主化，主页面与 PiP 共用。
+  // 2026-11-29 AI 任务（阶段 A）：新增「清空回收站」两步确认（3 秒窗口，空态禁用）。
+  let trashPurgeTimer = 0;
+  let trashPurgeArmed = false;
+  const syncTrashPurgeBtn = (host) => {
+    const btn = host.root.querySelector("#trashPurgeAll");
+    if (!btn) return;
+    const n = (m.trash || []).length;
+    btn.disabled = !n;
+    btn.classList.toggle("armed", !!n && trashPurgeArmed);
+    btn.textContent = !n || !trashPurgeArmed ? "清空回收站" : `确认清空 ${n} 条？再次点击执行`;
+  };
+  const resetTrashPurge = () => {
+    trashPurgeArmed = false;
+    if (trashPurgeTimer) {
+      clearTimeout(trashPurgeTimer);
+      trashPurgeTimer = 0;
+    }
+    for (const h of allHosts()) syncTrashPurgeBtn(h);
+  };
   const renderTrashList = (host = mainHost) => {
     const box = host.root.querySelector("#trashList");
     if (!box) return;
     const trash = m.trash || [];
+    syncTrashPurgeBtn(host);
     if (!trash.length) {
       box.innerHTML =
         '<div class="trash-empty">回收站为空，删除的标签 / 分组 / 窗口会先存放在这里</div>';
@@ -2321,6 +2352,24 @@ export async function bootShell(root) {
   };
   // 回收站列表的恢复 / 彻底删除——宿主化，主页面与 PiP 共用。
   const bindTrashControls = (host) => {
+    host.root.querySelector("#trashPurgeAll")?.addEventListener("click", async () => {
+      const n = (m.trash || []).length;
+      if (!n) return; // 空回收站：按钮已禁用，双击兜底
+      if (!trashPurgeArmed) {
+        trashPurgeArmed = true;
+        if (trashPurgeTimer) clearTimeout(trashPurgeTimer);
+        trashPurgeTimer = setTimeout(() => resetTrashPurge(), 3000);
+        for (const h of allHosts()) syncTrashPurgeBtn(h);
+        return;
+      }
+      resetTrashPurge();
+      const { model: next, count } = trashOp.purgeAllEntries(m);
+      m.trash = next.trash;
+      await store.saveModel(m);
+      for (const h of allHosts()) renderTrashList(h);
+      await render();
+      toast(`已清空回收站（${count} 条）`);
+    });
     host.root.querySelector("#trashList")?.addEventListener("click", async (e) => {
       const btn = e.target.closest("[data-trash-act]");
       if (!btn) return;
@@ -2943,6 +2992,8 @@ export async function bootShell(root) {
       applyTheme(document, themeOf(settings));
       syncSettingRows();
       syncBackupFields();
+      // 2026-11-29 AI 任务（阶段 B）：设置变更（含 keymap）后录制表与只读表同步刷新。
+      refreshKeyTables();
     }
   });
   return m;

@@ -135,9 +135,17 @@ try {
   const catCount = await win.evaluate(
     () => document.querySelectorAll("#modalSetting .cat-tab").length
   );
-  // U3/U4（2026-11-24 UI 审计）：设置收敛为三分类（外观/备份/复制），
-  // 主页入口并入外观、反馈改为右下角 FAB。
-  assert.equal(catCount, 3, `设置分类数异常: ${catCount}`);
+  // 2026-11-29 阶段 B：设置改为四分类（外观/快捷键/备份/复制），
+  // 主页入口并入外观、反馈改为右下角 FAB；快捷键录制区独立成面板。
+  assert.equal(catCount, 4, `设置分类数异常: ${catCount}`);
+  const catKeys = await win.evaluate(() =>
+    [...document.querySelectorAll("#modalSetting .cat-tab")].map((t) => t.dataset.cat)
+  );
+  assert.deepEqual(
+    catKeys,
+    ["appearance", "keymap", "backup", "copy"],
+    `设置分类顺序异常: ${catKeys.join(",")}`
+  );
   const appearanceVisible = await win.evaluate(
     () => !document.querySelector('#modalSetting .cat-panel[data-panel="appearance"]').hidden
   );
@@ -148,6 +156,26 @@ try {
     return !!app && !!app.querySelector("#homeCfgEntry");
   });
   assert.ok(homeInAppearance, "主页入口未并入外观面板");
+  // 2026-11-29 阶段 B：快捷键独立面板——录制表与只读指南表同源（行数/键位一致）。
+  await win.click('#modalSetting .cat-tab[data-cat="keymap"]');
+  const keymapPanel = await win.evaluate(() => {
+    const panel = document.querySelector('#modalSetting .cat-panel[data-panel="keymap"]');
+    const rows = [...document.querySelectorAll("#keymapList .keymap-key")];
+    return {
+      visible: !!panel && !panel.hidden,
+      appearanceHidden: document.querySelector('#modalSetting .cat-panel[data-panel="appearance"]')
+        .hidden,
+      rows: rows.length,
+      guideRows: document.querySelectorAll("#keysList .keymap-row").length,
+      firstKey: rows[0]?.textContent.trim(),
+      firstGuide: document.querySelector("#keysList .keymap-kbd")?.textContent.trim(),
+    };
+  });
+  assert.ok(keymapPanel.visible, "快捷键面板未显示");
+  assert.ok(keymapPanel.appearanceHidden, "切到快捷键面板后外观面板未隐藏");
+  assert.ok(keymapPanel.rows >= 10, `快捷键动作数不足: ${keymapPanel.rows}`);
+  assert.equal(keymapPanel.guideRows, keymapPanel.rows, "只读快捷键表与录制表行数不一致");
+  assert.equal(keymapPanel.firstGuide, keymapPanel.firstKey, "只读表与录制表键位不一致");
   await win.click('#modalSetting .cat-tab[data-cat="backup"]');
   const backupVisible = await win.evaluate(
     () => !document.querySelector('#modalSetting .cat-panel[data-panel="backup"]').hidden
@@ -220,13 +248,18 @@ try {
   await win.click('[data-modal-close="modalSetting"]');
   const closed = await win.evaluate(() => document.querySelector("#modalSetting").hidden);
   assert.ok(closed, "设置弹窗未关闭");
-  console.log("E2E 4/7 设置弹窗三分类 / 主页入口 / 备份三卡片切换通过");
+  console.log("E2E 4/8 设置弹窗四分类 / 快捷键面板 / 备份三卡片切换通过");
 
+  // 2026-11-29 阶段 B：只读快捷键表改由 keymap 动态生成（.keymap-row + kbd），不再用静态 .kv。
   const kvCount = await win.evaluate(() => {
     document.querySelector("#btnKeys").click();
-    return document.querySelectorAll("#keysList .kv").length;
+    return document.querySelectorAll("#keysList .keymap-row").length;
   });
   assert.equal(kvCount, 15, `快捷键表条目数异常: ${kvCount}`);
+  const firstKbd = await win.evaluate(() =>
+    document.querySelector("#keysList .keymap-kbd")?.textContent.trim()
+  );
+  assert.equal(firstKbd, "ArrowUp", `快捷键表首项键位异常: ${firstKbd}`);
   await win.evaluate(() => {
     document.querySelector('[data-modal-close="modalKeys"]').click();
     document.querySelector("#btnGuide").click();
@@ -610,6 +643,72 @@ try {
     timeout: 5000,
   });
   console.log("E2E 12/7 回收站恢复 / 彻底删除（#31）通过");
+
+  // 2026-11-29 阶段 A：清空回收站——两步确认（3 秒窗口）、清空后空态与按钮禁用。
+  await win.evaluate(() =>
+    chrome.storage.local.set({
+      trash: [
+        {
+          kind: "tab",
+          payload: { id: "tz1", kind: "tab", title: "Z1" },
+          parentId: null,
+          index: 0,
+          time: "",
+          desc: { groups: [], tabs: [] },
+        },
+        {
+          kind: "tab",
+          payload: { id: "tz2", kind: "tab", title: "Z2" },
+          parentId: null,
+          index: 0,
+          time: "",
+          desc: { groups: [], tabs: [] },
+        },
+      ],
+    })
+  );
+  await win.waitForFunction(
+    () => {
+      const b = document.querySelector("#trashBadge");
+      return b && b.style.display !== "none" && b.textContent === "2";
+    },
+    undefined,
+    { timeout: 5000 }
+  );
+  await win.evaluate(() => document.querySelector("#btnTrash").click());
+  await win.waitForSelector("#modalTrash:not([hidden])");
+  assert.ok(
+    await win.evaluate(() => !document.querySelector("#trashPurgeAll").disabled),
+    "有条目时清空按钮应可用"
+  );
+  await win.click("#trashPurgeAll");
+  const armedText = await win.evaluate(() =>
+    document.querySelector("#trashPurgeAll").textContent.trim()
+  );
+  assert.ok(armedText.includes("确认清空 2 条"), `未进入两步确认态: ${armedText}`);
+  await win.click("#trashPurgeAll");
+  await win.waitForFunction(
+    () => document.querySelectorAll(".trash-item").length === 0,
+    undefined,
+    {
+      timeout: 5000,
+    }
+  );
+  const purged = await win.evaluate(async () => {
+    const got = await chrome.storage.local.get(["trash"]);
+    return {
+      trashLen: (got.trash || []).length,
+      empty: !!document.querySelector(".trash-empty"),
+      disabled: document.querySelector("#trashPurgeAll").disabled,
+      badge: document.querySelector("#trashBadge").style.display,
+    };
+  });
+  assert.equal(purged.trashLen, 0, "清空后 storage 回收站未清空");
+  assert.ok(purged.empty, "清空后缺空状态文案");
+  assert.ok(purged.disabled, "空回收站清空按钮应禁用");
+  assert.equal(purged.badge, "none", "清空后角标未隐藏");
+  await win.evaluate(() => document.querySelector('[data-modal-close="modalTrash"]').click());
+  console.log("E2E 13/8 回收站一键清空（两步确认 / 空态禁用）通过");
 
   // Enter 打开过 example.com 网页 → 侧边栏启动归类会据其创建“当前浏览器窗口”
   // 关闭这些网页，保证侧边栏页看到的模型仍是样例的 2 窗口

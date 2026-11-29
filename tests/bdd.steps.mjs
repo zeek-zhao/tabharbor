@@ -967,6 +967,7 @@ step("那么", "{} 的快捷栏图标序为 {}", (rel, expect) => {
 
 /* ---------- 场景组：存储层 v2（FR-008~011，SRS §3.2） ---------- */
 import * as store from "../src/core/store.js";
+import * as repo from "../src/core/repository.js";
 import * as keymap from "../src/core/keymap.js";
 
 step("当", "首次读取存储层", async () => {
@@ -3067,9 +3068,10 @@ step("那么", "主页配置规范化去重并按 %s 过滤引擎", () => {
   if (cfg.sites.length !== 2) throw new Error("重复站点未被去重");
 });
 step("那么", "仓库默认设置包含 homepage 配置", () => {
-  const src = repoFile("src/core/store.js");
+  // 2026-11-29 阶段 C：默认设置与迁移已迁入仓储门面 repository.js，store.js 仅保留兼容导出。
+  const src = repoFile("src/core/repository.js");
   if (!src.includes("homepage:")) throw new Error("DEFAULT_SETTINGS 缺 homepage 字段");
-  if (!src.includes("import { DEFAULT_HOMEPAGE }")) throw new Error("store 未引入主页默认配置");
+  if (!src.includes("DEFAULT_HOMEPAGE")) throw new Error("仓储层未引入主页默认配置");
 });
 step("那么", "主页页面与脚本存在且接线配置入口", () => {
   const html = repoFile("src/home/home.html");
@@ -4745,7 +4747,7 @@ step("那么", "恢复默认主页配置回到代码默认集合", () => {
 
 step("那么", "主页脚本提供一次性升级提示与保留恢复稍后三选一", () => {
   const js = repoFile("src/home/home.js");
-  const storeSrc = repoFile("src/core/store.js");
+  const storeSrc = repoFile("src/core/repository.js");
   for (const needle of [
     "offerHomepageUpgrade",
     "askThemeUpgrade",
@@ -4786,8 +4788,8 @@ step("那么", "拖拽起始宽度不依赖 outerWidth且监听可解绑并有�
   if (!shell.includes('window.addEventListener("blur"')) throw new Error("缺 blur 兜底");
   if (!shell.includes('document.addEventListener("mouseleave"'))
     throw new Error("缺 mouseleave 兜底");
-  // saveBounds 合并语义
-  const storeSrc = repoFile("src/core/store.js");
+  // saveBounds 合并语义（2026-11-29 阶段 C：实现迁入仓储门面）
+  const storeSrc = repoFile("src/core/repository.js");
   if (!storeSrc.includes("...(patch || {})")) throw new Error("saveBounds 未合并 patch");
 });
 
@@ -5676,7 +5678,13 @@ step("那么", "旧后台开关与单条便签已收敛到唯一状态源", () =
   // openTabsInBackground：默认值删除 + 迁移收敛（迁移断言见 36 场景）。
   if ("openTabsInBackground" in store.DEFAULT_SETTINGS) throw new Error("默认设置仍含旧后台开关");
   // 全仓源码（除迁移函数外）不得读写旧开关。
-  const src = ["src/core/store.js", "src/ui/shell.js", "src/home/home.js", "src/core/tabs-op.js"]
+  const src = [
+    "src/core/repository.js",
+    "src/core/store.js",
+    "src/ui/shell.js",
+    "src/home/home.js",
+    "src/core/tabs-op.js",
+  ]
     .map((f) =>
       repoFile(f)
         .split("\n")
@@ -6566,4 +6574,296 @@ step("那么", "空状态CSS焦点环与减少动态偏好", () => {
   if (!css.includes(":focus-visible")) throw new Error("焦点环缺失");
   if (!css.includes("prefers-reduced-motion")) throw new Error("未尊重减少动态偏好");
   if (!css.includes("var(--accent)")) throw new Error("主操作按钮未区分强调色");
+});
+
+/* ========== 2026-11-29 AI 任务：回收站清空 / 快捷键双表 / 仓储门面（features/45）========== */
+step("假如", "一个含 {} 条回收站条目的模型", (n) => {
+  const count = Number(n);
+  const m = {
+    windows: [{ id: "w1", kind: "window", title: "W" }],
+    groups: [{ id: "g1", kind: "group", title: "G", parentId: "w1" }],
+    tabs: Array.from({ length: count }, (_, i) => ({
+      id: `t${i}`,
+      kind: "tab",
+      title: `T${i}`,
+      parentId: "g1",
+      url: `https://e.com/${i}`,
+    })),
+    trash: Array.from({ length: count }, (_, i) => ({
+      kind: "tab",
+      payload: { id: `x${i}`, kind: "tab", title: `X${i}`, url: `https://x.com/${i}` },
+      parentId: null,
+      index: 0,
+      time: "2026-11-29 10:00",
+      desc: { groups: [], tabs: [] },
+    })),
+    settings: { theme: "dark" },
+  };
+  ctx.purgeModel = m;
+  ctx.purgeBefore = JSON.parse(
+    JSON.stringify({ w: m.windows, g: m.groups, t: m.tabs, s: m.settings })
+  );
+});
+
+step("当", "调用清空回收站纯函数", () => {
+  ctx.purgeOut = trashOp.purgeAllEntries(ctx.purgeModel);
+});
+
+step("那么", "清空条数为 {} 且返回模型回收站为空", (n) => {
+  if (ctx.purgeOut.count !== Number(n)) throw new Error("清空条数错误：" + ctx.purgeOut.count);
+  if ((ctx.purgeOut.model.trash || []).length !== 0) throw new Error("返回模型回收站未清空");
+});
+
+step("那么", "入参模型的回收站仍为 {} 条且窗口分组标签与设置不变", (n) => {
+  if ((ctx.purgeModel.trash || []).length !== Number(n)) throw new Error("纯函数改写了入参回收站");
+  const after = {
+    w: ctx.purgeModel.windows,
+    g: ctx.purgeModel.groups,
+    t: ctx.purgeModel.tabs,
+    s: ctx.purgeModel.settings,
+  };
+  if (JSON.stringify(after) !== JSON.stringify(ctx.purgeBefore))
+    throw new Error("清空改动了模型其他部分");
+});
+
+step("那么", "两套壳页面回收站弹窗都有清空按钮且默认禁用", () => {
+  for (const f of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
+    const html = repoFile(f);
+    const tag = /<button id="trashPurgeAll"[^>]*>/.exec(html);
+    if (!tag) throw new Error(`${f} 缺清空按钮`);
+    if (!/\bdisabled\b/.test(tag[0])) throw new Error(`${f} 清空按钮未默认禁用`);
+    if (!html.includes('class="trash-foot"')) throw new Error(`${f} 缺底部操作区`);
+  }
+});
+
+step("那么", "面板脚本实现两步确认与三秒超时退出并复用仓储写入", () => {
+  const js = repoFile("src/ui/shell.js");
+  for (const needle of [
+    "trashPurgeArmed",
+    "确认清空",
+    "3000",
+    "resetTrashPurge",
+    "trashOp.purgeAllEntries",
+    "store.saveModel",
+  ]) {
+    if (!js.includes(needle)) throw new Error("缺清空链路要素：" + needle);
+  }
+  // 关闭弹窗/点遮罩都要退出确认态，避免下次打开仍处于待确认。
+  const closeIdx = js.indexOf("const closeModal =");
+  if (!js.slice(closeIdx, closeIdx + 600).includes("resetTrashPurge"))
+    throw new Error("关闭回收站弹窗未退出确认态");
+});
+
+step("那么", "侧边栏与独立窗设置分类均为外观快捷键备份复制", () => {
+  for (const f of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
+    const html = repoFile(f);
+    const cats = [...html.matchAll(/class="cat-tab[^"]*" data-cat="([^"]+)"/g)].map((m) => m[1]);
+    if (cats.join(",") !== "appearance,keymap,backup,copy")
+      throw new Error(`${f} 分类错误：${cats.join(",")}`);
+  }
+});
+
+step("那么", "快捷键录制区位于快捷键面板内而非外观面板", () => {
+  for (const f of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
+    const html = repoFile(f);
+    const start = html.indexOf('data-panel="keymap"');
+    if (start < 0) throw new Error(`${f} 缺 keymap 面板`);
+    const rest = html.slice(start);
+    const nextPanel = rest.indexOf('class="cat-panel"', 10);
+    const block = nextPanel > 0 ? rest.slice(0, nextPanel) : rest;
+    if (!block.includes('id="keymapList"')) throw new Error(`${f} 录制表不在 keymap 面板内`);
+    if (!block.includes('id="keymapReset"')) throw new Error(`${f} 恢复默认不在 keymap 面板内`);
+    if ((html.match(/id="keymapList"/g) || []).length !== 1) throw new Error(`${f} 录制表重复`);
+  }
+});
+
+step("那么", "快捷键表由 keymap 注册表动态生成", () => {
+  const js = repoFile("src/ui/shell.js");
+  for (const needle of [
+    "renderKeyTables",
+    "keyTableRows",
+    "keymap.KEY_ACTIONS",
+    "keymap.normalizeKeymap",
+  ]) {
+    if (!js.includes(needle)) throw new Error("缺动态键表要素：" + needle);
+  }
+  // 两处调用：可编辑录制表 + 只读快捷键表（同一份 keymap 数据源）。
+  if ((js.match(/keyTableRows\(map/g) || []).length < 2)
+    throw new Error("录制表与只读表未共用 keyTableRows");
+  // 存储变更后双表同步刷新
+  if (!js.includes("refreshKeyTables()")) throw new Error("设置变更未刷新双表");
+});
+
+step("那么", "静态键表常量已删除", () => {
+  const js = repoFile("src/ui/shell.js");
+  if (js.includes("const KEYS_TABLE = [")) throw new Error("静态 KEYS_TABLE 未删除");
+});
+
+step("当", "仓储层写入模型与设置", async () => {
+  ctx.repoMock = freshMock().chrome;
+  ctx.repoModel = {
+    windows: [{ id: "w1", kind: "window", title: "W" }],
+    groups: [{ id: "g1", kind: "group", title: "G", parentId: "w1" }],
+    tabs: [{ id: "t1", kind: "tab", title: "T", parentId: "g1", url: "https://e.com" }],
+    trash: [],
+  };
+  await repo.saveModel(ctx.repoModel, ctx.repoMock);
+  await repo.saveSettings({ theme: "light" }, ctx.repoMock);
+});
+
+step("那么", "仓储层读回的模型与设置与写入一致", async () => {
+  const all = await repo.readAll(ctx.repoMock);
+  if (all.windows.length !== 1 || all.groups.length !== 1 || all.tabs.length !== 1)
+    throw new Error("模型读回不一致");
+  if (all.tabs[0].id !== "t1") throw new Error("标签读回错误");
+  if (all.settings.theme !== "light") throw new Error("设置读回错误");
+  if (all.settings.openTabMode !== "foreground") throw new Error("默认字段未补齐");
+});
+
+step("当", "仓储层先后写入主题与复制格式", async () => {
+  ctx.repoMock2 = freshMock().chrome;
+  await repo.saveSettings({ theme: "light" }, ctx.repoMock2);
+  await repo.saveSettings({ copyFormat: "txt" }, ctx.repoMock2);
+});
+
+step("那么", "主题与复制格式同时生效且默认字段补齐", async () => {
+  const all = await repo.readAll(ctx.repoMock2);
+  if (all.settings.theme !== "light") throw new Error("主题被覆盖");
+  if (all.settings.copyFormat !== "txt") throw new Error("复制格式未写入");
+  if (all.settings.copyContent !== "both") throw new Error("默认复制内容缺失");
+});
+
+step("当", "仓储层写入非法键位与脏回收站条目", async () => {
+  ctx.repoMock3 = freshMock().chrome;
+  await repo.saveSettings({ keymap: { "cursor-prev": "NotAKey!!!", bogus: "X" } }, ctx.repoMock3);
+  await repo.saveTrash(
+    [
+      {
+        kind: "tab",
+        payload: { id: "x", kind: "tab", title: "X" },
+        desc: { groups: [], tabs: [] },
+      },
+      { nope: 1 },
+      null,
+    ],
+    ctx.repoMock3
+  );
+});
+
+step("那么", "非法键位回退默认键且脏条目被丢弃", async () => {
+  const all = await repo.readAll(ctx.repoMock3);
+  if (all.settings.keymap["cursor-prev"] !== "ArrowUp") throw new Error("非法键位未回退默认");
+  if (all.settings.keymap.bogus) throw new Error("非法动作被写入");
+  if (all.trash.length !== 1) throw new Error("脏条目未被丢弃：" + all.trash.length);
+});
+
+step("当", "仓储层订阅变更后写入设置", async () => {
+  ctx.repoMock4 = freshMock().chrome;
+  ctx.repoEvents = [];
+  repo.subscribe((p) => ctx.repoEvents.push(p), ctx.repoMock4);
+  await repo.saveSettings({ theme: "light" }, ctx.repoMock4);
+});
+
+step("那么", "订阅收到设置分类补丁且不含模型补丁", () => {
+  const last = ctx.repoEvents[ctx.repoEvents.length - 1];
+  if (!last) throw new Error("订阅未收到变更");
+  if (!last.patch.settings || last.patch.settings.theme !== "light")
+    throw new Error("设置补丁缺失");
+  if (last.patch.model) throw new Error("设置变更不应带模型补丁");
+});
+
+step("那么", "旧存储门面仍导出读模型写模型写设置写窗口位置与变更订阅", () => {
+  for (const fn of [
+    "loadAll",
+    "saveModel",
+    "saveSettings",
+    "saveBounds",
+    "onModelChanged",
+    "appendTrash",
+  ]) {
+    if (typeof store[fn] !== "function") throw new Error("store 兼容导出缺失：" + fn);
+  }
+});
+
+step("那么", "定位按钮有定位中禁用态与等待提示", () => {
+  const js = repoFile("src/home/home.js");
+  if (!js.includes("正在获取当前位置…")) throw new Error("缺定位等待提示");
+  if (!js.includes("btn.disabled = busy")) throw new Error("定位中未禁用按钮");
+  if (!js.includes('busy ? "定位中…"')) throw new Error("缺定位中文案");
+  if (!js.includes('"使用当前位置"')) throw new Error("缺按钮恢复文案");
+});
+
+step("那么", "定位前无异步等待以保证用户手势调用链", () => {
+  const js = repoFile("src/home/home.js");
+  const start = js.indexOf("function requestLocation");
+  const end = js.indexOf("// ===== 2026-11-26 外链音乐");
+  if (start < 0 || end < 0) throw new Error("定位函数缺失");
+  const body = js.slice(start, end);
+  const callIdx = body.indexOf("navigator.geolocation.getCurrentPosition");
+  if (callIdx < 0) throw new Error("缺 getCurrentPosition");
+  if (body.slice(0, callIdx).includes("await "))
+    throw new Error("定位前存在异步等待，破坏用户手势同步调用链");
+});
+
+step("那么", "定位错误文案覆盖拒绝不可用超时", () => {
+  const js = repoFile("src/home/home.js");
+  for (const msg of [
+    "位置权限已被浏览器拒绝",
+    "当前设备不可用定位",
+    "定位超时，请重试或输入城市",
+  ]) {
+    if (!js.includes(msg)) throw new Error("缺冻结文案：" + msg);
+  }
+});
+
+step("那么", "不使用 watchPosition 且拒绝后不自动重试", () => {
+  const js = repoFile("src/home/home.js");
+  if (/navigator\.geolocation\.watchPosition\s*\(/.test(js))
+    throw new Error("仍在使用 watchPosition");
+  if (!js.includes("不自动重试")) throw new Error("未声明拒绝后不自动重试口径");
+  // 拒绝分支只提示，不再递归调用定位
+  const idx = js.indexOf("showErr(geoErrorMessage");
+  const tail = js.slice(idx, idx + 200);
+  if (tail.includes("requestLocation(")) throw new Error("失败分支自动重试了定位");
+});
+
+step("那么", "手动城市空值与无结果均有可读提示", () => {
+  const js = repoFile("src/home/home.js");
+  const emptyIdx = js.indexOf("请先输入城市名");
+  const invalidIdx = js.indexOf("城市名无效");
+  const geoIdx = js.indexOf("weather.geocodeCity(w.city");
+  if (emptyIdx < 0) throw new Error("空城市未拦截");
+  if (invalidIdx < 0) throw new Error("无结果未提示城市无效");
+  if (!(emptyIdx < geoIdx && geoIdx < invalidIdx))
+    throw new Error("空城市未在 geocode 前拦截或无结果分支顺序错误");
+});
+
+step("那么", "定位成功保存后重载并回写主页配置", () => {
+  const js = repoFile("src/home/home.js");
+  const idx = js.indexOf("async (pos) => {");
+  if (idx < 0) throw new Error("缺定位成功回调");
+  const block = js.slice(idx, idx + 1000);
+  if (!block.includes("store.saveSettings")) throw new Error("定位成功未保存配置");
+  if (!block.includes("store.loadAll")) throw new Error("定位成功未重载配置");
+  if (!block.includes("cfg = (settings && settings.homepage) || cfg"))
+    throw new Error("定位成功未回写 cfg");
+});
+
+step("那么", "性能补验覆盖 {} {} {} 标签样本", (a, b, c) => {
+  const js = repoFile("tests/perf-visual-audit.mjs");
+  const m = /for \(const leafCount of \[([0-9,\s]+)\]\)/.exec(js);
+  if (!m) throw new Error("未找到性能样本规模配置");
+  const sizes = m[1].split(",").map((x) => Number(x.trim()));
+  for (const n of [a, b, c].map(Number)) {
+    if (!sizes.includes(n)) throw new Error("缺性能样本规模：" + n);
+  }
+});
+
+step("那么", "无用别名与旧键表常量已删除", () => {
+  const render = repoFile("src/ui/render.js");
+  if (/const PLUS = /.test(render)) throw new Error("PLUS 别名未删除");
+  if (!render.includes("const PAGE_PLUS")) throw new Error("PAGE_PLUS 被误删");
+  if (!render.includes("const FOLDER_PLUS")) throw new Error("FOLDER_PLUS 被误删");
+  const shell = repoFile("src/ui/shell.js");
+  if (shell.includes("const KEYS_TABLE = [")) throw new Error("静态键表未删除");
 });

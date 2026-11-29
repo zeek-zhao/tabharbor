@@ -136,6 +136,14 @@ export function restoreEntry(m, index) {
   return entry;
 }
 
+// 2026-11-29 AI 任务（阶段 A）：一键清空回收站——纯函数，不读/不关/不激活任何真实标签页
+// （网页在移入回收站时已处理），不改 windows/groups/tabs、设置与主页配置。
+// 返回清空后的新模型与清空条数（不改写入参，便于断言与回滚）。
+export function purgeAllEntries(m) {
+  const count = Array.isArray(m?.trash) ? m.trash.length : 0;
+  return { model: { ...m, trash: [] }, count };
+}
+
 // 彻底删除：仅从回收站移除（模型已在入站时移除）
 export function purgeEntry(m, index) {
   const trash = m.trash || [];

@@ -1,0 +1,262 @@
+// TH2 仓储门面（2026-11-29 AI 任务 · 阶段 C）
+// 统一读写入口：模型三键 + 回收站 + 设置 + 窗口位置，全部经此层落库。
+// 约定：
+// - 结构化数据仍存 chrome.storage.local，不引入 IndexedDB（二期仅预留 Blob 接口，见 C3 注释）；
+// - 内存缓存与存储分离：readAll 写通缓存，invalidate 显式失效；缓存只做合并/快照，不做读拦截；
+// - 写前规范化/校验：非法 keymap、非法天气字段、非法壁纸字段一律回退默认，不写脏数据；
+// - 连续短操作合并写入：同一 tick 内的多次写入合并为一次 storage.local.set；
+// - 订阅方只接收规范化后的分类补丁（model / settings / trash / bounds）。
+// 兼容口径：store.js 保留 loadAll / saveModel / saveSettings / saveBounds / onModelChanged
+// 等旧导出，内部委托本层，外部调用方无需改动。
+
+// H3（2026-11-24 主页审计）：主页配置存于 settings.homepage，settings 已在 ALL_KEYS 中，
+// 无需新增顶层键；此处引入默认值供全新安装与迁移合并。
+// P0（2026-11-25）：迁移时需按当前默认集合补齐字段/引擎回退，故引入规范化工具。
+import { markPerf } from "./perf.js";
+import {
+  DEFAULT_HOMEPAGE,
+  HOMEPAGE_DEFAULTS_VERSION,
+  SETTINGS_SCHEMA_VERSION,
+  normalizeHomeConfig,
+  migrateHomeConfig,
+  needsHomepageMigration,
+} from "./homepage.js";
+import { defaultKeymap, normalizeKeymap } from "./keymap.js";
+
+export const MODEL_KEYS = ["windows", "groups", "tabs"];
+export const ALL_KEYS = [
+  ...MODEL_KEYS,
+  "trash",
+  "settings",
+  "lastBounds",
+  "localBackups",
+  "backupLastResult",
+];
+
+export const DEFAULT_SETTINGS = {
+  // P0（2026-11-25）：设置结构版本 + 主页默认配置版本，供旧配置自动迁移识别（不弹破坏性覆盖）。
+  settingsSchemaVersion: SETTINGS_SCHEMA_VERSION,
+  homepageDefaultsVersion: HOMEPAGE_DEFAULTS_VERSION,
+  theme: "dark",
+  openMode: "sidebar",
+  restoreLast: true,
+  copyContent: "both",
+  copyFormat: "md",
+  linkShow: false,
+  backupTarget: "local",
+  // 2026-11-27 AI 任务：唯一状态源 = openTabMode，值域收敛为两种——
+  // foreground（默认）：Enter/双击前台跳转，网页获得浏览器焦点，不承诺插件保留键盘焦点；
+  // background：新标签 active:false、已开标签不激活，焦点留在插件。
+  // 旧值迁移（migrateSettings）：switch-keep-focus / focus-webpage → foreground。
+  openTabMode: "foreground",
+  // AI 任务：面板快捷键映射（动作注册表见 keymap.js）；可录制/冲突提示/恢复默认。
+  keymap: defaultKeymap(),
+  // M8/B5/Q3（2026-11-24 菜单审计）：GitHub 备份改私有 Gist（去 repo/branch/path）
+  ghToken: "", // B10：明文存本机扩展存储，UI 已明确提示
+  ghGistId: "", // 已有 Gist ID（20+ hex）→ PATCH 更新；空 → POST 新建
+  ghDesc: "TabHarbor encrypted backup",
+  ghFileName: "tabharbor-backup.tbh",
+  ghPrivate: true,
+  ghBackupFreq: "off",
+  onboarded: false,
+  // H3：扩展内部主页配置（搜索引擎 / 自定义引擎 / 常用网址列表）
+  homepage: {
+    ...DEFAULT_HOMEPAGE,
+    customEngines: [],
+    sites: DEFAULT_HOMEPAGE.sites.map((s) => ({ ...s })),
+    wallpaper: { ...DEFAULT_HOMEPAGE.wallpaper },
+    noteItems: [],
+  },
+};
+
+/**
+ * 设置层迁移（P0，2026-11-25）：non-destructive，loadAll 纯读不写库。
+ * - 旧持久化 homepage（版本落后）走 migrateHomeConfig：保留用户站点/自定义引擎/壁纸，
+ *   追加缺失的内置默认站点，失效引擎回退必应，隐藏站点不重复加回；
+ * - 迁移结果即时生效于内存（下次 saveSettings 自然落库），无需用户弹窗即可看到新增站点；
+ * - 补齐 settingsSchemaVersion / homepageDefaultsVersion 版本标记；
+ * - 清除旧 ghBackupPassword（密码不落盘红线）。
+ * 「恢复插件默认」属破坏性操作，不在此自动执行，由 home.js 一次性升级弹窗显式确认。
+ */
+export function migrateSettings(rawSettings) {
+  const merged = { ...DEFAULT_SETTINGS, ...(rawSettings || {}) };
+  delete merged.ghBackupPassword;
+  // 2026-11-27 复核 P1-5：旧 openTabsInBackground 开关一次性迁移到 openTabMode 并删除旧字段——
+  // true（后台）→ background；false（前台）→ foreground；未显式设置则保持默认。
+  if (rawSettings && typeof rawSettings.openTabsInBackground === "boolean") {
+    if (
+      typeof merged.openTabMode !== "string" ||
+      !["foreground", "background", "focus-webpage"].includes(merged.openTabMode) ||
+      merged.openTabMode === DEFAULT_SETTINGS.openTabMode
+    ) {
+      merged.openTabMode = rawSettings.openTabsInBackground ? "background" : "foreground";
+    }
+  }
+  delete merged.openTabsInBackground;
+  // 2026-11-27 AI 任务：switch-keep-focus / focus-webpage 旧值迁移为 foreground（前台语义合并）。
+  if (merged.openTabMode === "switch-keep-focus" || merged.openTabMode === "focus-webpage")
+    merged.openTabMode = "foreground";
+  // AI 任务：键位映射规范化（非法条目回退默认键）。
+  merged.keymap = normalizeKeymap(merged.keymap);
+  if (rawSettings && rawSettings.homepage && typeof rawSettings.homepage === "object") {
+    merged.homepage =
+      rawSettings.homepageDefaultsVersion !== HOMEPAGE_DEFAULTS_VERSION
+        ? migrateHomeConfig(rawSettings.homepage).config
+        : normalizeHomeConfig(rawSettings.homepage);
+  }
+  merged.settingsSchemaVersion = SETTINGS_SCHEMA_VERSION;
+  merged.homepageDefaultsVersion = HOMEPAGE_DEFAULTS_VERSION;
+  return merged;
+}
+
+/* ---------- 内存缓存（与存储分离） ---------- */
+let cache = null; // 最近一次读回/写入后的规范化快照
+export function invalidate() {
+  cache = null;
+}
+export function getCached() {
+  return cache;
+}
+
+/* ---------- 写前规范化 ---------- */
+const isPlainObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * 写前规范化/校验：任何写入都必须先过这里，校验失败不写脏数据。
+ * kind: "model" | "settings" | "trash" | "bounds"
+ */
+export function normalizeBeforeWrite(kind, value) {
+  if (kind === "settings") return migrateSettings(value);
+  if (kind === "trash") {
+    const list = Array.isArray(value) ? value : [];
+    // 只保留结构完整的条目：必须是对象且带 kind，避免脏条目破坏恢复链路。
+    // 兼容口径：payload 允许为 null（旧 appendTrash 用例），但存在时必须是对象。
+    return list.filter(
+      (e) =>
+        isPlainObject(e) &&
+        typeof e.kind === "string" &&
+        (e.payload == null || isPlainObject(e.payload))
+    );
+  }
+  if (kind === "bounds") return isPlainObject(value) ? { ...value } : {};
+  if (kind === "model") {
+    const m = isPlainObject(value) ? value : {};
+    return {
+      ...m,
+      windows: Array.isArray(m.windows) ? m.windows : [],
+      groups: Array.isArray(m.groups) ? m.groups : [],
+      tabs: Array.isArray(m.tabs) ? m.tabs : [],
+      trash: Array.isArray(m.trash) ? m.trash : [],
+    };
+  }
+  return value;
+}
+
+/* ---------- 合并写入（同一 tick 内多次写合并为一次 set） ---------- */
+const pending = new Map(); // key -> value（本批次待写）
+let flushPromise = null;
+
+function scheduleWrite(batch, chromeApi = globalThis.chrome) {
+  for (const [k, v] of Object.entries(batch)) pending.set(k, v);
+  if (!flushPromise) {
+    flushPromise = Promise.resolve().then(async () => {
+      const out = Object.fromEntries(pending);
+      pending.clear();
+      flushPromise = null;
+      markPerf("storageWrites");
+      await chromeApi.storage.local.set(out);
+    });
+  }
+  return flushPromise;
+}
+
+/* ---------- 读 ---------- */
+export async function readAll(chromeApi = globalThis.chrome) {
+  const got = await chromeApi.storage.local.get(ALL_KEYS);
+  // 记录迁移前的版本落后状态（内存标志，不写库），供 UI 一次性升级弹窗判断。
+  const needsUpgrade = needsHomepageMigration(got.settings);
+  const settings = migrateSettings(got.settings);
+  const snapshot = {
+    windows: got.windows || [],
+    groups: got.groups || [],
+    tabs: got.tabs || [],
+    trash: got.trash || [],
+    settings,
+    lastBounds: got.lastBounds || {},
+    homepageNeedsUpgrade: needsUpgrade,
+  };
+  cache = snapshot;
+  return snapshot;
+}
+
+/* ---------- 写 ---------- */
+export async function saveModel(m, chromeApi = globalThis.chrome) {
+  const next = normalizeBeforeWrite("model", m);
+  cache = cache ? { ...cache, ...next } : cache;
+  const batch = {
+    windows: next.windows,
+    groups: next.groups,
+    tabs: next.tabs,
+    trash: normalizeBeforeWrite("trash", next.trash),
+  };
+  if (next.settings) batch.settings = normalizeBeforeWrite("settings", next.settings);
+  await scheduleWrite(batch, chromeApi);
+}
+
+export async function saveSettings(patch, chromeApi = globalThis.chrome) {
+  const { settings } = await readAll(chromeApi);
+  const next = normalizeBeforeWrite("settings", { ...settings, ...(patch || {}) });
+  cache = cache ? { ...cache, settings: next } : cache;
+  await scheduleWrite({ settings: next }, chromeApi);
+  return next;
+}
+
+export async function saveTrash(trash, chromeApi = globalThis.chrome) {
+  const next = normalizeBeforeWrite("trash", trash);
+  cache = cache ? { ...cache, trash: next } : cache;
+  await scheduleWrite({ trash: next }, chromeApi);
+  return next;
+}
+
+// 合并写入（2026-11-25 审计 §8.2）：只更新传入的 patch 字段，不清空窗口位置/高度等其他 bounds。
+export async function saveBounds(patch, chromeApi = globalThis.chrome) {
+  const got = await chromeApi.storage.local.get(["lastBounds"]);
+  const next = normalizeBeforeWrite("bounds", { ...(got.lastBounds || {}), ...(patch || {}) });
+  cache = cache ? { ...cache, lastBounds: next } : cache;
+  await scheduleWrite({ lastBounds: next }, chromeApi);
+  return next;
+}
+
+/* ---------- 订阅 ---------- */
+// 变更分类补丁：{ keys, changes, patch:{model?,settings?,trash?,bounds?} }
+export function classifyChanges(changes) {
+  const keys = Object.keys(changes || {}).filter((k) => ALL_KEYS.includes(k));
+  const patch = {};
+  if (keys.some((k) => MODEL_KEYS.includes(k))) {
+    patch.model = Object.fromEntries(
+      MODEL_KEYS.filter((k) => changes[k]).map((k) => [k, changes[k].newValue || []])
+    );
+  }
+  if (changes.trash) patch.trash = normalizeBeforeWrite("trash", changes.trash.newValue || []);
+  if (changes.settings)
+    patch.settings = normalizeBeforeWrite("settings", changes.settings.newValue);
+  if (changes.lastBounds)
+    patch.bounds = normalizeBeforeWrite("bounds", changes.lastBounds.newValue || {});
+  return { keys, changes, patch };
+}
+
+export function subscribe(handler, chromeApi = globalThis.chrome) {
+  const listener = (changes, area) => {
+    if (area !== "local") return;
+    const payload = classifyChanges(changes);
+    if (!payload.keys.length) return;
+    // 外部变更后缓存失效（下次 readAll 重新拉取），避免用旧快照覆盖新写入。
+    invalidate();
+    handler(payload);
+  };
+  chromeApi.storage.onChanged.addListener(listener);
+  return () => chromeApi.storage.onChanged.removeListener?.(listener);
+}
+
+// C3 二期预留（本轮不实现）：本地音乐文件 / 壁纸原图的 Blob 存储接口——
+// 元数据继续放 storage.local，Blob 未来放独立数据库；此处仅保留边界说明，不引入 IndexedDB。

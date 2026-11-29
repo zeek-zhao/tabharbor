@@ -23,12 +23,11 @@ const PENCIL =
   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M3 17.2V21h3.8L17.9 9.9l-3.8-3.8L3 17.2zM20.7 7.1a1 1 0 0 0 0-1.4l-2.4-2.4a1 1 0 0 0-1.4 0l-1.8 1.8 3.8 3.8 1.8-1.8z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
 // U2（2026-11-24 UI 审计）：行内两个加号——「添加标签」用页面+加号（page-plus），
 // 「添加分组」用文件夹+加号（folder-plus）；两者语义不同、图标有区别，均 14px 紧凑 SVG。
-// 保留 PLUS 作为旧别名，兼容既有源码断言（data-act="add-tab"）与外部引用。
+// 2026-11-29 阶段 E3：删除无调用的 PLUS 别名，只保留语义明确的 PAGE_PLUS / FOLDER_PLUS。
 const PAGE_PLUS =
   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 8h6M7 12h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M18 13v8M14 17h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 const FOLDER_PLUS =
   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 11v6M9 14h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
-const PLUS = PAGE_PLUS;
 // U5 / Q2（2026-11-23 UI 审计）：无缓存 favicon 时的通用兜底图标（按协议选形），
 // 关闭态由 CSS `.fav.off` 置灰、打开态正常着色，取代「状态点+可选图标」双前缀。
 const GENERIC_FAV = {

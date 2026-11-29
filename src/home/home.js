@@ -523,15 +523,7 @@ async function refreshWeather() {
     return;
   }
   let coords = { latitude: w.latitude, longitude: w.longitude };
-  // 手动城市但无坐标：先把城市名 geocode 成坐标（仍是一次性、用户配置驱动）。
-  if (w.mode === "manual" && w.city && (coords.latitude == null || coords.longitude == null)) {
-    const geo = await weather.geocodeCity(w.city, globalThis.fetch);
-    if (geo) {
-      coords = { latitude: geo.latitude, longitude: geo.longitude };
-      w.latitude = geo.latitude;
-      w.longitude = geo.longitude;
-    }
-  }
+  const errEl = $("#homeWeatherError");
   const retryBtn = $("#homeWeatherRetry");
   // 2026-11-28 复核 G8：重试入口常驻（手动城市/定位模式均可一键重试）。
   // 2026-11-28 二次复核 P2-2：文案统一「重试」，title 按模式区分。
@@ -539,7 +531,30 @@ async function refreshWeather() {
     retryBtn.hidden = false;
     retryBtn.title = w.mode === "location" ? "重新定位" : "重新获取天气";
   }
-  const errEl = $("#homeWeatherError");
+  // 2026-11-29 阶段 D：手动城市模式仍走 geocoding；城市名为空不发请求（不出站、不误导失败）。
+  if (w.mode === "manual" && (coords.latitude == null || coords.longitude == null)) {
+    if (!w.city) {
+      card.hidden = false;
+      if (errEl) {
+        errEl.textContent = "请先输入城市名，再获取天气。";
+        errEl.hidden = false;
+      }
+      return;
+    }
+    const geo = await weather.geocodeCity(w.city, globalThis.fetch);
+    if (!geo) {
+      // 城市名无结果：明确提示城市名无效，保留卡片与重试入口。
+      card.hidden = false;
+      if (errEl) {
+        errEl.textContent = `城市名无效：未找到「${w.city}」，请检查拼写后重试。`;
+        errEl.hidden = false;
+      }
+      return;
+    }
+    coords = { latitude: geo.latitude, longitude: geo.longitude };
+    w.latitude = geo.latitude;
+    w.longitude = geo.longitude;
+  }
   const cur = await weather.fetchCurrentWeather(coords, w.unit, globalThis.fetch);
   if (!cur) {
     // 2026-11-28 复核 G8：失败不再隐藏卡片——保留最近成功数据并显示可读错误 + 重试入口。
@@ -619,17 +634,28 @@ async function onWeatherAction(e) {
 }
 
 // 2026-11-27 审计 P1：用户显式定位（配置面板「使用当前位置」与卡片「重新定位」共用）。
+// 2026-11-29 阶段 D：补状态机（定位中禁用按钮 + 等待提示）、冻结文案、成功后回写 cfg。
 // 仅用户点击触发、只取一次（不 watchPosition）；按错误码给可读提示，失败不隐藏定位入口。
 function geoErrorMessage(code) {
-  if (code === 1) return "定位被拒绝：请在浏览器地址栏的权限图标中允许位置访问，或改用手动城市。";
-  if (code === 2) return "无法获取位置（设备或系统不可用），请稍后重试或改用手动城市。";
-  if (code === 3) return "定位超时，请重试或改用手动城市。";
-  return "定位失败，请重试或改用手动城市。";
+  if (code === 1)
+    return "定位被拒绝：位置权限已被浏览器拒绝，可在浏览器地址栏权限设置中重新允许；当前可改用手动城市。";
+  if (code === 2) return "无法获取位置：当前设备不可用定位，请输入城市。";
+  if (code === 3) return "定位超时，请重试或输入城市。";
+  return "定位失败，请重试或输入城市。";
 }
 
 async function requestLocation() {
   const hint = $("#weatherHint");
   const errEl = $("#homeWeatherError");
+  const btn = $("#weatherUseLocation");
+  // 状态机：定位中 → 按钮禁用 + 等待提示；成功/失败/超时后恢复可点（不自动重试）。
+  const setBusy = (busy) => {
+    if (btn) {
+      btn.disabled = busy;
+      btn.textContent = busy ? "定位中…" : "使用当前位置";
+    }
+    if (busy && hint) hint.textContent = "正在获取当前位置…";
+  };
   const showErr = (msg) => {
     if (hint) hint.textContent = msg;
     if (errEl) {
@@ -646,12 +672,16 @@ async function requestLocation() {
     if (errEl) errEl.hidden = true;
   };
   if (!navigator.geolocation) {
+    // 不可用：提示改用手动城市（不写脏坐标、不改动上次成功配置）。
+    setBusy(false);
     showErr("当前环境不支持定位，请改用手动城市。");
     return;
   }
-  // 仅用户显式点击后才调用定位，且只取一次（不 watchPosition）。
+  setBusy(true);
+  // 仅用户显式点击后才调用定位，且只取一次（不 watchPosition）；手势同步调用链内发起。
   navigator.geolocation.getCurrentPosition(
     async (pos) => {
+      setBusy(false);
       clearErr();
       cfg.weather = hp.normalizeWeather({
         ...(cfg.weather || {}),
@@ -662,11 +692,21 @@ async function requestLocation() {
         longitude: pos.coords.longitude,
       });
       await store.saveSettings({ homepage: cfg }, chromeApi);
+      // 2026-11-29 阶段 D：保存后回写重载的 homepage，避免 refreshWeather 用陈旧配置。
       settings = await store.loadAll(chromeApi).then((a) => a.settings || settings);
+      cfg = (settings && settings.homepage) || cfg;
       renderWeatherControls();
+      // 先给成功反馈（网络慢/挂起时提示不会长期停在「正在获取当前位置…」）。
+      if (hint) hint.textContent = "已获取当前位置，天气已更新。";
       await refreshWeather();
+      if (hint && errEl && !errEl.hidden)
+        hint.textContent = "已获取当前位置，但天气获取失败，可点击重试。";
     },
-    (error) => showErr(geoErrorMessage(error && error.code)),
+    (error) => {
+      // 失败保留上一次成功配置，不写脏坐标；不自动重试。
+      setBusy(false);
+      showErr(geoErrorMessage(error && error.code));
+    },
     { timeout: 8000, maximumAge: 0 }
   );
 }

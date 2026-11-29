@@ -1,8 +1,80 @@
 {
-  "generatedAt": "2026-11-28T19:46:04.710Z",
+  "generatedAt": "2026-11-29T04:56:00.401Z",
   "headless": true,
   "boundary": "真机 Chromium + 真实 MV3 扩展；perfCounters 为生产埋点单例；大树以模型数据注入 storage 触发展示，非真实浏览器标签。headless 实测值不等同用户真机手感。",
   "performance": [
+    {
+      "leafCount": 50,
+      "renderedLeaves": 50,
+      "modelCounts": {
+        "windows": 4,
+        "groups": 20,
+        "tabs": 50
+      },
+      "render": {
+        "domNodes": 1480,
+        "tabsQuery": 1,
+        "storageWrites": 0,
+        "renders": 1,
+        "longTasks": 0,
+        "lastRenderMs": 3,
+        "maxRenderMs": 3
+      },
+      "fold": {
+        "domNodes": 1426,
+        "tabsQuery": 0,
+        "storageWrites": 0,
+        "renders": 1,
+        "longTasks": 0,
+        "lastRenderMs": 3.0999999046325684,
+        "maxRenderMs": 3.0999999046325684
+      },
+      "select": {
+        "domNodes": 0,
+        "tabsQuery": 0,
+        "storageWrites": 0,
+        "renders": 0,
+        "longTasks": 0,
+        "lastRenderMs": 0,
+        "maxRenderMs": 0
+      }
+    },
+    {
+      "leafCount": 200,
+      "renderedLeaves": 200,
+      "modelCounts": {
+        "windows": 4,
+        "groups": 20,
+        "tabs": 200
+      },
+      "render": {
+        "domNodes": 4180,
+        "tabsQuery": 1,
+        "storageWrites": 0,
+        "renders": 1,
+        "longTasks": 0,
+        "lastRenderMs": 6.900000095367432,
+        "maxRenderMs": 6.900000095367432
+      },
+      "fold": {
+        "domNodes": 4000,
+        "tabsQuery": 0,
+        "storageWrites": 0,
+        "renders": 1,
+        "longTasks": 0,
+        "lastRenderMs": 8.199999809265137,
+        "maxRenderMs": 8.199999809265137
+      },
+      "select": {
+        "domNodes": 0,
+        "tabsQuery": 0,
+        "storageWrites": 0,
+        "renders": 0,
+        "longTasks": 0,
+        "lastRenderMs": 0,
+        "maxRenderMs": 0
+      }
+    },
     {
       "leafCount": 500,
       "renderedLeaves": 500,
@@ -17,8 +89,8 @@
         "storageWrites": 0,
         "renders": 1,
         "longTasks": 0,
-        "lastRenderMs": 18.5,
-        "maxRenderMs": 18.5
+        "lastRenderMs": 17.5,
+        "maxRenderMs": 17.5
       },
       "fold": {
         "domNodes": 9130,
@@ -26,8 +98,8 @@
         "storageWrites": 0,
         "renders": 1,
         "longTasks": 0,
-        "lastRenderMs": 20.700000286102295,
-        "maxRenderMs": 20.700000286102295
+        "lastRenderMs": 24.699999809265137,
+        "maxRenderMs": 24.699999809265137
       },
       "select": {
         "domNodes": 0,
@@ -53,8 +125,8 @@
         "storageWrites": 0,
         "renders": 1,
         "longTasks": 0,
-        "lastRenderMs": 47.5,
-        "maxRenderMs": 47.5
+        "lastRenderMs": 31.699999809265137,
+        "maxRenderMs": 31.699999809265137
       },
       "fold": {
         "domNodes": 17680,
@@ -62,8 +134,8 @@
         "storageWrites": 0,
         "renders": 1,
         "longTasks": 0,
-        "lastRenderMs": 40.39999961853027,
-        "maxRenderMs": 40.39999961853027
+        "lastRenderMs": 35.90000009536743,
+        "maxRenderMs": 35.90000009536743
       },
       "select": {
         "domNodes": 0,

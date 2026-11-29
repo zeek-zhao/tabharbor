@@ -352,3 +352,18 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 - 快捷键方向键归属（主页真实按键）：body→聚焦首站、↓→次站、←→发 `tabharbor:open-side-panel` 消息桥。
 - 外链音乐 iframe：`loading=lazy`、`referrerpolicy=no-referrer`、`allow=autoplay; encrypted-media` 属性正确，失败兜底按钮存在；远程壁纸不可达时回退 `gradient` 并给可读提示；`chrome.sidePanel.open` API 可用。
 - 诚实边界：第三方平台 CSP/X-Frame-Options/自动播放与账号环境项仍受外部站点策略限制，本轮验证扩展侧嵌入属性与兜底链路；opaque origin 无法 grant 权限，故定位分支用可控 stub 覆盖。
+
+## 25. 2026-11-29 回收站清空 / 快捷键双表 / 仓储门面 / 定位闭环（F-162）
+
+| 编号 | 项 | 落地内容 | 状态 |
+| --- | --- | --- | --- |
+| F-162 (A) | 回收站一键清空 | `trash-op.purgeAllEntries` 纯函数（返回新模型+条数、不改入参）；双壳回收站底部 `#trashPurgeAll` 默认禁用；两步确认（3 秒窗口、`armed` 态）、关闭/遮罩/重开均退出确认态；落库走 `store.saveModel` 并刷新全宿主列表与角标 | 已实现 |
+| F-162 (B) | 快捷键独立设置与双表 | 设置四分类（外观/快捷键/备份/复制），录制区移入 `data-panel="keymap"`；`renderKeyTables(host,{editable})` 统一渲染，两表共用 `keyTableRows`；删除静态 `KEYS_TABLE`；存储变更 `refreshKeyTables()` 双表同步；录制点击按宿主注册（PiP 可录制）；`#keymap`/`#cat=keymap` 深链定位 | 已实现 |
+| F-162 (C) | 统一仓储门面 | 新增 `src/core/repository.js`：`readAll/saveModel/saveSettings/saveTrash/saveBounds/subscribe/invalidate/normalizeBeforeWrite`；写前规范化（keymap/天气/壁纸/回收站条目/bounds）、同 tick 写入合并、订阅只广播分类补丁；`store.js` 收敛为兼容门面（旧导出与旧签名不变） | 已实现 |
+| F-162 (D) | 天气定位闭环 | 定位中禁用按钮 + 「正在获取当前位置…」；冻结三条错误文案；`getCurrentPosition` 前无 `await`（手势链）；成功后重载并回写 `cfg`；失败保留上次配置不自动重试；手动城市空值不发请求、无结果提示城市无效 | 已实现 |
+| F-162 (E) | 性能与清理 | 样本扩到 50/200/500/1000（3.0/6.9/17.5/31.7ms，DOM 1480/4180/9580/18580，tabsQuery 1，longTasks 0）；删除无调用 `PLUS` 别名；`appendTrash`/`entryLabel` 有引用保留；`bootAlign` 按任务书暂不删 | 已实现（真机实测） |
+
+- 交付物：`docs/2026-11-29_TRASH_KEYMAP_REPOSITORY_EXEC_REPORT.md`；证据 `evidence/perf-visual-audit.json`、`evidence/acceptance-audit.json` 与两张主页截图。
+- BDD 场景总数：**396/396 PASS**（382 → +14，feature 45）。门禁：constraints/compliance/format:check/committer/contrast 0 命中；真机 Chromium E2E 全绿（含四分类/快捷键双表/回收站一键清空 3 项新增契约）；`test:perf-visual` 与 `test:acceptance` 均 PASS。
+- 红线：无新增权限、未注入内容脚本、未读书签/历史、无 C11/C12 白名单变更、未引入 IndexedDB。
+- 未真机验收风险：快捷键真实触发与 `sidePanel.open` 手势、定位授权弹窗（扩展页静默授权不弹框为权限模型预期）、第三方 iframe CSP/自动播放、远程壁纸真实超时回退、PiP 内四分类与录制交互、Gist 真实备份演练。
