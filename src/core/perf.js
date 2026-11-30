@@ -8,6 +8,11 @@ export const perfCounters = {
   longTasks: 0,
   lastRenderMs: 0,
   maxRenderMs: 0,
+  homepagePersists: 0,
+  homepageRenders: 0,
+  musicPlayerRenders: 0,
+  musicListRenders: 0,
+  musicLocalPersists: 0,
 };
 
 export function markPerf(key, n = 1) {

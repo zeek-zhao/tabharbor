@@ -1,9 +1,9 @@
 # TabHarbor 测试矩阵（test-matrix）
 
 > 重建于 2026-11-24，2026-11-27 AI 任务轮复核，2026-11-29/30 增量补记。
-> 当前 BDD 总数 **409**（本表 347 为 2026-11-27 基线快照；39–46 与 2026-11-30 的 02/08/33/45 增量以 `features/` 与 `npm test` 输出为准）+ 真机 Chromium E2E + 六项门禁。
+> 当前 feature 文件声明 **418 个场景**；场景大纲按示例展开后 `npm test` 执行 **421 个场景实例**（本表 347 为 2026-11-27 基线快照；39–46 与 2026-11-30 增量以 `features/` 与实际 runner 输出为准），另有 Gherkin runner 大纲单测 + 真机 Chromium E2E + 六项门禁。
 
-## 1. BDD 场景分布（共 347，v0.3.0 发布时为 249；`npm test` = bdd-runner + 样例校验）
+## 1. BDD 场景分布（当前 418 个 feature 场景声明；下表 347 为 2026-11-27 基线快照，v0.3.0 发布时为 249；大纲展开后本轮执行 421 个场景实例；`npm test` = runner 单测 + bdd-runner + 样例校验）
 
 | feature | 场景数 | 覆盖域 |
 | --- | --- | --- |
@@ -36,15 +36,16 @@
 | 30_background_open_focus | 6 | 后台打开焦点留插件（默认后台、Ctrl+Shift+Enter 显式聚焦、主页搜索/站点后台） |
 | 31_bookmark_navigation_categories | 4 | 常用网址普通跳转 + 分类置顶（不调用 chrome.bookmarks、分类分组、置顶排序） |
 | 32_offline_home_decorations | 3 | 离线主页装饰（时钟/日期/问候、快捷条、本地便签、快捷键提示卡，纯本地） |
-| 33_external_music | 4 | 外链音乐播放器阶段 1（iframe 卡片、供应商白名单、安全 https、失败兜底、懒加载不自动播） |
-| 34_weather_card | 3 | 天气卡片（手动城市优先、Open-Meteo 白名单单次请求、显式定位、失败隐藏+署名） |
+| 33_external_music | 8 | 音乐结构化编辑、曲目元数据、供应商 URL 分类、目录/流区分、Jamendo 不发 API 请求、旧外链播放器安全契约 |
+| 34_weather_card | 6 | 天气卡片（手动城市、白名单请求、显式定位、系统/浏览器恢复指引、低精度单次请求和失败重试） |
 | 35_featured_wallpaper_gallery | 4 | 精选壁纸画廊（10 张原创 CC0 + 元数据、远程模式清本地元信息、8 秒超时回退） |
 | 36_2026_11_27_audit | 13 | 2026-11-27 审计修复（叶子行尾垃圾桶、foreground 打开模式、常用网址分类chip+列数、在线壁纸图源白名单、天气定位错误可读化+重试、多条便签、快捷键卡默认展示、顶部音乐入口、主页 footer） |
 | 37_2026_11_27_review | 5 | 2026-11-27 复核修复（叶子右键彻底禁用、焦点回收覆盖新建标签/游离窗口、音乐/设置入口解耦、分类chip单选+恢复推荐站点、openTabsInBackground/notes 旧状态源收敛） |
 | 38_keymap_foreground | 4 | AI 任务轮（foreground 默认打开、快捷键动作注册表+录制/冲突/恢复、左右键焦点切换、完整音乐播放器、天气预报 4 天） |
 | 39–44（2026-11-28 复核/实测） | 35 | 四轮复核修复、浏览器实测任务（快捷键归属/性能/主页/天气/音乐/设置六分页/UI） |
+| `tests/bdd-runner.test.mjs` | 1 | Gherkin 场景大纲解析、表格替换、空例子处理（Node 单测，不计入 feature 场景数） |
 | 45_2026_11_29_trash_keymap_repository | 14 | 回收站一键清空（纯函数+两步确认）、设置四分类与快捷键双表同源、仓储门面读写/规范化/订阅、定位状态机与冻结文案、性能样本与别名清理 |
-| 46_2026_11_29_review_9ce854a | 11 | 仓储同 tick 并发合并 / 写入失败回退 / 写前校验、面板与全局命令跨簿不重号、多宿主搜索防抖、本地音频会话地址边界、天气权限四态、便签只高亮不通知、导出导入四类新字段、主页只留一组分类控件 |
+| 46_2026_11_29_review_9ce854a | 13 | 仓储并发与校验、多宿主搜索防抖、本地音频边界、天气权限/低精度选项、音乐分类、便签与导入导出回归 |
 | 18_merge_audit | 6 | 菜单收敛/PiP 宿主化/打开态/定位静态契约 |
 | 03_storage | 6 | 存储读写、实时广播 |
 | 10_samples | 3 | 样例数据合法性、指南当前状态断言 |
@@ -54,9 +55,12 @@
 
 - `02_shell`：容器自定义右键菜单 DOM 移除。
 - `08_menu`：窗口/分组右键菜单收敛为空；行内动作顺序、aria、防冒泡和打开/关闭禁用契约。
-- `33_external_music`：原生播放器 mini/normal、列表显隐、歌词位、曲目来源/许可元数据及旧配置兼容。
-- `45_2026_11_29_trash_keymap_repository`：清空按钮 header 位置与空态禁用/二次确认契约。
-- 本轮回归证据（2026-11-30）：`npm test` 409/409 场景与 JSON/HTML/M3 样例校验通过；`npm run test:e2e` 真实 Chromium 全量冒烟通过。E2E 更新 PiP 检查为容器右键菜单节点不存在。
+- `33_external_music`：原生播放器 mini/normal、列表显隐、歌词位、曲目来源/许可元数据、结构化编辑及目录/嵌入/HTTPS 流分类；测试只验证本地解析，不验证第三方播放。
+- `34_weather_card` 与 `46_2026_11_29_review_9ce854a`：定位服务恢复说明、低精度单次定位选项、忙碌/失败恢复路径。
+- `44_2026_11_28_browser_tasks`：主页分区持久化、音乐播放器列表 DOM 与控件状态更新隔离、性能计数器源码契约。
+- `tests/bdd-runner.test.mjs`：Chinese Gherkin 场景大纲行替换、缺失例子处理的独立 Node 回归。
+- 行内动作样式：共享颜色、focus-visible 和 disabled 契约；以 CSS 静态断言及 contrast 门禁覆盖。
+- 本轮本地回归证据（2026-11-30）：`npm test` 421/421 场景实例 PASS，runner 单测及 JSON/HTML/M3 样例校验通过；`npm run test:e2e` 本地 Chromium PASS；constraints、compliance、committer、contrast、format:check 均 PASS。真实浏览器定位权限、第三方音乐播放及性能 DOM 节点/时延未由上述自动化覆盖。
 
 ## 2. E2E（`npm run test:e2e`，Playwright + Chromium headless=new，加载 MV3 扩展）
 
@@ -74,7 +78,7 @@
 | 5/7（快捷键表 15 项） | 快捷键表随「后台打开/显式聚焦」更新为 15 项，与上手指南弹窗一致（任务 1） |
 | N1/N3/F2/F4–F6/P0-B/D2/D4/D5/D12/D11/D18/D14 | 窗口互转四连、favicon、windowId 持久化、类型判定、折叠悬展、升窗、HTML 导入、打开态防串绑 |
 
-**本轮（2026-11-26）BDD 静态契约覆盖**（E2E 未逐项真机，一律「已实现」）：后台打开与 Ctrl+Shift+Enter 显式聚焦（30）、常用网址普通跳转 + 分类置顶且不调用 `chrome.bookmarks`（31）、离线装饰纯本地（32）、外链音乐白名单与 iframe 懒加载（33）、天气 Open-Meteo 白名单单次请求与显式定位（34）、精选壁纸画廊与远程 8 秒超时回退（35）。真机逐项交互待手工验收。
+**历史静态契约记录（2026-11-26 及其后增量）**：后台打开与显式聚焦（30）、书签权限边界（31）、离线装饰（32）、音乐与天气（33–34）、精选壁纸（35）等行为由 BDD/静态契约覆盖；除单独注明的 E2E 项外，不代表真实用户环境逐项验收。2026-11-30 新增音乐曲目编辑、定位选项及性能局部刷新契约仍为本地 BDD/源码结构证据；真实权限与第三方网络行为待手工验收。
 
 环境要求：`npx playwright install chromium --with-deps`。CI 的 `e2e` job 与 release 工作流均已覆盖。
 
@@ -84,7 +88,7 @@
 
 | 层 | 环境 | 可证明的内容 | 当前证据 |
 | --- | --- | --- | --- |
-| BDD（mock） | Node + mock chrome | 业务逻辑、模型事务、静态契约 | 382/382 PASS（v0.3.0 发布时 249/249） |
+| BDD（mock） | Node + mock chrome | 业务逻辑、模型事务、静态契约 | 本轮 421/421 feature 场景 PASS；另有 runner outline Node 单测 PASS（2026-11-30） |
 | E2E（真机自动化） | Playwright + Chromium `--load-extension` | 扩展真实加载、页面渲染、storage 联动、真实拖拽/打开 | 本地真机 Chromium 全段通过（2026-11-24）；CI `e2e` job 每次 push/PR 自动复验 |
 | 真实 Chrome 手工验收 | 用户浏览器 + 真实账号 | 真实站点行为、GitHub 线上写入、商店材料 | GitHub 真实 Gist 演练未做（全 mock）；手工验收清单见 release 文档 |
 
@@ -94,13 +98,13 @@
 
 | 命令 | 内容 | 本轮结果 |
 | --- | --- | --- |
-| `npm test` | BDD 382 场景 + JSON/HTML 样例校验（含去里程碑化样例） | PASS |
+| `npm test` | runner outline 单测 + 421 BDD 场景实例 + JSON/HTML/M3 样例校验 | PASS（2026-11-30，本地） |
 | `npm run constraints` | 9 条静态红线（tabId-only、权限、零出站、密码不落盘…） | 0 命中 |
 | `npm run compliance` | LICENSE + 敏感信息扫描 | 0 命中 |
 | `npm run format:check` | Prettier | 通过 |
 | `npm run committer` | 单一提交人 | 通过 |
 | `npm run contrast` | 深/浅色设计态对比度 | 全部达标 |
-| `npm run test:e2e` | 真机 Chromium 冒烟 | 本地真机 Chromium 通过（2026-11-28 复核修复轮复跑全绿）；CI `e2e` job 随 push/PR 复验 |
+| `npm run test:e2e` | 真机 Chromium 冒烟 | PASS（2026-11-30，本地 Chromium；含主页音乐空态、设置六分页与方向键契约）；未覆盖真实地理位置权限与第三方音乐播放 |
 
 > 门禁结果为 2026-11-25 发布后审计修复态的本地复跑记录；已发布 v0.3.0 的 CI 证据：[main run 45445426126](https://github.com/zeek-zhao/tabharbor/actions/runs/45445426126)（test+e2e success）、[release run 45445619199](https://github.com/zeek-zhao/tabharbor/actions/runs/45445619199)（Release 打包 success）。修复推送后的新 run 链接见最终执行报告。
 

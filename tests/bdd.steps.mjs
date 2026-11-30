@@ -6072,11 +6072,10 @@ step("那么", "重试文案统一且封面留空保留原封面", () => {
   const homeJs = repoFile("src/home/home.js");
   if (!homeJs.includes('retryBtn.title = w.mode === "location" ? "重新定位" : "重新获取天气"'))
     throw new Error("重试 title 未按模式区分");
-  // P2-1：曲目编辑封面留空 = 保留原封面。
-  if (!homeJs.includes("留空保留原封面")) throw new Error("封面留空策略未写清");
-  const cIdx = homeJs.indexOf("留空保留原封面");
-  const cBlock = homeJs.slice(cIdx, cIdx + 400);
-  if (!cBlock.includes('let cover = track.cover || ""')) throw new Error("留空未保留原封面");
+  // 编辑对话框预填现有封面；保存时保留该值，除非用户显式修改。
+  if (!homeJs.includes('["musicTrackCover", track?.cover || ""]'))
+    throw new Error("曲目编辑未预填现有封面");
+  if (!homeJs.includes("const metadata = {")) throw new Error("封面字段未纳入结构化保存");
   // P2-4：sidePanel.open 失败不静默——SW 回传可读提示，shell toast。
   const sw = repoFile("src/background/service-worker.js");
   if (!sw.includes("请点击浏览器工具栏的 TabHarbor 图标打开"))
@@ -6146,14 +6145,9 @@ step("那么", "添加曲目列表归属兜底且文案明确 https", () => {
   // P1-3：失效激活列表落到第一个有效列表（resolveActiveList），无列表建默认并回写。
   if (!homeJs.includes("hp.resolveActiveList(cfg.music.local.playlists"))
     throw new Error("addTrack 未走 resolveActiveList 兜底");
-  if (
-    !homeJs.includes(
-      "音频 https 直链（仅支持 https 协议；示例：example.com/a.mp3，填入时需以 https 协议开头）"
-    )
-  )
-    throw new Error("提示文案未明确 https");
-  if (!homeJs.includes("不支持 http 明文、本地文件路径与 data/blob 等"))
-    throw new Error("拒绝提示未列明不支持类型");
+  if (!repoFile("src/home/home.html").includes('type="url"'))
+    throw new Error("结构化表单未使用 URL 类型字段");
+  if (!homeJs.includes("仅接受合法 HTTPS")) throw new Error("拒绝提示未列明 HTTPS 安全边界");
   // 纯函数口径：resolveActiveList 失效回退第一个列表。
   const pls = [
     { id: "p1", name: "P1", trackIds: [] },
@@ -6363,12 +6357,12 @@ step("那么", "时长输入解析与编辑持久化", () => {
   if (!flowBlock.includes("hp.parseDurationInput")) throw new Error("新增流程未接时长解析");
   if (!flowBlock.includes("duration,") && !flowBlock.includes("duration }"))
     throw new Error("新增曲目未持久化时长");
-  const editIdx = homeJs.indexOf("时长（秒数或 mm:ss，留空保留现值）");
-  if (editIdx < 0) throw new Error("编辑流程缺时长字段");
-  const editBlock = homeJs.slice(editIdx, homeJs.indexOf("Object.assign(track,", editIdx));
-  if (!editBlock.includes("hp.parseDurationInput")) throw new Error("编辑流程未接时长解析");
-  if (!homeJs.includes("{ title, artist, url, cover, duration }"))
-    throw new Error("编辑结果未持久化时长");
+  const dialogFields = repoFile("src/home/home.html");
+  if (!dialogFields.includes('id="musicTrackDuration"')) throw new Error("编辑流程缺时长字段");
+  const saveIdx = homeJs.indexOf("async function saveMusicTrackForm");
+  const saveBlock = homeJs.slice(saveIdx, homeJs.indexOf("async function onMusicAction", saveIdx));
+  if (!saveBlock.includes("hp.parseDurationInput")) throw new Error("编辑流程未接时长解析");
+  if (!saveBlock.includes("duration,")) throw new Error("编辑结果未持久化时长");
 });
 
 /* ========== 2026-11-28 浏览器实测任务（features/43）========== */
@@ -6482,6 +6476,61 @@ step("那么", "渲染索引与性能计数可执行断言", async () => {
   if (perf.visibleBatches(300, 500).join(",") !== "0,300") throw new Error("小树不应分批");
 });
 
+step("那么", "主页设置持久化按分类渲染且带可观察计数", async () => {
+  const js = repoFile("src/home/home.js");
+  const start = js.indexOf("async function persist(");
+  const end = js.indexOf("// 2026-11-25 壁纸", start);
+  const block = js.slice(start, end);
+  if (
+    /renderEngines\\(\\)/.test(block) ||
+    /renderSites\\(\\)/.test(block) ||
+    /renderWallpaper\\(\\)/.test(block)
+  )
+    throw new Error("主页通用 persist 仍无条件重绘引擎/站点/壁纸");
+  const perf = await import("../src/core/perf.js");
+  for (const key of [
+    "homepageRenders",
+    "musicPlayerRenders",
+    "musicLocalPersists",
+    "storageWrites",
+  ])
+    if (!(key in perf.perfCounters)) throw new Error(`性能计数器缺少 ${key}`);
+  if (!block.includes('section === "music"')) throw new Error("主页持久化缺少音乐分区渲染");
+  const player = js.slice(
+    js.indexOf("function renderMusicPlayer("),
+    js.indexOf("function musicEnsureAudio(")
+  );
+  if (!player.includes('if (lists) markPerf("musicListRenders")'))
+    throw new Error("音乐列表重绘缺少独立计数器");
+  if (!player.includes("if (tracksBox && tracks)")) throw new Error("播放器轻量刷新仍重建曲目列表");
+  if (!player.includes("if (renderQueue)")) throw new Error("播放器轻量刷新仍重算曲目队列");
+  if (!player.includes("let cur = null;") || !player.includes("cur = musicQueue[musicIndex];"))
+    throw new Error("轻量播放器路径未安全保留当前曲目引用");
+  if (!js.includes("renderMusicPlayer({ lists: true, tracks: true, queue: true })"))
+    throw new Error("曲目列表变化未显式请求队列重算");
+  const volume = js.slice(
+    js.indexOf("function onMusicPlayerInput("),
+    js.indexOf("function onMusicPlayerClick(")
+  );
+  if (!volume.includes("renderMusicPlayer();")) throw new Error("音量变化未刷新播放器控件");
+  if (volume.includes("persistMusicLocal")) throw new Error("音量拖动过程中不应反复写入存储");
+});
+
+step("那么", "容器行内动作统一图标颜色和交互状态样式", () => {
+  const css = repoFile("src/assets/m2.css");
+  const actions = css.slice(css.indexOf(".copy-x,"), css.indexOf(".leaf.selected"));
+  for (const selector of [
+    ".container-open-x",
+    ".container-close-x",
+    ".add-tab-x",
+    ".add-group-x",
+    ".trash-x",
+  ])
+    if (!actions.includes(selector)) throw new Error(`行内图标未纳入统一样式：${selector}`);
+  if (!actions.includes(":disabled") || !actions.includes(":focus-visible"))
+    throw new Error("行内动作缺少禁用态/键盘焦点态");
+});
+
 step("那么", "搜索防抖与存储变更合并且增量刷新不重建树", () => {
   const shellJs = repoFile("src/ui/shell.js");
   // 任务2.1：搜索 input 120ms 防抖。
@@ -6536,9 +6585,10 @@ step("那么", "音乐添加自动启用清除保留本地与时长分秒校验"
   const flowIdx = homeJs.indexOf("async function musicAddTrackFlow");
   const flowBlock = homeJs.slice(flowIdx, homeJs.indexOf("async function onMusicAction", flowIdx));
   // 任务5.1：添加曲目自动启用卡片。
-  if (!flowBlock.includes("cfg.music.enabled = true")) throw new Error("添加曲目未自动启用卡片");
-  // 任务5.5：新增曲目补 cover 默认字段。
-  if (!flowBlock.includes('cover: "", duration')) throw new Error("新增曲目缺 cover 默认字段");
+  if (!homeJs.includes("cfg.music.enabled = true")) throw new Error("添加曲目未自动启用卡片");
+  // 结构化表单需支持可选封面字段，空值为合法默认。
+  if (!homeJs.includes('["musicTrackCover", track?.cover || ""]'))
+    throw new Error("曲目编辑缺可选封面预填");
   // 任务5.4：清除外链保留本地曲目/播放列表。
   const clrIdx = homeJs.indexOf('id === "musicClear"');
   const clrBlock = homeJs.slice(clrIdx, clrIdx + 700);
@@ -6851,7 +6901,7 @@ step("那么", "定位错误文案覆盖拒绝不可用超时", () => {
   const js = repoFile("src/home/home.js");
   for (const msg of [
     "位置权限已被浏览器拒绝",
-    "当前设备不可用定位",
+    "请检查设备系统定位服务是否开启",
     "定位超时，请重试或输入城市",
   ]) {
     if (!js.includes(msg)) throw new Error("缺冻结文案：" + msg);
@@ -7074,6 +7124,56 @@ step("那么", "当前曲目歌词区域可显示歌词或空态", () => {
     throw new Error("播放器歌词区域或空态文案缺失");
 });
 
+step("那么", "曲目新增和编辑使用结构化字段且支持完整来源许可歌词元数据", () => {
+  const html = repoFile("src/home/home.html");
+  for (const id of [
+    "musicTrackDialog",
+    "musicTrackTitle",
+    "musicTrackArtist",
+    "musicTrackUrl",
+    "musicTrackSourceUrl",
+    "musicTrackLicense",
+    "musicTrackLicenseUrl",
+    "musicTrackLyrics",
+    "musicTrackCover",
+    "musicTrackDuration",
+  ])
+    if (!html.includes(`id=\"${id}\"`)) throw new Error(`结构化曲目编辑字段缺少 ${id}`);
+  const js = repoFile("src/home/home.js");
+  if (
+    js
+      .slice(
+        js.indexOf("async function musicAddTrackFlow"),
+        js.indexOf("async function onMusicAction")
+      )
+      .includes("window.prompt(")
+  )
+    throw new Error("新增曲目流程仍依赖 prompt");
+  if (!js.includes("musicTrackSourceUrl")) throw new Error("曲目编辑未读写来源元数据");
+});
+
+step("假如", "音乐供应商链接输入类型为 {}", (kind) => {
+  ctx.musicInputKind = kind;
+});
+step("当", "校验供应商链接 {}", (url) => {
+  const kind = ctx.musicInputKind;
+  if (kind === "Internet Archive 目录")
+    ctx.musicDiagnostic = homepage.classifyMusicInput?.(url, "archive");
+  else if (kind === "Radio Browser 目录")
+    ctx.musicDiagnostic = homepage.classifyMusicInput?.(url, "radio");
+  else if (kind === "HTTPS 音频流")
+    ctx.musicDiagnostic = homepage.classifyMusicInput?.(url, "stream");
+  else ctx.musicDiagnostic = homepage.classifyMusicInput?.(url, "jamendo");
+});
+step("那么", "音乐链接结果明确区分可播放来源和目录并给出诊断 {}", (expected) => {
+  const got = ctx.musicDiagnostic;
+  if (!got) throw new Error("音乐输入未返回分类诊断");
+  if (expected === "目录不能直接播放" && (got.kind !== "directory" || !got.error))
+    throw new Error("目录页未提示不能直接播放");
+  if (expected === "可播放流" && got.kind !== "stream") throw new Error("HTTPS 音频流未被分类");
+  if (expected === "暂不调用外部 API" && (!got.error || got.request))
+    throw new Error("Jamendo API 未安全拒绝");
+});
 step("那么", "音乐曲目保留来源作者许可链接歌词字段且旧配置兼容", () => {
   const hp = repoFile("src/core/homepage.js");
   const start = hp.indexOf("export function normalizeMusicLocal(");
@@ -7329,6 +7429,33 @@ step("而且", "文件协议与会话协议与内联数据均被拒绝", () => {
     throw new Error("伪协议/明文链接未被拒绝：" + JSON.stringify(local.tracks));
 });
 
+step("那么", "每个音乐供应商均有独立解析和失败原因测试", async () => {
+  const hp = await import("../src/core/homepage.js");
+  for (const { id } of hp.MUSIC_PROVIDERS) {
+    const tests = hp.MUSIC_PROVIDER_TEST_CASES?.filter((item) => item.provider === id) || [];
+    if (!tests.length) throw new Error(`供应商缺少独立测试案例：${id}`);
+    if (!tests.some((item) => item.expected === "error"))
+      throw new Error(`供应商缺少失败诊断案例：${id}`);
+    for (const test of tests) {
+      const result = hp.classifyMusicInput?.(test.url, id);
+      if (test.expected === "embed" && result?.kind !== "embed")
+        throw new Error(`${id} 正向解析案例失败：${result?.error || "no result"}`);
+      if (test.expected === "error" && result?.kind !== "invalid")
+        throw new Error(`${id} 失败诊断案例未拒绝`);
+    }
+  }
+  for (const [url, provider, kind] of [
+    ["https://archive.org/details/netlabels", "archive", "directory"],
+    ["https://www.radio-browser.info", "radio", "directory"],
+    ["https://example.com/audio.mp3", "stream", "stream"],
+  ]) {
+    const result = hp.classifyMusicInput?.(url, provider);
+    if (result?.kind !== kind) throw new Error(`${provider} 输入分类错误`);
+  }
+  const jamendo = hp.classifyMusicInput?.("https://api.jamendo.com/v3.0/tracks", "jamendo");
+  if (!jamendo?.error || jamendo?.request) throw new Error("Jamendo 未安全拒绝外部 API 请求");
+});
+
 step("那么", "定位权限四态文案齐备且拒绝态给出恢复步骤", () => {
   for (const state of ["granted", "denied", "prompt", "unknown"]) {
     const text = weather.geoPermissionText(state);
@@ -7342,7 +7469,40 @@ step("那么", "定位权限四态文案齐备且拒绝态给出恢复步骤", (
   if (/重新授权即可/.test(denied)) throw new Error("拒绝态承诺重新授权即可");
 });
 
-step("而且", "定位权限状态机只读不猜", () => {
+step("那么", "定位设备不可用错误说明系统定位服务与手动城市回退", () => {
+  const js = repoFile("src/home/home.js");
+  const block = js.slice(
+    js.indexOf("function geoErrorMessage"),
+    js.indexOf("async function requestLocation")
+  );
+  if (!/系统|设备的定位服务|设备定位服务/.test(block))
+    throw new Error("POSITION_UNAVAILABLE 文案未指引检查系统定位服务");
+  if (!/手动城市/.test(block)) throw new Error("POSITION_UNAVAILABLE 未提供手动城市回退");
+});
+
+step("那么", "定位请求显式使用低精度与单次请求选项", () => {
+  const js = repoFile("src/home/home.js");
+  const requestStart = js.indexOf("async function requestLocation");
+  const requestEnd = js.indexOf("\n}\n", requestStart);
+  const block = js.slice(requestStart, requestEnd < 0 ? undefined : requestEnd);
+  if (!/enableHighAccuracy:\s*false/.test(block)) throw new Error("定位请求未显式关闭高精度定位");
+  if (!/maximumAge:\s*0/.test(block) || !/timeout:\s*8000/.test(block))
+    throw new Error("定位请求缺少单次/超时边界");
+  if (block.includes("navigator.geolocation.watchPosition("))
+    throw new Error("定位请求不得后台持续监听");
+});
+
+step("那么", "定位按钮有进行中禁用和失败恢复逻辑", () => {
+  const js = repoFile("src/home/home.js");
+  const requestStart = js.indexOf("async function requestLocation");
+  const requestEnd = js.indexOf("\n}\n", requestStart);
+  const block = js.slice(requestStart, requestEnd < 0 ? undefined : requestEnd);
+  if (!/btn.disabled = busy/.test(block)) throw new Error("定位中未禁用按钮");
+  if (!block.includes("showErr(geoErrorMessage")) throw new Error("定位失败未显示分类错误");
+  if (!block.includes("setBusy(false)")) throw new Error("定位成功/失败后未恢复按钮");
+});
+
+step("那么", "定位权限状态机只读不猜", () => {
   const js = repoFile("src/home/home.js");
   if (!js.includes("navigator.permissions?.query")) throw new Error("未读取 Permissions API");
   if (!js.includes('name: "geolocation"')) throw new Error("未查询 geolocation 权限");

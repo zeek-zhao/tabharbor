@@ -341,7 +341,11 @@ body {
 .copy-x,
 .close-x,
 .rename-x,
-.trash-x {
+.trash-x,
+.add-tab-x,
+.add-group-x,
+.container-open-x,
+.container-close-x {
   flex: 0 0 auto;
   display: inline-flex;
   background: transparent;
@@ -352,8 +356,34 @@ body {
   cursor: pointer;
   visibility: visible;
 }
-.copy-x:hover,
-.rename-x:hover {
+.copy-x:focus-visible,
+.close-x:focus-visible,
+.rename-x:focus-visible,
+.trash-x:focus-visible,
+.add-tab-x:focus-visible,
+.add-group-x:focus-visible,
+.container-open-x:focus-visible,
+.container-close-x:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.copy-x:disabled,
+.close-x:disabled,
+.rename-x:disabled,
+.trash-x:disabled,
+.add-tab-x:disabled,
+.add-group-x:disabled,
+.container-open-x:disabled,
+.container-close-x:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.copy-x:hover:not(:disabled),
+.rename-x:hover:not(:disabled),
+.add-tab-x:hover:not(:disabled),
+.add-group-x:hover:not(:disabled),
+.container-open-x:hover:not(:disabled),
+.container-close-x:hover:not(:disabled) {
   background: var(--bg3);
   color: var(--accent);
 }

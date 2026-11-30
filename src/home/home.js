@@ -7,6 +7,7 @@ import * as weather from "../core/weather.js";
 import * as onlineWp from "../core/wallpaper-online.js";
 // 2026-11-28 复核 G3：主页快捷键卡复用动作注册表渲染（与设置面板同源，键位随 keymap 生效）。
 import * as keymap from "../core/keymap.js";
+import { markPerf } from "../core/perf.js";
 
 const $ = (sel) => document.querySelector(sel);
 const chromeApi = globalThis.chrome;
@@ -41,8 +42,8 @@ function initialOf(title) {
   return s ? s.slice(0, 2).toUpperCase() : "?";
 }
 
-// 返回是否写库成功；本地图片 data URL 可能触发存储配额，超限给可读提示。
-async function persist() {
+// 按变更分区重绘；未指定时仅持久化和规范化，避免无关配置被重复构建。
+async function persist({ render = [] } = {}) {
   cfg = hp.normalizeHomeConfig(cfg);
   try {
     settings = await store.saveSettings({ homepage: cfg }, chromeApi);
@@ -50,9 +51,23 @@ async function persist() {
     say("保存失败：本地存储空间不足，请换更小的图片或减少壁纸数量");
     throw err;
   }
-  renderEngines();
-  renderSites();
-  renderWallpaper();
+  markPerf("homepagePersists");
+  for (const section of new Set(render)) {
+    if (section === "engines") {
+      renderEngines();
+      markPerf("homepageRenders");
+    } else if (section === "sites") {
+      renderSites();
+      markPerf("homepageRenders");
+    } else if (section === "wallpaper") {
+      renderWallpaper();
+      markPerf("homepageRenders");
+    } else if (section === "music") {
+      renderMusic();
+      renderMusicControls();
+      markPerf("homepageRenders");
+    }
+  }
 }
 
 // 2026-11-25 壁纸：仅作用于内部主页 body；渐变/本地图片/用户主动输入的 https 图片 + scrim 遮罩。
@@ -604,7 +619,10 @@ async function onWeatherAction(e) {
   const id = e.target.id;
   if (id === "weatherEnabled") {
     cfg.weather = hp.normalizeWeather({ ...(cfg.weather || {}), enabled: e.target.checked });
-    void persist().then(refreshWeather);
+    void persist().then(() => {
+      renderWeatherControls();
+      return refreshWeather();
+    });
   } else if (id === "weatherUnit" || id === "weatherCity") {
     const patch = { ...(cfg.weather || {}) };
     if (id === "weatherUnit") patch.unit = e.target.value;
@@ -681,7 +699,8 @@ async function renderWeatherPermission() {
 function geoErrorMessage(code) {
   if (code === 1)
     return "定位被拒绝：位置权限已被浏览器拒绝，可在浏览器地址栏权限设置中重新允许；当前可改用手动城市。";
-  if (code === 2) return "无法获取位置：当前设备不可用定位，请输入城市。";
+  if (code === 2)
+    return "无法获取位置：请检查设备系统定位服务是否开启、浏览器是否允许定位；也可改用手动城市。";
   if (code === 3) return "定位超时，请重试或输入城市。";
   return "定位失败，请重试或输入城市。";
 }
@@ -751,7 +770,7 @@ async function requestLocation() {
       // 2026-11-29 复核 D3：拒绝/失败后刷新权限状态行，让恢复步骤与真实权限状态一致。
       void renderWeatherPermission();
     },
-    { timeout: 8000, maximumAge: 0 }
+    { enableHighAccuracy: false, timeout: 8000, maximumAge: 0 }
   );
 }
 
@@ -817,7 +836,7 @@ function renderMusic() {
   if (openExternalBtn) openExternalBtn.hidden = musicMode === "local" || musicMode === "empty";
   const emptyBox = $("#homeMusicEmpty");
   if (emptyBox) emptyBox.hidden = musicMode !== "empty";
-  renderMusicPlayer();
+  renderMusicPlayer({ lists: true, tracks: true, queue: true });
   if (frame) frame.innerHTML = "";
   const fallback = $("#homeMusicFallback");
   if (fallback) fallback.classList.add("hidden");
@@ -856,7 +875,12 @@ function renderMusic() {
 }
 
 // 播放器 UI 渲染：播放列表 chips / 当前曲目 / 进度 / 控件状态 / 曲目列表。
-function renderMusicPlayer() {
+function renderMusicPlayer({ lists = false, tracks = false, queue = false } = {}) {
+  // List regions redraw only when list data changes; control/status updates preserve their DOM.
+  markPerf("musicPlayerRenders");
+  if (lists) markPerf("musicListRenders");
+  const renderQueue = queue || tracks || lists;
+  let cur = null;
   const local = (cfg.music || hp.DEFAULT_HOMEPAGE.music).local || {};
   const card = $("#homeMusicCard");
   const isMini = local.playerMode === "mini";
@@ -867,7 +891,7 @@ function renderMusicPlayer() {
   const listToggle = $("#homeMusicListToggle");
   if (listToggle) listToggle.setAttribute("aria-pressed", String(!listHidden));
   const plBox = $("#homeMusicPlaylists");
-  if (plBox) {
+  if (plBox && lists) {
     // 2026-11-28 二次复核 P2：播放列表管理——chips + 新建（＋）+ 当前列表重命名/删除。
     plBox.innerHTML =
       (local.playlists || [])
@@ -881,28 +905,30 @@ function renderMusicPlayer() {
         ? `<button class="home-mini" id="homeMusicRenameList" type="button" title="重命名当前播放列表">✎</button><button class="home-mini" id="homeMusicDeleteList" type="button" title="删除当前播放列表">✕</button>`
         : "");
   }
-  musicQueue = musicListTracks();
-  const cur = musicQueue[musicIndex];
-  const title = $("#homeMusicTitle");
-  const artist = $("#homeMusicArtist");
-  if (title) title.textContent = cur ? cur.title : "未选择曲目";
-  if (artist) artist.textContent = cur ? cur.artist || "" : "";
-  // 2026-11-28 复核 G6：有封面字段时展示封面缩略图。
-  const coverEl = $("#homeMusicCover");
-  if (coverEl) {
-    const cov = hp.normalizeMusicUrl(cur?.cover || "");
-    if (cov) {
-      coverEl.src = cov;
-      coverEl.hidden = false;
-    } else {
-      coverEl.removeAttribute("src");
-      coverEl.hidden = true;
+  if (renderQueue) {
+    musicQueue = musicListTracks();
+    cur = musicQueue[musicIndex];
+    const title = $("#homeMusicTitle");
+    const artist = $("#homeMusicArtist");
+    if (title) title.textContent = cur ? cur.title : "未选择曲目";
+    if (artist) artist.textContent = cur ? cur.artist || "" : "";
+    // 2026-11-28 复核 G6：有封面字段时展示封面缩略图。
+    const coverEl = $("#homeMusicCover");
+    if (coverEl) {
+      const cov = hp.normalizeMusicUrl(cur?.cover || "");
+      if (cov) {
+        coverEl.src = cov;
+        coverEl.hidden = false;
+      } else {
+        coverEl.removeAttribute("src");
+        coverEl.hidden = true;
+      }
     }
+    const dur = $("#homeMusicDur");
+    if (dur) dur.textContent = fmtTime(cur?.duration || musicAudio?.duration || 0);
   }
-  const dur = $("#homeMusicDur");
-  if (dur) dur.textContent = fmtTime(cur?.duration || musicAudio?.duration || 0);
   const tracksBox = $("#homeMusicTracks");
-  if (tracksBox) {
+  if (tracksBox && tracks) {
     // 2026-11-28 二次复核 P2：曲目行内 ↑/↓ 排序（首尾自动禁用）。
     tracksBox.innerHTML = musicQueue
       .map(
@@ -1020,6 +1046,7 @@ function musicPrev() {
 
 async function persistMusicLocal() {
   await persist();
+  markPerf("musicLocalPersists");
 }
 
 function renderMusicControls() {
@@ -1133,59 +1160,94 @@ async function musicPickLocalFiles(fileList) {
 // 2026-11-28 四轮复核 P1-1：新增曲目流程抽为独立函数——卡片添加按钮、空状态入口
 // （#homeMusicEmptyAdd）、设置面板入口（#musicAddTrack）共用同一实现，
 // 三条 UI 路径都可达第一条本地曲目。
+let editingMusicTrackId = "";
+function openMusicTrackDialog(track = null) {
+  const dialog = $("#musicTrackDialog");
+  const form = $("#musicTrackForm");
+  if (!dialog || !form) return;
+  editingMusicTrackId = track?.id || "";
+  $("#musicTrackDialogTitle").textContent = track ? "编辑曲目" : "添加曲目";
+  for (const [id, value] of [
+    ["musicTrackTitle", track?.title || ""],
+    ["musicTrackArtist", track?.artist || ""],
+    ["musicTrackUrl", track?.url || ""],
+    ["musicTrackSourceUrl", track?.sourceUrl || ""],
+    ["musicTrackLicense", track?.license || ""],
+    ["musicTrackLicenseUrl", track?.licenseUrl || ""],
+    ["musicTrackLyrics", track?.lrc || ""],
+    ["musicTrackCover", track?.cover || ""],
+    ["musicTrackDuration", track?.duration ? String(track.duration) : ""],
+  ])
+    $("#" + id).value = value;
+  if (typeof dialog.showModal === "function") dialog.showModal();
+  else dialog.setAttribute("open", "");
+  $("#musicTrackTitle").focus();
+}
+
 async function musicAddTrackFlow() {
-  const title = window.prompt("曲目名称")?.trim();
-  if (!title) return;
-  const artist = window.prompt("艺术家（可留空）")?.trim() || "";
-  const rawUrl = window
-    .prompt(
-      "音频 https 直链（仅支持 https 协议；示例：example.com/a.mp3，填入时需以 https 协议开头）"
-    )
-    ?.trim();
-  if (!rawUrl) return;
-  const url = hp.normalizeMusicUrl(rawUrl);
-  if (!url) {
-    say("仅支持合法 https 直链（不支持 http 明文、本地文件路径与 data/blob 等）");
+  openMusicTrackDialog();
+}
+
+async function saveMusicTrackForm(event) {
+  event.preventDefault();
+  const form = $("#musicTrackForm");
+  if (!form?.reportValidity()) return;
+  const raw = Object.fromEntries(new FormData(form).entries());
+  const url = hp.normalizeMusicUrl(raw.url);
+  const sourceUrl = raw.sourceUrl ? hp.normalizeMusicUrl(raw.sourceUrl) : "";
+  const licenseUrl = raw.licenseUrl ? hp.normalizeMusicUrl(raw.licenseUrl) : "";
+  const cover = raw.cover ? hp.normalizeMusicUrl(raw.cover) : "";
+  if (
+    !url ||
+    (raw.sourceUrl && !sourceUrl) ||
+    (raw.licenseUrl && !licenseUrl) ||
+    (raw.cover && !cover)
+  ) {
+    say("音频、来源、许可与封面链接仅接受合法 HTTPS；未保存");
     return;
   }
-  // 2026-11-28 四轮复核 P2-5：时长可选填（秒数或 mm:ss），留空默认 0（读取 metadata 前显示 00:00）。
-  const durRaw = window.prompt("时长（秒数或 mm:ss，可留空）")?.trim() || "";
-  let duration = 0;
-  if (durRaw) {
-    const parsed = hp.parseDurationInput(durRaw);
-    if (parsed == null) {
-      say("时长格式无效（支持秒数或 mm:ss），已按 00:00 保存");
+  const duration = raw.duration.trim() ? hp.parseDurationInput(raw.duration.trim()) : 0;
+  if (duration == null) {
+    say("时长格式无效（支持秒数或 mm:ss）");
+    return;
+  }
+  const metadata = {
+    title: raw.title.trim(),
+    artist: raw.artist.trim(),
+    url,
+    sourceUrl,
+    license: raw.license.trim(),
+    licenseUrl,
+    lrc: raw.lrc,
+    cover,
+    duration,
+  };
+  const existing = editingMusicTrackId
+    ? cfg.music.local.tracks.find((track) => track.id === editingMusicTrackId)
+    : null;
+  if (existing) Object.assign(existing, metadata);
+  else {
+    const newId = `track-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const track = { id: newId, ...metadata };
+    cfg.music.enabled = true;
+    cfg.music.local.tracks = [...(cfg.music.local.tracks || []), track].slice(0, 50);
+    let pl = hp.resolveActiveList(cfg.music.local.playlists, cfg.music.local.activeListId);
+    if (!pl) {
+      const id = musicCreateListId();
+      cfg.music.local.playlists = [
+        { id, name: "默认播放列表", trackIds: cfg.music.local.tracks.map((t) => t.id) },
+      ];
+      cfg.music.local.activeListId = id;
     } else {
-      duration = parsed;
+      cfg.music.local.activeListId = pl.id;
+      if (!pl.trackIds.includes(newId)) pl.trackIds = [...pl.trackIds, newId];
     }
   }
-  // 2026-11-28 浏览器实测任务：添加本地曲目后自动启用音乐卡片（勾选 musicEnabled），
-  // 否则设置面板添加后卡片仍隐藏，用户以为添加失败。
-  cfg.music.enabled = true;
-  // 2026-11-28 复核 G6 / 三轮复核 P1-3：新增曲目带显式 id，并自动补入当前播放列表
-  // trackIds；激活列表失效时落到第一个有效列表，无任何列表则建默认列表并回写。
-  const newId = `track-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  cfg.music.local.tracks = [
-    ...(cfg.music.local.tracks || []),
-    { id: newId, title, artist, url, cover: "", duration },
-  ].slice(0, 50);
-  let pl = hp.resolveActiveList(cfg.music.local.playlists, cfg.music.local.activeListId);
-  if (pl && pl.id !== cfg.music.local.activeListId) {
-    // P1-3：activeListId 指向已删除/不存在的列表——落到第一个有效列表并回写。
-    cfg.music.local.activeListId = pl.id;
-  }
-  if (!pl) {
-    const id = musicCreateListId();
-    cfg.music.local.playlists = [
-      { id, name: "默认播放列表", trackIds: cfg.music.local.tracks.map((t) => t.id) },
-    ];
-    cfg.music.local.activeListId = id;
-  } else if (!pl.trackIds.includes(newId)) {
-    pl.trackIds = [...pl.trackIds, newId];
-  }
   await persistMusicLocal();
-  renderMusic();
-  say("曲目已添加");
+  $("#musicTrackDialog")?.close?.();
+  renderMusicPlayer({ lists: true, tracks: true, queue: true });
+  renderMusicControls();
+  say(existing ? "曲目已更新" : "曲目已添加");
 }
 
 async function onMusicAction(e) {
@@ -1223,10 +1285,7 @@ async function onMusicAction(e) {
         title: parsed.title,
       },
     });
-    void persist().then(() => {
-      renderMusic();
-      renderMusicControls();
-    });
+    void persist({ render: ["music"] });
     say("外链音乐已应用（不自动播放）");
   } else if (id === "musicClear") {
     // 2026-11-28 浏览器实测任务：清除外链音乐必须保留本地曲目/播放列表/偏好——
@@ -1238,17 +1297,14 @@ async function onMusicAction(e) {
       enabled: prev.enabled && hasLocal,
       external: {},
     });
-    void persist().then(() => {
-      renderMusic();
-      renderMusicControls();
-    });
+    void persist({ render: ["music"] });
     say(hasLocal ? "已清除外链音乐（本地曲目已保留）" : "已清除外链音乐");
   } else if (id === "musicEnabled") {
     cfg.music = hp.normalizeMusic({
       ...(cfg.music || {}),
       enabled: e.target.checked,
     });
-    void persist().then(renderMusic);
+    void persist({ render: ["music"] });
   } else if (id === "homeMusicOpen" || id === "homeMusicFallback") {
     const url = hp.normalizeMusicUrl(e.target.dataset.url || "");
     if (url && chromeApi?.tabs?.create) void chromeApi.tabs.create({ url, active: false });
@@ -1305,7 +1361,6 @@ function onMusicPlayerInput(e) {
     cfg.music.local.volume = v;
     if (v > 0) cfg.music.local.muted = false;
     if (musicAudio) musicAudio.volume = cfg.music.local.muted ? 0 : v;
-    void persistMusicLocal();
     renderMusicPlayer();
   }
 }
@@ -1325,7 +1380,7 @@ function onMusicPlayerClick(e) {
     cfg.music.local.activeListId = id;
     musicIndex = -1;
     void persistMusicLocal();
-    renderMusicPlayer();
+    renderMusicPlayer({ lists: true, queue: true });
     say("播放列表已创建");
     return;
   }
@@ -1336,7 +1391,7 @@ function onMusicPlayerClick(e) {
     if (!name || name === pl.name) return;
     pl.name = name.slice(0, 40);
     void persistMusicLocal();
-    renderMusicPlayer();
+    renderMusicPlayer({ lists: true, queue: true });
     say("播放列表已重命名");
     return;
   }
@@ -1381,7 +1436,7 @@ function onMusicPlayerClick(e) {
     void persistMusicLocal();
     musicQueue = musicListTracks();
     musicIndex = curId ? musicQueue.findIndex((t) => t.id === curId) : -1;
-    renderMusicPlayer();
+    renderMusicPlayer({ tracks: true, queue: true });
     return;
   }
   const chip = e.target.closest("#homeMusicPlaylists .home-site-chip");
@@ -1393,7 +1448,7 @@ function onMusicPlayerClick(e) {
     cfg.music.local.curTrackId = switched.curTrackId;
     if (!switched.curTrackId) musicIndex = -1;
     void persistMusicLocal();
-    renderMusicPlayer();
+    renderMusicPlayer({ lists: true, tracks: true, queue: true });
     return;
   }
   // 2026-11-28 复核 G6：曲目行内编辑 / 删除（先于播放命中，避免误触播放）。
@@ -1419,49 +1474,10 @@ function onMusicPlayerClick(e) {
         musicIndex = -1;
       }
       void persistMusicLocal();
-      renderMusic();
+      renderMusicPlayer({ lists: true, tracks: true, queue: true });
       say("曲目已删除");
     } else {
-      const title = window.prompt("曲目名称", track.title)?.trim();
-      if (!title) return;
-      const artist = window.prompt("艺术家（可留空）", track.artist || "")?.trim() || "";
-      const rawUrl = window.prompt("音频直链", track.url)?.trim() || "";
-      const url = rawUrl ? hp.normalizeMusicUrl(rawUrl) : track.url;
-      if (rawUrl && !url) {
-        say("仅支持 https 直链，未修改 URL");
-        return;
-      }
-      // 2026-11-28 二次复核 P2-1：封面留空 = 保留原封面；输入新合法 https 直链才更新。
-      const rawCover = window.prompt("封面图直链（留空保留原封面）", track.cover || "")?.trim();
-      let cover = track.cover || "";
-      if (rawCover) {
-        const next = hp.normalizeMusicUrl(rawCover);
-        if (!next) {
-          say("封面仅支持 https 直链，未修改封面");
-          return;
-        }
-        cover = next;
-      }
-      // 2026-11-28 四轮复核 P2-5：时长可编辑持久化（秒数或 mm:ss），留空保留现值；
-      // 未读取 metadata 前显示 00:00（fmtTime(0)）。
-      const durRaw = window
-        .prompt("时长（秒数或 mm:ss，留空保留现值）", track.duration ? String(track.duration) : "")
-        ?.trim();
-      let duration = track.duration || 0;
-      if (durRaw) {
-        const parsed = hp.parseDurationInput(durRaw);
-        if (parsed == null) {
-          say("时长格式无效（支持秒数或 mm:ss），未修改时长");
-          return;
-        }
-        duration = parsed;
-      }
-      Object.assign(track, { title, artist, url, cover, duration });
-      const src = (local.tracks || []).find((t) => t.id === track.id);
-      if (src) Object.assign(src, { title, artist, url, cover, duration });
-      void persistMusicLocal();
-      renderMusic();
-      say("曲目已更新");
+      openMusicTrackDialog(track);
     }
     return;
   }
@@ -1623,11 +1639,16 @@ function bind() {
   });
   // 会话 object URL 释放：主页卸载/刷新时回收，避免内存泄漏。
   window.addEventListener("pagehide", musicReleaseSessionUrls);
-  // 播放器交互委托：进度/音量（input）、播放列表/曲目（click）。
+  // 播放器交互委托：进度/音量（input）、播放列表/曲目（click）与结构化曲目编辑。
+  $("#musicTrackForm")?.addEventListener("submit", saveMusicTrackForm);
+  $("#musicTrackCancel")?.addEventListener("click", () => $("#musicTrackDialog")?.close?.());
   $("#homeMusicPlaylists")?.addEventListener("click", onMusicPlayerClick);
   $("#homeMusicTracks")?.addEventListener("click", onMusicPlayerClick);
   $("#homeMusicSeek")?.addEventListener("input", onMusicPlayerInput);
   $("#homeMusicVol")?.addEventListener("input", onMusicPlayerInput);
+  $("#homeMusicVol")?.addEventListener("change", () => {
+    void persistMusicLocal();
+  });
   // 天气：开关/定位/校验（click）与单位/城市（change）
   for (const id of [
     "#weatherEnabled",
@@ -1720,13 +1741,13 @@ function bind() {
     if (del) {
       cfg.customEngines = (cfg.customEngines || []).filter((x) => x.id !== del.dataset.delEngine);
       if (cfg.engine === del.dataset.delEngine) cfg.engine = hp.BUILTIN_ENGINES[0].id;
-      void persist();
+      void persist({ render: ["engines"] });
       return;
     }
     const row = e.target.closest("[data-engine]");
     if (row) {
       cfg.engine = row.dataset.engine;
-      void persist();
+      void persist({ render: ["engines"] });
       renderEngineSelect();
     }
   });
@@ -1742,7 +1763,7 @@ function bind() {
     cfg.engine = cfg.customEngines[cfg.customEngines.length - 1].id;
     $("#customEngineName").value = "";
     $("#customEngineUrl").value = "";
-    void persist();
+    void persist({ render: ["engines"] });
     renderEngineSelect();
     say("自定义引擎已添加");
   });
@@ -1759,7 +1780,7 @@ function bind() {
     // none/gradient 有确定来源，直接提交。
     wpEditMode = null;
     cfg.wallpaper = hp.normalizeWallpaper({ ...cfg.wallpaper, mode });
-    void persist();
+    void persist({ render: ["wallpaper"] });
     renderWallpaperControls();
     say("壁纸模式已更新");
   });
@@ -1775,7 +1796,7 @@ function bind() {
       sourceUrl: "",
       license: "",
     });
-    void persist();
+    void persist({ render: ["wallpaper"] });
     say("渐变预设已更新");
   });
   // 精选画廊：点击缩略图应用，写入 preset 与作者/来源/许可元数据，清空图片来源。
@@ -1797,7 +1818,7 @@ function bind() {
       sourceUrl: featured.sourceUrl,
       license: featured.license,
     });
-    void persist().then(() => renderWallpaperControls());
+    void persist({ render: ["wallpaper"] }).then(() => renderWallpaperControls());
     say(`已应用精选壁纸：${featured.name}`);
   });
   $("#wpScrim")?.addEventListener("input", (e) => {
@@ -1806,7 +1827,7 @@ function bind() {
   });
   $("#wpScrim")?.addEventListener("change", (e) => {
     cfg.wallpaper = hp.normalizeWallpaper({ ...cfg.wallpaper, scrim: Number(e.target.value) });
-    void persist();
+    void persist({ render: ["wallpaper"] });
   });
   // 本地图片入口：文件 input 隐藏，统一由「选择本地图片」按钮触发（可见路径）。
   $("#wpPickImage")?.addEventListener("click", () => $("#wpImage")?.click());
@@ -1835,7 +1856,7 @@ function bind() {
       });
       const meta = $("#wpImageMeta");
       if (meta) meta.textContent = `${file.name} · ${(file.size / 1024).toFixed(0)} KB`;
-      void persist().then(() => renderWallpaperControls());
+      void persist({ render: ["wallpaper"] }).then(() => renderWallpaperControls());
       say("本地壁纸已设置（仅存本机）");
     };
     reader.onerror = () => say("图片读取失败");
@@ -1857,7 +1878,7 @@ function bind() {
       imageUrl,
       imageData: "", // 二选一：清空本地图片
     });
-    void persist();
+    void persist({ render: ["wallpaper"] });
     renderWallpaperControls();
     say("网络壁纸已应用（链接仅存本机，加载失败将回退渐变）");
   });
@@ -1866,7 +1887,7 @@ function bind() {
     const urlInput = $("#wpImageUrl");
     if (urlInput) urlInput.value = "";
     cfg.wallpaper = hp.normalizeWallpaper({ ...cfg.wallpaper, mode: "gradient", imageUrl: "" });
-    void persist();
+    void persist({ render: ["wallpaper"] });
     renderWallpaperControls();
     say("已清除网络壁纸链接");
   });
@@ -1912,7 +1933,7 @@ function bind() {
       sourceUrl: item.sourceUrl,
       license: "",
     });
-    void persist().then(() => renderWallpaperControls());
+    void persist({ render: ["wallpaper"] }).then(() => renderWallpaperControls());
     say("已应用在线壁纸（来源与作者已保存，加载失败将回退渐变）");
   });
   // 移除当前图片：保留模式/遮罩/预设，只清空图片来源（image/url-image 无来源回退渐变）。
@@ -1921,7 +1942,7 @@ function bind() {
     cfg.wallpaper = hp.normalizeWallpaper({ ...cfg.wallpaper, imageData: "", imageUrl: "" });
     const meta = $("#wpImageMeta");
     if (meta) meta.textContent = "";
-    void persist();
+    void persist({ render: ["wallpaper"] });
     renderWallpaperControls();
     say("已移除当前图片");
   });
@@ -1931,14 +1952,14 @@ function bind() {
     cfg.wallpaper = hp.normalizeWallpaper(null);
     const meta = $("#wpImageMeta");
     if (meta) meta.textContent = "";
-    void persist();
+    void persist({ render: ["wallpaper"] });
     renderWallpaperControls();
     say("已恢复默认壁纸");
   });
 
   $("#resetHomeCfg")?.addEventListener("click", () => {
     cfg = hp.normalizeHomeConfig(null);
-    void persist();
+    void persist({ render: ["engines", "sites", "wallpaper"] });
     renderEngineSelect();
     renderSiteEditList();
     renderWallpaperControls();
@@ -1956,7 +1977,7 @@ function bind() {
       (cfg.sites || []).length
     );
     cfg.sites = [...(cfg.sites || []), site];
-    void persist();
+    void persist({ render: ["sites"] });
     renderSiteEditList();
     say("已添加常用网址");
   });
@@ -1970,9 +1991,8 @@ function bind() {
     }
     cfg.sites = r.sites;
     cfg.hiddenDefaultSiteUrls = r.hiddenDefaultSiteUrls;
-    void persist();
+    void persist({ render: ["sites"] });
     renderSiteEditList();
-    renderSites();
     say(`已恢复 ${r.restored} 个推荐站点`);
   });
 
@@ -1988,16 +2008,15 @@ function bind() {
     const row = e.target.closest("[data-idx]");
     if (row && e.target.classList.contains("site-category")) {
       cfg.sites[Number(row.dataset.idx)].category = e.target.value;
-      void persist();
-      renderSites();
+      void persist({ render: ["sites"] });
       return;
     }
-    void persist();
+    void persist({ render: ["sites"] });
   });
   // 2026-11-27 P1：分类每行列数切换。
   $("#siteColumns")?.addEventListener("change", (e) => {
     cfg.siteLayout = { columns: hp.normalizeSiteColumns(e.target.value) };
-    void persist().then(() => renderSites());
+    void persist({ render: ["sites"] });
     say("常用网址排列已更新");
   });
   $("#siteEditList")?.addEventListener("click", (e) => {
@@ -2017,7 +2036,7 @@ function bind() {
     } else {
       return;
     }
-    void persist();
+    void persist({ render: ["sites"] });
     renderSiteEditList();
   });
 
@@ -2052,7 +2071,7 @@ function bind() {
         await store.saveSettings({ keymap: next.keymap }, chromeApi);
         settings = await store.loadAll(chromeApi).then((a) => a.settings || settings);
       }
-      await persist();
+      await persist({ render: ["engines", "sites", "wallpaper", "music"] });
       renderEngineSelect();
       renderSiteEditList();
       renderWallpaperControls();

@@ -482,6 +482,7 @@
               <li><b>https 直链</b>：公开可访问的音频直链，可持久保存。</li>
               <li><b>外链 embed</b>：外部平台嵌入播放，不保证所有曲目可外链。</li>
             </ul>
+            <p class="home-hint">目录/合集页面仅供浏览，不能直接当作音频流播放；请使用 HTTPS 音频直链或平台支持的嵌入链接。Jamendo API 暂未接入，不会发起外部请求。</p>
             <!-- 2026-11-29 复核 D5：公开候选音源（来源 + 许可说明齐全，不硬编码版权链接）。 -->
             <div class="home-music-candidates">
               <span class="home-sites-title">公开候选音源（含来源与许可）</span>
@@ -542,6 +543,24 @@
       </div>
     </div>
 
+    <dialog id="musicTrackDialog" class="music-track-dialog" aria-labelledby="musicTrackDialogTitle">
+      <form id="musicTrackForm" method="dialog">
+        <h2 id="musicTrackDialogTitle">添加曲目</h2>
+        <label>曲目名称 <input id="musicTrackTitle" name="title" required maxlength="120" /></label>
+        <label>艺术家 <input id="musicTrackArtist" name="artist" maxlength="80" /></label>
+        <label>HTTPS 音频直链 <input id="musicTrackUrl" name="url" type="url" required /></label>
+        <label>来源页面（可选） <input id="musicTrackSourceUrl" name="sourceUrl" type="url" /></label>
+        <label>许可说明 <input id="musicTrackLicense" name="license" maxlength="160" placeholder="未核验时请留空" /></label>
+        <label>许可链接 <input id="musicTrackLicenseUrl" name="licenseUrl" type="url" /></label>
+        <label>歌词（LRC 或纯文本） <textarea id="musicTrackLyrics" name="lrc" maxlength="20000" rows="6"></textarea></label>
+        <label>封面 HTTPS 链接 <input id="musicTrackCover" name="cover" type="url" /></label>
+        <label>时长（秒或 mm:ss） <input id="musicTrackDuration" name="duration" inputmode="decimal" /></label>
+        <div class="modal-actions">
+          <button id="musicTrackCancel" class="btn" type="button">取消</button>
+          <button id="musicTrackSave" class="btn primary" type="submit">保存曲目</button>
+        </div>
+      </form>
+    </dialog>
     <div id="homeToast" class="toast" role="status" aria-live="polite"></div>
     <script type="module" src="home.js"></script>
   </body>

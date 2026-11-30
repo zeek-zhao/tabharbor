@@ -26,9 +26,9 @@ src/
 │   ├── shell.js           # bootShell 主页面壳：宿主上下文（mainHost/pipHost/allHosts）、
 │   │                      #   buildShellSkeleton、createShellController、弹窗/面板宿主化绑定、
 │   │                      #   removeToTrash（删除入回收站同步关网页）、locateActiveTab
-│   ├── render.js          # 树视图渲染：行内按钮（copy/close/rename）、favicon 高亮灰度、折叠选中
+│   ├── render.js          # 树视图渲染：行内按钮（copy/close/rename/add/open/trash）、favicon 高亮灰度、折叠选中
 │   └── menu.js            # 右键菜单模板：叶子仅「删除到回收站」、组/窗各 3 项
-├── home/                  # 扩展内部主页（搜索/常用站点）
+├── home/                  # 扩展内部主页（搜索/常用站点、天气、壁纸、音乐）
 ├── sidebar/sidebar.html   # 侧边栏骨架（与 window.html 同构）
 └── window/window.html     # 独立窗口骨架
 ```
@@ -55,7 +55,14 @@ src/
   **主页配置**指内部主页的设置面板（六分页：外观与壁纸 / 搜索引擎 / 常用网址 / 音乐 / 天气 / 数据导入导出，管主页内容）。
   两者不是同一套面板，文档不得混称「设置面板」。
 
-## 4. 存储键（chrome.storage.local）
+## 4. 主页配置与渲染边界
+
+- `src/core/homepage.js` 保持纯逻辑：主页字段规范化、外链音乐 URL/平台分类、播放列表和壁纸配置；URL 分类不请求第三方服务，也不保证远端媒体可播放。
+- `src/home/home.js` 的 `persist({ render })` 保存规范化主页配置并按 `engines`、`sites`、`wallpaper`、`music` 显式更新对应分区；天气、便签等局部配置保存不重绘无关分区。
+- `renderMusicPlayer({ lists, tracks, queue })` 分离播放器控件刷新与列表 DOM/队列刷新。轻量控件动作不改列表 DOM；改变列表或曲目时显式重建相关区域。主页性能计数器记录持久化、分区、播放器及列表刷新。
+- 音乐曲目新增/编辑使用结构化表单；Jamendo API 未接入，不新增权限或出站域名。天气定位仍是用户显式单次低精度调用；系统/浏览器授权体验须由用户实际环境验收。
+
+## 5. 存储键（chrome.storage.local）
 
 | 键 | 内容 |
 | --- | --- |
@@ -64,7 +71,7 @@ src/
 | `settings` | 外观/打开方式/复制/备份目标/Gist 配置/主页配置/restoreLast |
 | `lastBounds` | 独立窗口上次位置 |
 
-## 5. 权限（与 docs/PRIVACY.md 一一对应）
+## 6. 权限（与 docs/PRIVACY.md 一一对应）
 
 | 权限 | 用途 |
 | --- | --- |

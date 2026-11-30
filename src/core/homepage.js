@@ -508,6 +508,61 @@ export const MUSIC_PROVIDERS = [
   { id: "custom", name: "自定义嵌入链接", host: "" },
 ];
 
+// 每个已支持供应商的确定性解析案例。仅调用本地纯函数；不请求供应商网络。
+export const MUSIC_PROVIDER_TEST_CASES = [
+  { provider: "soundcloud", url: `${P}soundcloud.com/artist/track`, expected: "embed" },
+  { provider: "soundcloud", url: "javascript:alert(1)", expected: "error" },
+  { provider: "spotify", url: `${P}open.spotify.com/track/abc123`, expected: "embed" },
+  { provider: "spotify", url: `${P}open.spotify.com/invalid`, expected: "error" },
+  { provider: "archive", url: `${P}archive.org/embed/audio`, expected: "embed" },
+  { provider: "archive", url: `http:${"//archive.org/details/"}`, expected: "error" },
+  { provider: "netease-outchain", url: `${P}music.163.com/outchain/player`, expected: "embed" },
+  {
+    provider: "netease-outchain",
+    url: "http:" + "//music.163.com/outchain/player",
+    expected: "error",
+  },
+  { provider: "custom", url: `${P}player.example.org/embed/track`, expected: "embed" },
+  { provider: "custom", url: "file:///music.mp3", expected: "error" },
+];
+
+/** Classify a submitted link without network access; directory pages are never treated as streams. */
+export function classifyMusicInput(raw, provider = "stream") {
+  const url = normalizeMusicUrl(raw);
+  if (!url) return { kind: "invalid", error: "仅接受合法 HTTPS 链接" };
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return { kind: "invalid", error: "链接格式无效" };
+  }
+  if (provider === "jamendo")
+    return { kind: "unsupported", error: "Jamendo API 未接入，不会发起外部请求" };
+  if (provider === "radio")
+    return { kind: "directory", error: "Radio Browser 是目录页，需用户自行提供电台 HTTPS 音频流" };
+  if (
+    provider === "archive" &&
+    /archive\.org$/i.test(parsed.hostname) &&
+    /\/(details|search)(?:\.php)?(?:\/|$)/i.test(parsed.pathname)
+  )
+    return { kind: "directory", error: "Internet Archive 目录页不能直接作为音频流播放" };
+  if (
+    provider === "archive" &&
+    /archive\.org$/i.test(parsed.hostname) &&
+    /^\/$/.test(parsed.pathname)
+  )
+    return { kind: "directory", error: "Internet Archive 首页是目录，不是音频嵌入链接" };
+  if (provider === "stream") {
+    if (/\.(mp3|m4a|aac|ogg|opus|wav|flac)(?:$|\?)/i.test(parsed.pathname + parsed.search))
+      return { kind: "stream", url };
+    return { kind: "unknown", error: "无法确认该 HTTPS 地址是可播放音频流，请手动核验" };
+  }
+  const result = parseMusicEmbed(url, provider);
+  return result
+    ? { kind: "embed", ...result }
+    : { kind: "invalid", error: "链接与所选平台不匹配或格式不支持" };
+}
+
 /**
  * 2026-11-28 浏览器实测任务：公开可测试候选音源（默认列表中不接入版权保护曲目）。
  * Internet Archive embed 与 Radio Browser 电台优先；Jamendo 需 client_id，仅作配置项说明。
@@ -583,7 +638,7 @@ export function musicSuggestionUrl(kind, value) {
     if (/^https?:\/\//i.test(v)) return normalizeMusicUrl(v); // 用户粘贴 details 链接
     return `${P}archive.org/details/${encodeURIComponent(v)}`; // 条目标识
   }
-  if (kind === "radio") return normalizeMusicUrl(v); // 电台 https 直链（直播流）
+  if (kind === "radio") return ""; // 目录站不是播放流；需要用户提供独立 HTTPS 电台流地址
   return "";
 }
 

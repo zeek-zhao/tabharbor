@@ -52,7 +52,7 @@
 | F-30 | 容器右键菜单移除 | `src/ui/menu.js`、`src/ui/shell.js` | 窗口/分组不显示自定义右键菜单；叶子右键仍阻止浏览器原生菜单 | 已验证 | 08_menu；02_shell；E2E PiP 同源检查 | 容器操作由行内按钮提供 |
 | F-31 | 容器行内动作 | `src/ui/render.js`、`src/ui/shell.js` | 添加标签→添加分组→打开后代→关闭已开后代→复制→重命名→删除；空操作禁用，按钮具备 aria-label 与防冒泡 | 已验证 | 08_menu；E2E 主壳/PiP 树交互 | 删除复用回收站；整组开/关复用 tabs-op |
 | F-33 | 回收站清空入口 | `src/sidebar/sidebar.html`、`src/window/window.html`、`src/ui/shell.js` | 清空按钮位于弹窗 header 左侧，保留空态禁用、二次确认、3 秒复位 | 已验证 | 45_2026_11_29_trash_keymap_repository；E2E 两步确认/空态 | sidebar/window 共用行为控制器 |
-| F-34 | 主页原生音乐播放器视图 | `src/home/home.html`、`src/home/home.js`、`src/home/home.css`、`src/core/homepage.js` | 支持 Mini/Normal、列表显隐、歌词区域；sourceUrl/license/licenseUrl/lrc 可选且安全规范化，旧配置可读 | BDD 已验证 | 33_external_music 源码/结构契约；E2E 本轮未逐项覆盖音乐交互 | 无逐条核验的曲目许可与直链，因此不预置外部曲目 |
+| F-34 | 主页原生音乐播放器视图 | `src/home/home.html`、`src/home/home.js`、`src/home/home.css`、`src/core/homepage.js` | 支持 Mini/Normal、列表显隐、歌词区域；结构化曲目新增/编辑含来源、许可、歌词/封面/时长；本地分类目录、嵌入与 HTTPS 流 | BDD 已验证 | 33_external_music 源码/结构契约；BDD runner 大纲覆盖 provider 类型；本轮 E2E 未逐项覆盖音乐编辑/播放 | 分类只验证 URL 类型，不代表第三方真实播放；无逐条核验曲目许可/直链，不预置外部曲目；Jamendo API 未接入 |
 | F-32 | 状态图标 | `render.js` | favicon 高亮/灰度表达打开态，无独立圆点 | 已验证 | 06_visual；E2E N3 | **独立状态圆点已废弃** |
 
 ### 2026-11-30 执行记录：右键收敛、回收站入口与主页音乐视图
@@ -61,6 +61,13 @@
 - 清空回收站按钮移到 sidebar/window 弹窗 header 左侧；原有空态禁用、两步确认、3 秒超时复位逻辑未改。
 - 主页播放器继续使用原生 `<audio>`；新增 Mini/Normal、列表显隐、歌词展示位及可选曲目来源/许可元数据。没有确认可直接分发的曲目直链与许可，故未添加内置音频。
 - 验收证据：`npm test` 409/409 + 样例校验通过；`npm run test:e2e` 真实 Chromium 全部场景通过；约束、合规、对比度、格式门禁通过。详细记录见计划 `/docs/2026-11-30_RIGHTCLICK_TRASH_APLAYER_PLAN.md`。
+
+### 2026-11-30 增量执行记录：天气定位、音乐分类与主页局部渲染
+
+- 天气定位错误码、系统/浏览器恢复指引、低精度单次请求选项及按钮忙碌/重试状态由 BDD 静态契约覆盖；真实系统定位服务与浏览器权限切换未手工验收。
+- 音乐新增/编辑改用结构化字段；本地分类区分目录、嵌入、HTTPS 流和无效链接。分类不证明第三方可播放，Jamendo API 未接入，不预置未核验音源。
+- 主页保存可按 engines/sites/wallpaper/music 目标分区渲染；播放器控件刷新与队列/曲目列表刷新拆分。当前性能计数器有源码级 BDD 回归，不代表运行时 DOM 节点/耗时已测量。
+- 本轮自动化证据见 `docs/2026-11-30_WEATHER_MUSIC_PERF_PLAN.md` 和测试矩阵；E2E 未逐项覆盖新增音乐编辑、真实系统定位及第三方播放。
 
 ## 5. 设置 / 备份 / 导入导出 / 主页
 

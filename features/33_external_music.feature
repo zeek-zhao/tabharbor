@@ -20,4 +20,18 @@
   场景: 曲目来源与许可元数据安全规范化且兼容旧配置
     那么 音乐曲目保留来源作者许可链接歌词字段且旧配置兼容
     并且 曲目许可缺失时标注待核对且不预置未经核验音源
-EOF
+
+  场景: 曲目编辑使用结构化字段且完整编辑来源许可歌词元数据
+    那么 曲目新增和编辑使用结构化字段且支持完整来源许可歌词元数据
+
+  场景大纲: 音乐供应商输入按类型校验并给出可读诊断
+    假如 音乐供应商链接输入类型为 <输入类型>
+    当 校验供应商链接 <链接>
+    那么 音乐链接结果明确区分可播放来源和目录并给出诊断 <诊断>
+
+    例子:
+      | 输入类型 | 链接 | 诊断 |
+      | Internet Archive 目录 | https://archive.org/details/netlabels | 目录不能直接播放 |
+      | Radio Browser 目录 | https://www.radio-browser.info | 目录不能直接播放 |
+      | HTTPS 音频流 | https://example.com/audio.mp3 | 可播放流 |
+      | Jamendo API | https://api.jamendo.com/v3.0/tracks | 暂不调用外部 API |

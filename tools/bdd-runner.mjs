@@ -9,6 +9,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const KINDS = ["假如", "当", "那么", "并且", "但是"];
 const KIND_CANON = { 假如: "given", 当: "when", 那么: "then", 并且: "and", 但是: "but" };
+const KIND_ALIASES = {
+  given: ["given", "假如"],
+  when: ["when", "当"],
+  then: ["then", "那么"],
+  and: ["and", "并且"],
+  but: ["but", "但是"],
+};
 
 /** 步骤注册表：key = `${canon}|${text}`；regex 表用于带参数步骤与 {} 模板 */
 const exact = new Map();
@@ -33,6 +40,26 @@ export function stepMatch(kw, pattern, fn) {
   regexes.push({ canon: KIND_CANON[kw] || kw, re: pattern, fn });
 }
 
+export function expandScenarioOutline(sc) {
+  const rows = sc.outline ? (sc.exampleRows || []).slice(1) : [null];
+  if (sc.outline && !rows.length) return [];
+  return rows.map((row) =>
+    row
+      ? {
+          ...sc,
+          name: `${sc.name} [${row.join(" / ")}]`,
+          steps: sc.steps.map((st) => ({
+            ...st,
+            text: st.text.replace(/<([^>]+)>/g, (match, name) => {
+              const column = sc.exampleRows[0]?.indexOf(name) ?? -1;
+              return column >= 0 ? `"${row[column]}"` : match;
+            }),
+          })),
+        }
+      : sc
+  );
+}
+
 export function parseFeature(text) {
   const feature = { name: "", description: [], scenarios: [], background: [] };
   let cur = null; // "bg" | scenario 对象
@@ -45,6 +72,20 @@ export function parseFeature(text) {
     } else if (line.startsWith("场景:") || line.startsWith("Scenario:")) {
       cur = { name: line.slice(line.indexOf(":") + 1).trim(), steps: [] };
       feature.scenarios.push(cur);
+    } else if (line.startsWith("场景大纲:") || line.startsWith("Scenario Outline:")) {
+      cur = { name: line.slice(line.indexOf(":") + 1).trim(), steps: [], outline: true };
+      feature.scenarios.push(cur);
+    } else if (line === "例子:" || line === "Examples:") {
+      if (cur && cur.outline) cur.examples = true;
+    } else if (cur && cur.outline && cur.examples && line.startsWith("|")) {
+      const cells = line
+        .split("|")
+        .slice(1, -1)
+        .map((cell) => cell.trim());
+      if (!cur.exampleRows) cur.exampleRows = [];
+      cur.exampleRows.push(cells);
+    } else if (cur && cur.outline && cur.examples && !line.startsWith("|")) {
+      cur.examples = false;
     } else if (line.startsWith("背景:") || line.startsWith("Background:")) {
       // 背景: 行是纯 header——尾随文本一律报错，防止把步骤写在 header 上被静默丢弃
       const rest = line.slice(line.indexOf(":") + 1).trim();
@@ -65,8 +106,10 @@ export function parseFeature(text) {
 }
 
 function findStep(kind, text) {
-  const k = kind + "|" + text;
-  if (exact.has(k)) return { fn: exact.get(k), args: [] };
+  for (const alias of KIND_ALIASES[kind] || [kind]) {
+    const k = alias + "|" + text;
+    if (exact.has(k)) return { fn: exact.get(k), args: [] };
+  }
   for (const r of regexes) {
     if (r.canon !== kind) continue;
     const m = text.match(r.re);
@@ -102,12 +145,21 @@ export async function runDir(dir) {
     const feature = parseFeature(fs.readFileSync(path.join(dir, f), "utf8"));
     lines.push(`功能: ${feature.name}（${f}）`);
     for (const sc of feature.scenarios) {
-      total++;
-      try {
-        await runScenario(sc, feature.background, lines);
-      } catch (e) {
+      const scenarios = expandScenarioOutline(sc);
+      if (sc.outline && !scenarios.length) {
+        total++;
         failed++;
-        lines.push(`  FAIL  场景: ${sc.name} —— ${e.message}`);
+        lines.push(`  FAIL  场景: ${sc.name} —— 场景大纲缺少例子表`);
+        continue;
+      }
+      for (const scenario of scenarios) {
+        total++;
+        try {
+          await runScenario(scenario, feature.background, lines);
+        } catch (e) {
+          failed++;
+          lines.push(`  FAIL  场景: ${scenario.name} —— ${e.message}`);
+        }
       }
     }
   }
