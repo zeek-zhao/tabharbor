@@ -1807,6 +1807,121 @@ try {
   console.log("E2E 音乐外链与本地播放器显隐/重载互不影响（不访问外域媒体）通过");
   await homePage.close();
 
+  // ---- 2026-12-01 大子树分块展开（方案 A）：真机完成契约 + 中途折叠取消 + 兄弟身份 ----
+  // 先复位纯样例（清除前段折叠/互转脏状态），再合并 400 叶分块模型
+  // （chrome.storage.local.set 按键整体替换，必须与现有记录 concat 后一次性写入）。
+  await win.evaluate((data) => {
+    return chrome.storage.local.clear().then(() =>
+      chrome.storage.local.set({
+        windows: data.windows,
+        groups: data.groups,
+        tabs: data.tabs,
+        settings: data.settings,
+        trash: data.trash,
+      })
+    );
+  }, SAMPLE);
+  await win.waitForFunction(
+    () => !!document.querySelector('.node[data-id="w_work"] > .node-row'),
+    undefined,
+    { timeout: 10000 }
+  );
+  const CHUNK = { windows: [], groups: [], tabs: [] };
+  CHUNK.windows.push({ id: "chunk_w", kind: "window", title: "分块基准窗口" });
+  for (let gi = 1; gi <= 4; gi += 1) {
+    CHUNK.groups.push({
+      id: `chunk_g${gi}`,
+      kind: "group",
+      parentId: "chunk_w",
+      title: `分块组${gi}`,
+    });
+    for (let ti = 1; ti <= 100; ti += 1) {
+      CHUNK.tabs.push({
+        id: `chunk_g${gi}_t${ti}`,
+        kind: "tab",
+        parentId: `chunk_g${gi}`,
+        title: `块${gi}-${ti}`,
+      });
+    }
+  }
+  await win.evaluate((chunk) => {
+    return chrome.storage.local.get(["windows", "groups", "tabs"]).then((cur) =>
+      chrome.storage.local.set({
+        windows: [...(cur.windows || []), ...chunk.windows],
+        groups: [...(cur.groups || []), ...chunk.groups],
+        tabs: [...(cur.tabs || []), ...chunk.tabs],
+      })
+    );
+  }, CHUNK);
+  await win.waitForFunction(
+    () => !!document.querySelector('.node[data-id="chunk_w"] > .node-row'),
+    undefined,
+    { timeout: 10000 }
+  );
+  await win.waitForFunction(
+    (count) => document.querySelectorAll('.node[data-id="chunk_w"] .leaf').length === count,
+    400,
+    { timeout: 10000 }
+  );
+  const chunkSibling = await win.$('.node[data-id="w_work"] > .node-children');
+  assert.ok(chunkSibling, "样例兄弟窗口子树缺失");
+  // 400 叶 > 300 阈值 → 分块；5 帧队列（窗口层 + 4 组）中途折叠必须取消在途写入。
+  const toggleChunk = () =>
+    win.evaluate(() => {
+      const node = document.querySelector('.node[data-id="chunk_w"]');
+      node.querySelector(":scope > .node-row").click();
+      return true;
+    });
+  await toggleChunk();
+  await win.waitForFunction(
+    () =>
+      document.querySelector('.node[data-id="chunk_w"]')?.classList.contains("collapsed") ===
+        true && document.querySelectorAll('.node[data-id="chunk_w"] .leaf').length === 0,
+    undefined,
+    { timeout: 5000 }
+  );
+  await toggleChunk();
+  await win.waitForFunction(
+    () => document.querySelectorAll('.node[data-id="chunk_w"] .leaf').length > 0,
+    undefined,
+    { timeout: 5000 }
+  );
+  let midCount = 0;
+  for (let k = 0; k < 100; k += 1) {
+    midCount = await win.evaluate(
+      () => document.querySelectorAll('.node[data-id="chunk_w"] .leaf').length
+    );
+    if (midCount >= 400) break;
+    if (midCount > 0 && midCount < 400) break;
+    await win.waitForTimeout(2);
+  }
+  assert.ok(midCount > 0 && midCount < 400, `未捕获到分块中间态（采样=${midCount}/400）`);
+  await toggleChunk();
+  await win.waitForFunction(
+    () =>
+      document.querySelector('.node[data-id="chunk_w"]')?.classList.contains("collapsed") ===
+        true && document.querySelectorAll('.node[data-id="chunk_w"] .leaf').length === 0,
+    undefined,
+    { timeout: 5000 }
+  );
+  await win.waitForTimeout(400);
+  const afterCancel = await win.evaluate(
+    () => document.querySelectorAll('.node[data-id="chunk_w"] .leaf').length
+  );
+  assert.equal(afterCancel, 0, `取消契约失效：折叠 400ms 后仍有 ${afterCancel} 个在途叶子`);
+  assert.ok(
+    await chunkSibling.evaluate((el) => el.isConnected),
+    "兄弟窗口 ElementHandle 被分块更新破坏"
+  );
+  await toggleChunk();
+  await win.waitForFunction(
+    (count) => document.querySelectorAll('.node[data-id="chunk_w"] .leaf').length === count,
+    400,
+    { timeout: 10000 }
+  );
+  assert.ok(await chunkSibling.evaluate((el) => el.isConnected), "完成展开后兄弟窗口身份丢失");
+  console.log("E2E 大子树分块展开完成契约/中途折叠取消/兄弟身份通过");
+
   console.log("E2E PASS — TabHarbor 真实 Chromium 冒烟全部通过");
 } finally {
   await context.close();

@@ -292,6 +292,9 @@ export async function bootShell(root) {
     buildRenderIndex,
     buildOpenCounts,
     renderChildrenInner,
+    subtreeLeafCount,
+    renderChildrenLevel,
+    renderTabsSlice,
   } = await import("./render.js");
 
   // ===== 合并审计 P1-2（2026-11-24）：宿主上下文（主页面 / PiP 各一份）=====
@@ -405,6 +408,81 @@ export async function bootShell(root) {
     }
     return depth;
   };
+  // ===== 2026-12-01 大子树分块展开（方案 A，docs/2026-12-01_EXPAND_PERF_PLAN.md）=====
+  // 子树叶子数超过阈值时，展开首帧只写目标直属层（展开子分组的子树为空占位），
+  // 深层后代按 rAF 分块填充；完成契约 = 目标子树叶子全部出现在 DOM（基准/E2E 按叶子数等待）。
+  // 取消契约 = children.dataset.foldGen 代号失配或元素断连（再次折叠/整树重渲染）即中止在途写入。
+  // 拖拽悬停展开保持同步整写（拖拽需要即时完整落点），不走分块。
+  let foldChunkSeq = 0;
+  const EXPAND_CHUNK_THRESHOLD = 300;
+  const EXPAND_CHUNK_LEAVES = 150;
+  const startChunkedExpand = (hostBody, children, viewModel, nodeId, opts, depth) => {
+    const gen = ++foldChunkSeq;
+    children.dataset.foldGen = String(gen);
+    // 目标容器校验代号；子分组容器只校验连接性——它们是目标后代，
+    // 目标代号失配清空时自然断连，同样满足取消契约。
+    const alive = (el) => !!el && el.isConnected && el.dataset.foldGen === String(gen);
+    const resolveChildren = (parentId) =>
+      parentId === nodeId
+        ? children
+        : hostBody
+            .querySelector(`.node[data-id="${parentId}"]`)
+            ?.querySelector(":scope > .node-children");
+    // 队列项：{parentId, depth, tabsStart, groupsQueued}。
+    // 首处理：浅层整写（分组容器 + 前 150 标签）并入队展开子分组；之后每次追加 ≤150 标签。
+    const queue = [{ parentId: nodeId, depth, tabsStart: 0, groupsQueued: false }];
+    const processItem = (item) => {
+      const el = resolveChildren(item.parentId);
+      if (!el || !el.isConnected) return false;
+      if (item.parentId === nodeId && !alive(el)) return false;
+      const tabs = opts.index.tabsByParent.get(item.parentId) || [];
+      if (!item.groupsQueued) {
+        item.groupsQueued = true;
+        measurePerf("renders", () => {
+          el.innerHTML = renderChildrenLevel(
+            viewModel,
+            item.parentId,
+            opts,
+            item.depth,
+            EXPAND_CHUNK_LEAVES
+          );
+        });
+        for (const g of opts.index.groupsByParent.get(item.parentId) || []) {
+          if (!(opts.collapsed && opts.collapsed.has(g.id))) {
+            queue.push({
+              parentId: g.id,
+              depth: item.depth + 1,
+              tabsStart: 0,
+              groupsQueued: false,
+            });
+          }
+        }
+        item.tabsStart = Math.min(tabs.length, EXPAND_CHUNK_LEAVES);
+      } else {
+        const end = Math.min(tabs.length, item.tabsStart + EXPAND_CHUNK_LEAVES);
+        measurePerf("renders", () => {
+          el.insertAdjacentHTML(
+            "beforeend",
+            renderTabsSlice(viewModel, item.parentId, opts, item.tabsStart, end)
+          );
+        });
+        item.tabsStart = end;
+      }
+      if (item.tabsStart < tabs.length) queue.push(item);
+      return true;
+    };
+    const pump = () => {
+      if (!alive(children)) return;
+      const item = queue.shift();
+      if (!item) {
+        if (hostBody === body) perfCounters.domNodes = body.querySelectorAll("*").length;
+        return;
+      }
+      if (!processItem(item)) return;
+      requestAnimationFrame(pump);
+    };
+    requestAnimationFrame(pump);
+  };
   const updateCollapsedNode = (
     hostBody,
     nodeId,
@@ -418,28 +496,31 @@ export async function bootShell(root) {
     const isCollapsed = view.collapsed.has(nodeId);
     nodeEl.classList.toggle("collapsed", isCollapsed);
     if (isCollapsed) {
+      // 代号变化使任何在途分块写入立即失效（取消契约）。
+      children.dataset.foldGen = String(++foldChunkSeq);
       measurePerf("renders", () => {
         children.innerHTML = "";
       });
     } else {
       const viewModel = view.searchQ ? editOp.searchFilter(m, view.searchQ) : m;
       const index = buildRenderIndex(viewModel);
-      measurePerf("renders", () => {
-        children.innerHTML = renderChildrenInner(
-          viewModel,
-          nodeId,
-          {
-            openIds: viewOpenIds,
-            favicons: viewFavicons,
-            linkShow: !!settings.linkShow,
-            selectedId: view.selectedId,
-            collapsed: view.collapsed,
-            index,
-            openCounts: buildOpenCounts(index, viewOpenIds),
-          },
-          childrenDepth(children, hostBody)
-        );
-      });
+      const opts = {
+        openIds: viewOpenIds,
+        favicons: viewFavicons,
+        linkShow: !!settings.linkShow,
+        selectedId: view.selectedId,
+        collapsed: view.collapsed,
+        index,
+        openCounts: buildOpenCounts(index, viewOpenIds),
+      };
+      const depth = childrenDepth(children, hostBody);
+      if (subtreeLeafCount(index, nodeId) <= EXPAND_CHUNK_THRESHOLD) {
+        measurePerf("renders", () => {
+          children.innerHTML = renderChildrenInner(viewModel, nodeId, opts, depth);
+        });
+      } else {
+        startChunkedExpand(hostBody, children, viewModel, nodeId, opts, depth);
+      }
     }
     if (hostBody === body) perfCounters.domNodes = body.querySelectorAll("*").length;
     return true;

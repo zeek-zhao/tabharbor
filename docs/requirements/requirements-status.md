@@ -77,6 +77,12 @@
 - 本地原生媒体 `error` 提示区分网络、解码/格式、来源/服务器限制、取消；`play()` 的 NotAllowedError 单独提示浏览器播放策略。未验证任何外部音源实际播放。
 - 用户提及的“播放器展开后链接无法使用”路径尚未按具体操作复现。真实 Chromium E2E 使用请求拦截，校验 SoundCloud source/embed/fallback 与一条本地曲目 URL 在 Mini/Normal、列表/歌词显隐及重载后保持一致；第三方 iframe 被拦截，未验证实际嵌入/播放。MDN MP3 候选（https://github.com/mdn/learning-area/raw/refs/heads/main/html/multimedia-and-embedding/tasks/audio-video/audio.mp3）2026-12-01 核验：HTTP 200、`audio/mpeg`、1831788 字节（约 1.75MB）、`accept-ranges: bytes`；素材随 `mdn/learning-area` 仓库 LICENSE（CC0 1.0 Universal）发布。仍未实播/解码，仅供用户手动测试，不预置、不声称已验证可播放。
 
+### 2026-12-01 增量执行记录：大子树分块展开（方案 A）
+
+- 用户确认实施阈值分块渐进渲染（`docs/2026-12-01_EXPAND_PERF_PLAN.md` TH-PLAN-2026-12-01-01 §3.1）：展开目标子树叶子 > 300 时首帧仅写直属层（≤150 片），深层后代按 rAF 分块填充；完成契约 = 子树叶子全部入 DOM；取消契约 = 目标容器 `dataset.foldGen` 代号失配或元素断连。≤ 300 保持同步整写；拖拽悬停展开保持同步整写（拖拽需要即时完整落点）。实现于 `src/ui/render.js`（`subtreeLeafCount/renderChildrenLevel/renderTabsSlice`）+ `src/ui/shell.js`（`updateCollapsedNode` 分块分支）。
+- 2026-12-01 同批基准（HeadlessChrome 159/Linux x86_64，每档 5 collapse + 5 expand，含 1 个环境背景叶子）：主壳 1000 档展开首帧 p50/p95 34.4/34.9ms、完成 192.9/203ms（实施前整段展开 p50 区间 64.3–164.4ms）；500 档首帧 33.7/34.1、完成 189.1/195.5；100 档不变（同步路径）。PiP 1000 档首帧 34.8/43.2、完成 174.4/224.8。首帧与子树规模解耦，单帧不再长阻塞；headless 小样本按区间表述，不等同真实设备手感。
+- 验证：BDD `47_2026_12_01_expand_chunk` 3 场景 PASS（全量 426/426 场景实例）；E2E 新增 400 叶分块段（完成契约/中途折叠取消/兄弟窗口身份）真实 Chromium PASS。已知取舍：分块期间打开态图标按块内快照；存储同步触发的整树刷新覆盖在途块。真实设备复测手感仍待用户确认。
+
 ## 5. 设置 / 备份 / 导入导出 / 主页
 
 | ID | 功能 | 源码 | 验收标准 | 状态 | 测试 | 限制 |

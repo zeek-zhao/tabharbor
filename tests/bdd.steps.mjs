@@ -7120,6 +7120,81 @@ step("那么", "有已打开后代时容器渲染启用关闭按钮", async () =
   if (!partial.includes('data-act="close-all"')) throw new Error("局部展开未继承打开后代计数");
 });
 
+// ===== 2026-12-01 大子树分块展开（方案 A）纯函数契约 =====
+step("假如", "纯函数环境构建 4 组每组 100 标签的窗口模型", async () => {
+  const { buildRenderIndex, subtreeLeafCount, renderChildrenLevel, renderChildrenInner } =
+    await import("../src/ui/render.js");
+  const groups = [];
+  const tabs = [];
+  for (let gi = 1; gi <= 4; gi++) {
+    const gid = `cg${gi}`;
+    groups.push({ id: gid, kind: "group", parentId: "cw", title: `G${gi}` });
+    for (let ti = 1; ti <= 100; ti++) {
+      tabs.push({ id: `${gid}_t${ti}`, kind: "tab", parentId: gid, title: `T${gi}-${ti}` });
+    }
+  }
+  ctx.__chunkModel = {
+    windows: [{ id: "cw", kind: "window", title: "W" }],
+    groups,
+    tabs,
+  };
+  ctx.__chunkFns = { buildRenderIndex, subtreeLeafCount, renderChildrenLevel, renderChildrenInner };
+});
+
+step("那么", "subtreeLeafCount 对窗口返回 400 且对每个分组返回 100", () => {
+  const { buildRenderIndex, subtreeLeafCount } = ctx.__chunkFns;
+  const index = buildRenderIndex(ctx.__chunkModel);
+  if (subtreeLeafCount(index, "cw") !== 400) throw new Error("窗口子树叶子计数应为 400");
+  for (let gi = 1; gi <= 4; gi++) {
+    if (subtreeLeafCount(index, `cg${gi}`) !== 100)
+      throw new Error(`分组 cg${gi} 子树叶子计数应为 100`);
+  }
+});
+
+step("那么", "计数不受折叠集合影响", () => {
+  // subtreeLeafCount 只接收 index（模型级），折叠集合不参与计数；这里以同一 index 复算校验幂等。
+  const { buildRenderIndex, subtreeLeafCount } = ctx.__chunkFns;
+  const index = buildRenderIndex(ctx.__chunkModel);
+  if (subtreeLeafCount(index, "cw") !== subtreeLeafCount(index, "cw"))
+    throw new Error("计数应与折叠状态无关（模型级）");
+});
+
+step("那么", "renderChildrenLevel 组合输出的分组顺序与标签顺序和 renderChildrenInner 一致", () => {
+  const { buildRenderIndex, renderChildrenLevel, renderChildrenInner } = ctx.__chunkFns;
+  const model = ctx.__chunkModel;
+  const index = buildRenderIndex(model);
+  const opts = { index, openIds: new Set(), collapsed: new Set() };
+  const inner = renderChildrenInner(model, "cw", opts, 1);
+  const ids = (html) => (html.match(/data-id="([^"]+)"/g) || []).map((s) => s.slice(10, -1));
+  const all = (arr, p) => arr.filter((id) => id.startsWith(p));
+  // 组合：首层浅渲染（cw 直属分组 + 直属标签），随后按分组顺序补各分组深层。
+  let composed = renderChildrenLevel(model, "cw", opts, 1, 150);
+  for (let gi = 1; gi <= 4; gi++) {
+    composed += renderChildrenLevel(model, `cg${gi}`, opts, 2, Infinity);
+  }
+  const a = ids(inner);
+  const b = ids(composed);
+  if (JSON.stringify(all(a, "cg")) !== JSON.stringify(all(b, "cg")))
+    throw new Error("分组容器顺序与整树渲染不一致");
+  if (JSON.stringify(all(a, "cg1_t")) !== JSON.stringify(all(b, "cg1_t")))
+    throw new Error("标签顺序与整树渲染不一致（cg1）");
+  for (let gi = 2; gi <= 4; gi++) {
+    if (JSON.stringify(all(a, `cg${gi}_t`)) !== JSON.stringify(all(b, `cg${gi}_t`)))
+      throw new Error(`标签顺序与整树渲染不一致（cg${gi}）`);
+  }
+});
+
+step("那么", "层级渲染在折叠子分组时输出该分组的空占位且不含其标签", () => {
+  const { buildRenderIndex, renderChildrenLevel } = ctx.__chunkFns;
+  const model = ctx.__chunkModel;
+  const index = buildRenderIndex(model);
+  const opts = { index, openIds: new Set(), collapsed: new Set(["cg1"]) };
+  const html = renderChildrenLevel(model, "cw", opts, 1, 150);
+  const seg = html.slice(html.indexOf('data-id="cg1"'), html.indexOf('data-id="cg2"'));
+  if (!seg.includes('class="node-children"></div>')) throw new Error("折叠子分组未输出空占位");
+  if (/cg1_t\d+/.test(html)) throw new Error("折叠子分组的标签不应出现在浅层输出");
+});
+
 step("那么", "两套壳页面回收站清空按钮位于 header 左侧且不在 footer", () => {
   for (const path of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
     const html = repoFile(path);

@@ -328,30 +328,56 @@ async function main() {
         );
         const fullRender = await readPerf(win);
         const domBefore = await win.evaluate(() => document.querySelectorAll("#spBody *").length);
-        const values = { collapse: [], expand: [] };
+        // 2026-12-01 分块展开（方案 A）：展开口径 = 首帧（2 rAF）+ 完成时延（目标子树叶数达契约）。
+        // 完成契约对应 src/ui/shell.js startChunkedExpand 的 pump 循环（每帧一片）。
+        const values = { collapse: [], expandFirst: [], expandComplete: [] };
         for (let i = 0; i < foldSamples; i += 1) {
           const collapse = i % 2 === 0;
           const elapsed = await win.evaluate(
-            async ({ nodeId, collapse }) => {
+            async ({ nodeId, collapse, expectedLeaves }) => {
               const node = document.querySelector(`.node[data-id="${nodeId}"]`);
               const row = node?.querySelector(":scope > .node-row");
-              const expected = collapse;
+              const children = node?.querySelector(":scope > .node-children");
+              // 迭代前使任何在途分块写入失效，避免上一轮 pump 污染本轮计数。
+              if (children) {
+                children.dataset.foldGen = String((Number(children.dataset.foldGen) || 0) + 1);
+              }
               const started = performance.now();
               row?.click();
               await new Promise((resolve) =>
                 requestAnimationFrame(() => requestAnimationFrame(resolve))
               );
+              const firstMs = performance.now() - started;
+              let leaves = node?.querySelectorAll(":scope .leaf").length ?? 0;
+              if (!collapse) {
+                const deadline = started + 10000;
+                while (leaves < expectedLeaves && performance.now() < deadline) {
+                  await new Promise((resolve) => setTimeout(resolve, 5));
+                  leaves = node?.querySelectorAll(":scope .leaf").length ?? 0;
+                }
+              } else {
+                leaves = 0;
+              }
               return {
+                firstMs,
                 ms: performance.now() - started,
                 collapsed: node?.classList.contains("collapsed"),
-                childCount: node?.querySelector(":scope > .node-children")?.children.length,
-                expected,
+                leaves,
               };
             },
-            { nodeId: tree.windows[0].id, collapse }
+            { nodeId: tree.windows[0].id, collapse, expectedLeaves: tree.leafCount }
           );
           assert.equal(elapsed.collapsed, collapse, `${leafCount} 叶子折叠状态未切换`);
-          values[collapse ? "collapse" : "expand"].push(elapsed.ms);
+          assert.equal(
+            elapsed.leaves,
+            collapse ? 0 : tree.leafCount,
+            `${leafCount} 叶子目标子树完成契约未达成`
+          );
+          if (collapse) values.collapse.push(elapsed.ms);
+          else {
+            values.expandFirst.push(elapsed.firstMs);
+            values.expandComplete.push(elapsed.ms);
+          }
         }
         const summarize = (samples) => {
           samples.sort((a, b) => a - b);
@@ -393,7 +419,8 @@ async function main() {
             renderedLeaves: initial.leafIds.length,
           },
           collapse: summarize(values.collapse),
-          expand: summarize(values.expand),
+          expandFirstFrame: summarize(values.expandFirst),
+          expandComplete: summarize(values.expandComplete),
           after: {
             ...after,
             syntheticLeaves: tree.leafCount,
@@ -416,37 +443,96 @@ async function main() {
             tree.leafCount,
             { timeout: 30000 }
           );
-          const pipValues = { collapse: [], expand: [] };
+          const pipValues = { collapse: [], expandFirst: [], expandComplete: [] };
           for (let i = 0; i < foldSamples; i += 1) {
             const collapse = i % 2 === 0;
-            const elapsed = await pipPage.evaluate(
-              async ({ nodeId, collapse }) => {
-                const node = document.querySelector(`.node[data-id="${nodeId}"]`);
-                // PiP 宿主折叠交互只绑定行首三角图标（与主壳整行点击契约不同）。
-                const tri = node?.querySelector(":scope > .node-row .tri");
-                const started = performance.now();
-                tri?.click();
-                await new Promise((resolve) =>
-                  requestAnimationFrame(() => requestAnimationFrame(resolve))
+            const nodeId = tree.windows[0].id;
+            if (collapse) {
+              // 折叠为同步写入；沿用点击→2 rAF 的原口径（无头输入帧可满足）。
+              const elapsed = await pipPage.evaluate(
+                async ({ nodeId }) => {
+                  const node = document.querySelector(`.node[data-id="${nodeId}"]`);
+                  // PiP 宿主折叠交互只绑定行首三角图标（与主壳整行点击契约不同）。
+                  const tri = node?.querySelector(":scope > .node-row .tri");
+                  const children = node?.querySelector(":scope > .node-children");
+                  if (children) {
+                    children.dataset.foldGen = String((Number(children.dataset.foldGen) || 0) + 1);
+                  }
+                  const started = performance.now();
+                  tri?.click();
+                  await new Promise((resolve) =>
+                    requestAnimationFrame(() => requestAnimationFrame(resolve))
+                  );
+                  return {
+                    ms: performance.now() - started,
+                    collapsed: node?.classList.contains("collapsed"),
+                    leaves: node?.querySelectorAll(":scope .leaf").length ?? 0,
+                  };
+                },
+                { nodeId }
+              );
+              assert.equal(elapsed.collapsed, true, `${leafCount} PiP 折叠状态未切换`);
+              assert.equal(elapsed.leaves, 0, `${leafCount} PiP 折叠后子树叶数应为 0`);
+              pipValues.collapse.push(elapsed.ms);
+            } else {
+              // 展开为分块泵（逐 rAF）；无头环境的置顶弹窗会被判定遮挡而停止合成帧，
+              // 泵会停在第 1 片。改为两阶段：页内取首帧时延，外部轮询完成契约，
+              // 期间用微小输入事件推动 BeginFrame（等价于真实置顶窗常亮的 vsync）。
+              const phase = await pipPage.evaluate(
+                ({ nodeId }) => {
+                  const node = document.querySelector(`.node[data-id="${nodeId}"]`);
+                  const tri = node?.querySelector(":scope > .node-row .tri");
+                  const children = node?.querySelector(":scope > .node-children");
+                  if (children) {
+                    children.dataset.foldGen = String((Number(children.dataset.foldGen) || 0) + 1);
+                  }
+                  const started = performance.now();
+                  tri?.click();
+                  return new Promise((resolve) => {
+                    requestAnimationFrame(() =>
+                      requestAnimationFrame(() =>
+                        resolve({
+                          firstMs: performance.now() - started,
+                          startedAt: started,
+                          collapsed: node?.classList.contains("collapsed"),
+                        })
+                      )
+                    );
+                  });
+                },
+                { nodeId }
+              );
+              assert.equal(phase.collapsed, false, `${leafCount} PiP 展开状态未切换`);
+              let leaves = 0;
+              const deadline = Date.now() + 10000;
+              while (Date.now() < deadline) {
+                leaves = await pipPage.evaluate(
+                  (id) => document.querySelectorAll(`.node[data-id="${id}"] .leaf`).length,
+                  nodeId
                 );
-                return {
-                  ms: performance.now() - started,
-                  collapsed: node?.classList.contains("collapsed"),
-                };
-              },
-              { nodeId: tree.windows[0].id, collapse }
-            );
-            assert.equal(elapsed.collapsed, collapse, `${leafCount} PiP 折叠状态未切换`);
-            pipValues[collapse ? "collapse" : "expand"].push(elapsed.ms);
+                if (leaves >= tree.leafCount) break;
+                await pipPage.mouse.move(2, 2);
+                await pipPage.waitForTimeout(5);
+              }
+              assert.equal(leaves, tree.leafCount, `${leafCount} PiP 目标子树完成契约未达成`);
+              const completeMs = await pipPage.evaluate(
+                (startedAt) => performance.now() - startedAt,
+                phase.startedAt
+              );
+              pipValues.expandFirst.push(phase.firstMs);
+              pipValues.expandComplete.push(completeMs);
+            }
           }
           entry.pip = {
             collapse: summarize(pipValues.collapse),
-            expand: summarize(pipValues.expand),
+            expandFirstFrame: summarize(pipValues.expandFirst),
+            expandComplete: summarize(pipValues.expandComplete),
           };
           console.log(
             `折叠基准(PiP) 合成 ${entry.syntheticLeafCount} / 总叶子 ${entry.renderedLeafCount}：` +
               `收起 p50/p95 ${entry.pip.collapse.p50Ms}/${entry.pip.collapse.p95Ms}ms；` +
-              `展开 ${entry.pip.expand.p50Ms}/${entry.pip.expand.p95Ms}ms`
+              `展开首帧 ${entry.pip.expandFirstFrame.p50Ms}/${entry.pip.expandFirstFrame.p95Ms}ms；` +
+              `展开完成 ${entry.pip.expandComplete.p50Ms}/${entry.pip.expandComplete.p95Ms}ms`
           );
           const closeWait = pipPage.waitForEvent("close", { timeout: 5000 }).catch(() => {});
           await pipPage.click("#btnPipClose");
@@ -457,7 +543,8 @@ async function main() {
           `折叠基准 合成 ${entry.syntheticLeafCount} / 背景 ${entry.ambientLeafCount} / 总叶子 ${entry.renderedLeafCount}：` +
             `整树 ${fullRender.lastRenderMs.toFixed(2)}ms/${domBefore} DOM；` +
             `收起 p50/p95 ${entry.collapse.p50Ms}/${entry.collapse.p95Ms}ms；` +
-            `展开 ${entry.expand.p50Ms}/${entry.expand.p95Ms}ms；` +
+            `展开首帧 ${entry.expandFirstFrame.p50Ms}/${entry.expandFirstFrame.p95Ms}ms；` +
+            `展开完成 ${entry.expandComplete.p50Ms}/${entry.expandComplete.p95Ms}ms；` +
             `最终 ${after.leaves} 总叶子/${after.domNodes} DOM`
         );
       }

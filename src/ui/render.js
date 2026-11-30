@@ -148,6 +148,43 @@ function childrenInner(m, parentId, opts, depth) {
   return out;
 }
 
+// 2026-12-01 大子树分块展开（方案 A，docs/2026-12-01_EXPAND_PERF_PLAN.md）：
+// 子树叶子计数——纯索引遍历，无 HTML 构建，用于分块阈值判断。
+export function subtreeLeafCount(index, nodeId) {
+  let total = 0;
+  const queue = [nodeId];
+  while (queue.length) {
+    const pid = queue.shift();
+    total += (index.tabsByParent.get(pid) || []).length;
+    for (const g of index.groupsByParent.get(pid) || []) queue.push(g.id);
+  }
+  return total;
+}
+
+// 分块展开的单层浅渲染：直属分组容器（展开子分组的子树暂置空占位，由后续块填充）
+// + 前 maxTabs 个直属标签。分组在前、标签在后，与 childrenInner 输出顺序一致。
+export function renderChildrenLevel(m, parentId, opts, depth, maxTabs = Infinity) {
+  const index = opts.index || buildRenderIndex(m);
+  let out = "";
+  for (const g of index.groupsByParent.get(parentId) || []) {
+    out += containerOpen(g, opts, depth);
+    out += `<div class="node-children"></div>`;
+    out += `</div>`;
+  }
+  const tabs = index.tabsByParent.get(parentId) || [];
+  for (const t of tabs.slice(0, maxTabs)) out += leafRow(t, opts);
+  return out;
+}
+
+// 分块展开的后续标签片：追加到对应容器 .node-children 末尾。
+export function renderTabsSlice(m, parentId, opts, start, end) {
+  const index = opts.index || buildRenderIndex(m);
+  const tabs = index.tabsByParent.get(parentId) || [];
+  let out = "";
+  for (const t of tabs.slice(start, end)) out += leafRow(t, opts);
+  return out;
+}
+
 // 窗口 / 分组容器节点开始（原型：node-row(tri + 名称 + 复制整窗/整组)）
 function containerOpen(n, opts, depth) {
   const dim = opts.openIds && !opts.openIds.has(n.id) ? " dimmed" : "";
