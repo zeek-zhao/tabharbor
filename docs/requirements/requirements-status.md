@@ -45,13 +45,22 @@
 | F-22 | 恢复回原父原位 / 兜底父 | `trash-op.js` `restoreEntry` | 原父在回原位；否则首个可用分组/新建默认 | 已验证 | 11_trash；E2E 12 | 恢复不自动重开网页（用户双击/Enter 打开） |
 | F-23 | 彻底删除 | `trash-op.js` `purgeEntry` | 条目移除不可恢复 | 已验证 | 11_trash；E2E 12 | — |
 
-## 4. 菜单与行内交互（2026-11-24 收敛定稿）
+## 4. 菜单与行内交互（2026-11-24 定稿；2026-11-30 右键收敛增量）
 
 | ID | 功能 | 源码 | 验收标准 | 状态 | 测试 | 限制 |
 | --- | --- | --- | --- | --- | --- | --- |
-| F-30 | 右键菜单收敛 | `src/ui/menu.js` | 叶子仅「删除到回收站」；组/窗各 3 项（打开/关闭/删除） | 已验证 | 08_menu（10 场景） | **备注右键入口已移除** |
-| F-31 | 行内按钮 | `src/ui/render.js` | 复制 ⧉ + 行尾铅笔重命名 + ✕ 仅已开常显 | 已验证 | 06/17 feature；E2E 8 | **`.open-x` 打开按钮已移除**（双击/Enter/右键打开） |
+| F-30 | 容器右键菜单移除 | `src/ui/menu.js`、`src/ui/shell.js` | 窗口/分组不显示自定义右键菜单；叶子右键仍阻止浏览器原生菜单 | 已验证 | 08_menu；02_shell；E2E PiP 同源检查 | 容器操作由行内按钮提供 |
+| F-31 | 容器行内动作 | `src/ui/render.js`、`src/ui/shell.js` | 添加标签→添加分组→打开后代→关闭已开后代→复制→重命名→删除；空操作禁用，按钮具备 aria-label 与防冒泡 | 已验证 | 08_menu；E2E 主壳/PiP 树交互 | 删除复用回收站；整组开/关复用 tabs-op |
+| F-33 | 回收站清空入口 | `src/sidebar/sidebar.html`、`src/window/window.html`、`src/ui/shell.js` | 清空按钮位于弹窗 header 左侧，保留空态禁用、二次确认、3 秒复位 | 已验证 | 45_2026_11_29_trash_keymap_repository；E2E 两步确认/空态 | sidebar/window 共用行为控制器 |
+| F-34 | 主页原生音乐播放器视图 | `src/home/home.html`、`src/home/home.js`、`src/home/home.css`、`src/core/homepage.js` | 支持 Mini/Normal、列表显隐、歌词区域；sourceUrl/license/licenseUrl/lrc 可选且安全规范化，旧配置可读 | BDD 已验证 | 33_external_music 源码/结构契约；E2E 本轮未逐项覆盖音乐交互 | 无逐条核验的曲目许可与直链，因此不预置外部曲目 |
 | F-32 | 状态图标 | `render.js` | favicon 高亮/灰度表达打开态，无独立圆点 | 已验证 | 06_visual；E2E N3 | **独立状态圆点已废弃** |
+
+### 2026-11-30 执行记录：右键收敛、回收站入口与主页音乐视图
+
+- 右键菜单与容器行内动作按 F-30/F-31 更新；主壳与 PiP 共用动作分派，窗口/分组自定义右键菜单不再渲染。
+- 清空回收站按钮移到 sidebar/window 弹窗 header 左侧；原有空态禁用、两步确认、3 秒超时复位逻辑未改。
+- 主页播放器继续使用原生 `<audio>`；新增 Mini/Normal、列表显隐、歌词展示位及可选曲目来源/许可元数据。没有确认可直接分发的曲目直链与许可，故未添加内置音频。
+- 验收证据：`npm test` 409/409 + 样例校验通过；`npm run test:e2e` 真实 Chromium 全部场景通过；约束、合规、对比度、格式门禁通过。详细记录见计划 `/docs/2026-11-30_RIGHTCLICK_TRASH_APLAYER_PLAN.md`。
 
 ## 5. 设置 / 备份 / 导入导出 / 主页
 

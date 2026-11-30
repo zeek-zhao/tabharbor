@@ -202,6 +202,36 @@
 .home-music-track.needs-reselect .t {
   color: var(--fg2);
 }
+/* APlayer-inspired view controls: compact/standard, optional queue and lyrics surfaces. */
+.home-music-view-controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+}
+.home-music-card.is-mini #homeMusicPlayer .home-music-progress,
+.home-music-card.is-mini #homeMusicPlayer .home-music-controls,
+.home-music-card.is-mini .home-music-playlists,
+.home-music-card.is-mini #homeMusicTracks,
+.home-music-card.is-mini #homeMusicLyrics {
+  display: none !important;
+}
+.home-music-card.is-mini .home-music-now {
+  flex-direction: row;
+  align-items: center;
+}
+.home-music-card.is-mini .home-music-meta {
+  overflow: hidden;
+}
+.home-music-lyrics {
+  max-height: 120px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  text-align: center;
+  padding: 8px;
+  border-top: 1px solid var(--border);
+}
+
 /* 隐藏的文件选择器：只用按钮触发，不参与布局。 */
 .home-file-input {
   display: none;

@@ -137,6 +137,37 @@
           <section id="homeMusicCard" class="home-music-card" hidden>
             <div class="home-sites-head">
               <span class="home-sites-title">音乐播放器</span>
+              <span class="home-music-view-controls"
+                ><button
+                  id="homeMusicMini"
+                  class="home-mini"
+                  type="button"
+                  aria-label="切换迷你播放器"
+                >
+                  Mini</button
+                ><button
+                  id="homeMusicNormal"
+                  class="home-mini"
+                  type="button"
+                  aria-label="切换标准播放器"
+                >
+                  Normal</button
+                ><button
+                  id="homeMusicListToggle"
+                  class="home-mini"
+                  type="button"
+                  aria-label="显示或隐藏曲目列表"
+                >
+                  列表</button
+                ><button
+                  id="homeMusicLyricsToggle"
+                  class="home-mini"
+                  type="button"
+                  aria-label="显示或隐藏歌词"
+                >
+                  歌词
+                </button></span
+              >
               <button id="homeMusicOpen" class="home-mini" type="button" title="在新标签打开外链">
                 外链兜底打开
               </button>
@@ -144,7 +175,9 @@
             <!-- 2026-11-28 四轮复核 P1-1：启用音乐但无本地曲目且无外链时的空状态——
                  卡片可见且添加入口可达，第一条本地曲目不再只能靠导入配置进入。 -->
             <div id="homeMusicEmpty" class="home-music-empty" hidden>
-              <span class="home-music-empty-text">音乐已启用：添加本地曲目或配置外链后在此播放</span>
+              <span class="home-music-empty-text"
+                >音乐已启用：添加本地曲目或配置外链后在此播放</span
+              >
               <button id="homeMusicEmptyAdd" class="home-mini" type="button">+ 添加曲目</button>
               <button id="homeMusicEmptyPick" class="home-mini" type="button">选择本地音频</button>
               <button id="homeMusicEmptyCfg" class="home-mini" type="button">配置外链</button>
@@ -158,55 +191,70 @@
                   <span id="homeMusicTitle" class="home-music-title">未选择曲目</span>
                   <span id="homeMusicArtist" class="home-music-artist"></span>
                 </div>
-              <div class="home-music-progress">
-                <span id="homeMusicCur" class="home-music-time">00:00</span>
-                <input
-                  id="homeMusicSeek"
-                  class="home-music-seek"
-                  type="range"
-                  min="0"
-                  max="100"
-                  value="0"
-                  aria-label="播放进度"
-                />
-                <span id="homeMusicDur" class="home-music-time">00:00</span>
+                <div class="home-music-progress">
+                  <span id="homeMusicCur" class="home-music-time">00:00</span>
+                  <input
+                    id="homeMusicSeek"
+                    class="home-music-seek"
+                    type="range"
+                    min="0"
+                    max="100"
+                    value="0"
+                    aria-label="播放进度"
+                  />
+                  <span id="homeMusicDur" class="home-music-time">00:00</span>
+                </div>
+                <div class="home-music-controls">
+                  <button
+                    id="homeMusicLoop"
+                    class="home-mini"
+                    type="button"
+                    title="循环：关/全部/单曲"
+                  >
+                    ↻ 关
+                  </button>
+                  <button id="homeMusicPrev" class="home-mini" type="button" title="上一首">
+                    ⏮
+                  </button>
+                  <button
+                    id="homeMusicPlay"
+                    class="home-mini home-music-play"
+                    type="button"
+                    title="播放/暂停"
+                  >
+                    ▶
+                  </button>
+                  <button id="homeMusicNext" class="home-mini" type="button" title="下一首">
+                    ⏭
+                  </button>
+                  <button id="homeMusicShuffle" class="home-mini" type="button" title="随机">
+                    ⤨
+                  </button>
+                  <button id="homeMusicMute" class="home-mini" type="button" title="静音">
+                    🔊
+                  </button>
+                  <input
+                    id="homeMusicVol"
+                    class="home-music-vol"
+                    type="range"
+                    min="0"
+                    max="100"
+                    value="80"
+                    aria-label="音量"
+                  />
+                </div>
               </div>
-              <div class="home-music-controls">
-                <button
-                  id="homeMusicLoop"
-                  class="home-mini"
-                  type="button"
-                  title="循环：关/全部/单曲"
-                >
-                  ↻ 关
-                </button>
-                <button id="homeMusicPrev" class="home-mini" type="button" title="上一首">⏮</button>
-                <button
-                  id="homeMusicPlay"
-                  class="home-mini home-music-play"
-                  type="button"
-                  title="播放/暂停"
-                >
-                  ▶
-                </button>
-                <button id="homeMusicNext" class="home-mini" type="button" title="下一首">⏭</button>
-                <button id="homeMusicShuffle" class="home-mini" type="button" title="随机">
-                  ⤨
-                </button>
-                <button id="homeMusicMute" class="home-mini" type="button" title="静音">🔊</button>
-                <input
-                  id="homeMusicVol"
-                  class="home-music-vol"
-                  type="range"
-                  min="0"
-                  max="100"
-                  value="80"
-                  aria-label="音量"
-                />
+              <div id="homeMusicTracks" class="home-music-tracks"></div>
+              <div
+                id="homeMusicLyrics"
+                class="home-music-lyrics"
+                hidden
+                aria-live="polite"
+                data-testid="music-lyrics"
+              >
+                暂无歌词
               </div>
-            </div>
-            <div id="homeMusicTracks" class="home-music-tracks"></div>
-            <button id="homeMusicAddTrack" class="home-mini" type="button">+ 添加曲目</button>
+              <button id="homeMusicAddTrack" class="home-mini" type="button">+ 添加曲目</button>
             </div>
             <div id="homeMusicFrame" class="home-music-frame"></div>
             <button id="homeMusicFallback" class="home-mini hidden" type="button">
@@ -444,7 +492,9 @@
               <span class="home-sites-title">公开候选音源</span>
               <div id="musicSuggestions" class="home-music-suggestion-list"></div>
               <p class="home-hint">
-                默认不接入 Spotify / 网易云 / YouTube / 热门 SoundCloud 版权曲目；候选来源的许可与嵌入限制请逐首核对。本地音频优先使用可公开访问的 https 直链，不承诺读取任意本地文件路径永久播放。
+                默认不接入 Spotify / 网易云 / YouTube / 热门 SoundCloud
+                版权曲目；候选来源的许可与嵌入限制请逐首核对。本地音频优先使用可公开访问的 https
+                直链，不承诺读取任意本地文件路径永久播放。
               </p>
             </div>
           </section>

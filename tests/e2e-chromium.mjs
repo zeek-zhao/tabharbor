@@ -823,7 +823,7 @@ try {
   await win.click("#btnPip");
   const pipPage = await waitPipPage();
   assert.ok(pipPage, "置顶 PiP 浮窗未打开（D5）");
-  // 2026-11-24 PiP 复用审计：页脚（快捷键/指南/反馈）、弹窗、右键菜单与主页面同源
+  // 2026-11-24 PiP 复用审计：页脚（快捷键/指南/反馈）、弹窗与主页面同源；容器右键菜单已移除
   const pipConsistency = await pipPage.evaluate(() => ({
     footer: !!document.querySelector("#footer .footer-actions"),
     keys: !!document.querySelector("#footer #btnKeys"),
@@ -844,7 +844,7 @@ try {
       "modalEdit",
       "modalNew",
     ].every((id) => !!document.querySelector("#" + id)),
-    ctxMenu: !!document.querySelector("#ctxMenu"),
+    ctxMenu: !document.querySelector("#ctxMenu"),
     noFab: !document.querySelector(".fab-github"),
     noOldPipCtx: !document.querySelector("#pipCtxMenu"),
   }));
@@ -857,7 +857,7 @@ try {
     "PiP 页脚反馈锚点缺失或不在指南右侧"
   );
   assert.ok(pipConsistency.modals, "PiP 弹窗未与独立窗口一致");
-  assert.ok(pipConsistency.ctxMenu, "PiP 右键菜单容器缺失");
+  assert.ok(pipConsistency.ctxMenu, "PiP 仍残留自定义右键菜单容器");
   assert.ok(pipConsistency.noFab && pipConsistency.noOldPipCtx, "PiP 仍有旧 FAB/旧 pipCtxMenu");
   // 指南弹窗内容已填充（共享 GUIDE_HTML）
   await pipPage.click("#btnGuide");

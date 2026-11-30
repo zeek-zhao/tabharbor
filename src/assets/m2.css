@@ -773,11 +773,9 @@ body {
 .mini-btn.danger {
   color: var(--warn);
 }
-/* 2026-11-29 AI 任务（阶段 A）：回收站一键清空——底部操作区 / 空态禁用 / 两步确认态 */
-.trash-foot {
-  display: flex;
-  justify-content: flex-end;
-  padding: 0 14px 12px;
+/* 回收站清空按钮已移至弹窗 header 左侧；状态仍由共享控制器维护。 */
+#modalTrash > .modal > header #trashPurgeAll {
+  margin-right: auto;
 }
 .mini-btn:disabled {
   opacity: 0.45;

@@ -1473,8 +1473,17 @@ step("那么", "窗口 {} 的行有新建标签按钮", (title) => {
 const rowSliceOf = (title) => {
   const id = (ctx.named[title] || findAnyByTitle(title)).id;
   const pos = ctx.html.indexOf(`data-id="${id}"`);
-  // 行内含两个 14px SVG 加号 + 复制图标，片段取长些以覆盖完整 row-ops
-  return pos < 0 ? "" : ctx.html.slice(pos, pos + 1800);
+  // 取当前容器的完整顶层 HTML（包括嵌套子树），确保 row-ops 在该节点范围内。
+  if (pos < 0) return "";
+  const kind = (ctx.named[title] || findAnyByTitle(title)).kind;
+  if (kind === "group") {
+    const nextGroup = ctx.html.indexOf('class="node node-group', pos + 1);
+    const nextWindow = ctx.html.indexOf('class="node node-window', pos + 1);
+    const end = [nextGroup, nextWindow].filter((i) => i >= 0).sort((a, b) => a - b)[0] ?? -1;
+    return ctx.html.slice(pos, end < 0 ? undefined : end);
+  }
+  const nextWindow = ctx.html.indexOf('class="node node-window', pos + 1);
+  return ctx.html.slice(pos, nextWindow < 0 ? undefined : nextWindow);
 };
 step("那么", "节点 {} 的行有添加标签加号", (title) => {
   const slice = rowSliceOf(title);
@@ -3371,28 +3380,44 @@ step("那么", "加密快照错密码恢复被拒绝", async () => {
   }
   if (!threw) throw new Error("错密码未被拒绝");
 });
-// 2026-11-24 行内按钮审计：精确顺序 + 无打开按钮 + 容器无批量图标 + 透明样式（静态）
+// 2026-11-30 行内按钮审计：精确顺序 + 容器批量动作 + 透明样式（静态）
 step("那么", "重命名按钮位于行尾且并入统一透明样式", () => {
   const render = repoFile("src/ui/render.js");
   const css = repoFile("src/assets/m2.css");
-  if (render.includes("open-x") || render.includes('data-act="open"'))
+  if (/class="open-x(?:\s|\")/.test(render) || /data-act="open"(?:\s|>)/.test(render))
     throw new Error("render.js 仍含叶子打开按钮");
   if (render.includes("const OI")) throw new Error("render.js 仍含 OI 打开三角常量");
-  // 容器行从左到右精确 = addTab → addGroup → copy → rename（重命名最右）
+  // 容器行从左到右精确 = addTab → addGroup → openAll → closeAll → copy → rename → trash
   const cont = render.slice(
     render.indexOf("function containerOpen"),
     render.indexOf("function leafRow")
   );
   const contReturn = cont.indexOf('return `<div class="node');
   const contRow = cont.slice(contReturn);
-  for (const v of ["${addTab}", "${addGroup}", "${copy}", "${rename}"]) {
+  for (const v of [
+    "${addTab}",
+    "${addGroup}",
+    "${openAll}",
+    "${closeAll}",
+    "${copy}",
+    "${rename}",
+    "${trash}",
+  ]) {
     if (!contRow.includes(v)) throw new Error(`容器行缺 ${v}`);
   }
-  const cPos = ["${addTab}", "${addGroup}", "${copy}", "${rename}"].map((v) => contRow.indexOf(v));
-  if (!(cPos[0] < cPos[1] && cPos[1] < cPos[2] && cPos[2] < cPos[3]))
-    throw new Error("容器行顺序应为 add-tab → add-group → copy → rename");
-  if (contRow.includes("open-all") || contRow.includes("close-all"))
-    throw new Error("容器行不应有打开全部/关闭全部图标");
+  const cPos = [
+    "${addTab}",
+    "${addGroup}",
+    "${openAll}",
+    "${closeAll}",
+    "${copy}",
+    "${rename}",
+    "${trash}",
+  ].map((v) => contRow.indexOf(v));
+  if (!cPos.every((pos, i) => pos >= 0 && (i === 0 || cPos[i - 1] < pos)))
+    throw new Error(
+      "容器行顺序应为 add-tab → add-group → open-all → close-all → copy → rename → trash"
+    );
   // 叶子行包入 .row-ops，从左到右精确 = closeBtn → copyBtn → renameBtn（重命名最右）
   const leaf = render.slice(render.indexOf("function leafRow"));
   const leafRow = leaf.indexOf('return `<div class="leaf');
@@ -3518,8 +3543,9 @@ step("那么", "叶子行尾有垃圾桶按钮且右键无删除入口且 Delete
   // 右键菜单：2026-11-27 复核 P0-1 彻底禁用——叶子模板为空、双宿主 contextmenu 对叶子空操作。
   const leafMenu = menu.menuHtml("leaf");
   if (leafMenu.trim() !== "") throw new Error("叶子右键菜单模板应完全为空");
-  const ctxGuards = shellSrc.split('el.dataset.kind === "leaf"').length - 1;
-  if (ctxGuards < 2) throw new Error("主宿主与 PiP 未同时对叶子右键空操作");
+  const leafContextHandlers =
+    shellSrc.match(/contextmenu"\s*,\s*\(e\)\s*=>\s*\{[\s\S]{0,220}?closest\("\.leaf"\)/g) || [];
+  if (leafContextHandlers.length < 2) throw new Error("主宿主与 PiP 未同时对叶子右键空操作");
   // Delete 快捷键删除保留。
   if (!shellSrc.includes('e.key === "Delete"')) throw new Error("Delete 快捷键删除被移除");
 });
@@ -6882,6 +6908,199 @@ step("那么", "无用别名与旧键表常量已删除", () => {
   if (!render.includes("const FOLDER_PLUS")) throw new Error("FOLDER_PLUS 被误删");
   const shell = repoFile("src/ui/shell.js");
   if (shell.includes("const KEYS_TABLE = [")) throw new Error("静态键表未删除");
+});
+
+/* ========== 2026-11-30 右键收敛/回收站/APlayer 风格播放器契约（features/08,33,45）========== */
+step("那么", "三宿主不再绑定树节点自定义右键菜单", () => {
+  const shell = repoFile("src/ui/shell.js");
+  if (/ctxMenu\.innerHTML\s*=\s*menuHtml|ctxMenu\.classList\.add\(["']show["']\)/.test(shell))
+    throw new Error("主宿主或 PiP 仍展示树节点自定义右键菜单");
+  if ((shell.match(/contextmenu"\s*,\s*\(e\)\s*=>/g) || []).length < 2)
+    throw new Error("主宿主/PiP 尚未绑定叶子右键禁用处理");
+  for (const path of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
+    if (/id=["']ctxMenu["']/.test(repoFile(path))) throw new Error(`${path} 仍有自定义菜单节点`);
+  }
+});
+
+step("那么", "窗口与分组行内动作顺序为 添加标签添加分组打开关闭复制重命名删除", () => {
+  const render = repoFile("src/ui/render.js");
+  const start = render.indexOf("function containerOpen(");
+  const end = render.indexOf("// 标签叶子", start);
+  const block = render.slice(start, end);
+  const buttons = [...block.matchAll(/const (\w+) = `(<button[^`]+)`;/g)].map((m) => ({
+    name: m[1],
+    act: /data-act="([^"]+)"/.exec(m[2])?.[1],
+  }));
+  const returnStart = block.indexOf("return `");
+  const returnedHtml = block.slice(returnStart);
+  const expected = [
+    "add-tab",
+    "add-group-inline",
+    "open-all",
+    "close-all",
+    "copy",
+    "rename",
+    "trash",
+  ];
+  const returnedVars = [...returnedHtml.matchAll(/\$\{([^}]+)\}/g)].map((m) => m[1].trim());
+  const dynamicActs = returnedVars
+    .map((expression) => {
+      const variable = /^[\w-]+$/.test(expression) ? expression : null;
+      return buttons.find((button) => button.name === variable)?.act || null;
+    })
+    .filter(Boolean);
+  const declared = [...block.matchAll(/data-act="([^"]+)"/g)].map((m) => m[1]);
+  const renderedSequence = returnedVars
+    .map((expression) => buttons.find((button) => button.name === expression)?.act)
+    .filter(Boolean);
+  if (
+    JSON.stringify(dynamicActs) !== JSON.stringify(expected) ||
+    JSON.stringify(renderedSequence) !== JSON.stringify(expected)
+  )
+    throw new Error(
+      `容器行内动作定义=${declared.join(",")}，模板顺序=${renderedSequence.join(",")}，目标=${expected.join(",")}`
+    );
+  if (!block.includes('data-kind="${n.kind}"') || !block.includes("disabled"))
+    throw new Error("容器动作未包含类型/禁用状态契约");
+});
+
+step("那么", "容器行内动作按钮均有 aria 标签", () => {
+  const render = repoFile("src/ui/render.js");
+  const start = render.indexOf("function containerOpen(");
+  const end = render.indexOf("// 标签叶子", start);
+  const block = render.slice(start, end);
+  const buttons = [...block.matchAll(/<button[^>]*data-act="([^"]+)"[^>]*>/g)];
+  if (buttons.length !== 7) throw new Error(`容器行内按钮数=${buttons.length} ≠ 7`);
+  if (buttons.some((m) => !/aria-label=/.test(m[0])))
+    throw new Error("存在缺少 aria-label 的容器按钮");
+});
+
+step("那么", "容器行内按钮点击不会触发行折叠", () => {
+  const shell = repoFile("src/ui/shell.js");
+  const mainDelegate = shell.slice(
+    shell.indexOf('body.addEventListener("click", async (e) =>'),
+    shell.indexOf(
+      "// ---- #30 右键菜单",
+      shell.indexOf('body.addEventListener("click", async (e) =>')
+    )
+  );
+  const pipDelegateStart = shell.indexOf("// 树交互：点击");
+  const pipDelegate = shell.slice(
+    pipDelegateStart,
+    shell.indexOf('body?.addEventListener("dblclick"', pipDelegateStart)
+  );
+  for (const [label, delegate] of [
+    ["主宿主", mainDelegate],
+    ["PiP", pipDelegate],
+  ]) {
+    if (!delegate.includes("stopPropagation()"))
+      throw new Error(`${label}行内动作缺少阻止冒泡保护`);
+    for (const act of [
+      "add-tab",
+      "add-group-inline",
+      "open-all",
+      "close-all",
+      "copy",
+      "rename",
+      "trash",
+    ])
+      if (!delegate.includes(`data-act=\"${act}\"`) && !delegate.includes(act))
+        throw new Error(`${label}未处理${act}`);
+  }
+});
+
+step("那么", "打开按钮在没有后代标签时禁用", () => {
+  const render = repoFile("src/ui/render.js");
+  const start = render.indexOf("function containerOpen(");
+  const end = render.indexOf("// 标签叶子", start);
+  const block = render.slice(start, end);
+  if (
+    !block.includes("openCount") ||
+    !block.includes("openDisabled") ||
+    !block.includes("open-all") ||
+    !block.includes("disabled")
+  )
+    throw new Error("打开按钮未基于后代标签数生成禁用态");
+});
+
+step("那么", "关闭按钮在没有已打开后代标签时禁用", () => {
+  const render = repoFile("src/ui/render.js");
+  const start = render.indexOf("function containerOpen(");
+  const end = render.indexOf("// 标签叶子", start);
+  const block = render.slice(start, end);
+  if (!block.includes("closeCount") || !block.includes("close-all") || !block.includes("disabled"))
+    throw new Error("关闭按钮未基于已打开后代标签数生成禁用态");
+});
+
+step("那么", "两套壳页面回收站清空按钮位于 header 左侧且不在 footer", () => {
+  for (const path of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
+    const html = repoFile(path);
+    const modal = html.slice(html.indexOf('id="modalTrash"'));
+    const head = modal.slice(0, modal.indexOf("</header>"));
+    const foot = modal.match(/<footer[^>]*>[\s\S]*?<\/footer>/)?.[0] || "";
+    if (!head.includes('id="trashPurgeAll"')) throw new Error(`${path} header 缺少清空按钮`);
+    if (foot.includes('id="trashPurgeAll"')) throw new Error(`${path} footer 仍含清空按钮`);
+  }
+});
+
+step("那么", "空态禁用且两步确认三秒超时与清空刷新逻辑保留", () => {
+  const shell = repoFile("src/ui/shell.js");
+  for (const needle of [
+    "btn.disabled = !n",
+    "trashPurgeArmed = true",
+    "setTimeout(() => resetTrashPurge(), 3000)",
+    "trashOp.purgeAllEntries(m)",
+    "await store.saveModel(m)",
+    "renderTrashList(h)",
+  ]) {
+    if (!shell.includes(needle)) throw new Error(`回收站清空逻辑缺少：${needle}`);
+  }
+});
+
+step("那么", "音乐播放器支持 mini normal 模式和列表显隐折叠", () => {
+  const home = repoFile("src/home/home.js");
+  if (
+    !home.includes("homeMusicMini") ||
+    !home.includes("homeMusicListToggle") ||
+    !home.includes("homeMusicLyricsToggle")
+  )
+    throw new Error("音乐播放器缺少 mini/list/lyrics 控件");
+});
+
+step("那么", "当前曲目歌词区域可显示歌词或空态", () => {
+  const home = repoFile("src/home/home.js");
+  const html = repoFile("src/home/home.html");
+  if (!home.includes("homeMusicLyrics") || !html.includes("暂无歌词"))
+    throw new Error("播放器歌词区域或空态文案缺失");
+});
+
+step("那么", "音乐曲目保留来源作者许可链接歌词字段且旧配置兼容", () => {
+  const hp = repoFile("src/core/homepage.js");
+  const start = hp.indexOf("export function normalizeMusicLocal(");
+  const end = hp.indexOf("/**", start + 10);
+  const block = hp.slice(start, end < 0 ? undefined : end);
+  for (const field of ["sourceUrl", "license", "licenseUrl", "lrc"])
+    if (!block.includes(field)) throw new Error(`曲目规范化缺少 ${field}`);
+  const normalize = hp.slice(
+    hp.indexOf("export function normalizeMusic(raw)"),
+    hp.indexOf("export function normalizeMusicLocal(")
+  );
+  if (!normalize.includes("normalizeMusicLocal(src.local)"))
+    throw new Error("旧配置未走规范化兼容路径");
+});
+
+step("那么", "曲目许可缺失时标注待核对且不预置未经核验音源", () => {
+  const home = repoFile("src/home/home.js");
+  const hp = repoFile("src/core/homepage.js");
+  if (!home.includes("许可待核对")) throw new Error("缺少许可待核对 UI 提示");
+  const candidatesStart = hp.indexOf("export const MUSIC_CANDIDATES = [");
+  const candidatesEnd = hp.indexOf("// 候选来源 →", candidatesStart);
+  const candidates = hp.slice(candidatesStart, candidatesEnd);
+  if (
+    /\btracks?\s*:\s*\[/.test(candidates) ||
+    /\burl\s*:\s*`\$\{P\}[^`]+\.(?:mp3|ogg|wav)(?:\?|`)/i.test(candidates)
+  )
+    throw new Error("公开候选中出现未经核验的音频直链/曲目队列");
 });
 
 /* ========== 2026-11-29 复核（9ce854a）：阶段 A–E 修复（features/46）========== */

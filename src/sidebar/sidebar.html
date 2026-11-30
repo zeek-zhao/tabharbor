@@ -516,15 +516,14 @@
     <div id="modalTrash" class="mask" hidden>
       <div class="modal wide">
         <header>
+          <button id="trashPurgeAll" class="mini-btn danger" type="button" disabled>
+            清空回收站
+          </button>
           <h3>回收站</h3>
           <button class="x tbtn" data-modal-close="modalTrash" type="button">✕</button>
         </header>
         <div class="content" id="trashList"></div>
-        <footer class="trash-foot">
-          <button id="trashPurgeAll" class="mini-btn danger" type="button" disabled>
-            清空回收站
-          </button>
-        </footer>
+        <footer class="trash-foot"></footer>
       </div>
     </div>
 
@@ -584,7 +583,6 @@
       </div>
     </div>
 
-    <div id="ctxMenu" class="ctx-menu"></div>
     <div id="toast" class="toast"></div>
     <script type="module" src="../ui/shell.js"></script>
   </body>

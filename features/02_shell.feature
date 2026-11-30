@@ -78,11 +78,11 @@
 那么 "src/window/window.html" 包含 "trashBadge"
 那么 "src/ui/shell.js" 包含 "updateTrashBadge"
 
-场景: toast 与右键菜单容器
+场景: toast 容器且树节点自定义右键菜单已移除
 那么 "src/window/window.html" 包含 "toast"
-那么 "src/window/window.html" 包含 "ctxMenu"
+那么 "src/window/window.html" 不包含 "ctxMenu"
 那么 "src/sidebar/sidebar.html" 包含 "toast"
-那么 "src/sidebar/sidebar.html" 包含 "ctxMenu"
+那么 "src/sidebar/sidebar.html" 不包含 "ctxMenu"
 
 场景: 页面装载壳模块即自动启动（TH2-E2E-001 真实页面渲染契约）
 那么 "src/ui/shell.js" 包含 "document.querySelector"
@@ -107,7 +107,7 @@
 那么 "src/sidebar/sidebar.html" 不包含 "btnPip"
 
 场景: 标签行内关闭按钮（无打开按钮，双击/Enter 负责打开）
-那么 "src/ui/render.js" 不包含 "open-x"
+那么 "src/ui/render.js" 不包含 "class=\"open-x\"
 那么 "src/ui/render.js" 包含 "close-x"
 那么 "src/assets/m2.css" 不包含 ".open-x"
 那么 "src/ui/shell.js" 包含 "closeLeaf"

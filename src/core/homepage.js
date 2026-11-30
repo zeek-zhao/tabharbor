@@ -725,6 +725,10 @@ export function normalizeMusicLocal(raw) {
         // 本地文件名（用于刷新后提示「需重新选择」与重新选择时比对）。
         fileName: isFile ? String(t.fileName || "").slice(0, 200) : "",
         cover: normalizeMusicUrl(t.cover) || "",
+        sourceUrl: normalizeMusicUrl(t.sourceUrl) || "",
+        license: String(t.license || "").slice(0, 160),
+        licenseUrl: normalizeMusicUrl(t.licenseUrl) || "",
+        lrc: String(t.lrc || "").slice(0, 20000),
         duration: Number.isFinite(Number(t.duration)) ? Math.max(0, Number(t.duration)) : 0,
       };
     })
@@ -759,6 +763,9 @@ export function normalizeMusicLocal(raw) {
     shuffle: src.shuffle === true,
     volume: Number.isFinite(vol) ? Math.max(0, Math.min(1, vol)) : 0.8,
     muted: src.muted === true,
+    playerMode: src.playerMode === "mini" ? "mini" : "normal",
+    trackListHidden: src.trackListHidden === true,
+    lyricsVisible: src.lyricsVisible === true,
   };
 }
 

@@ -41,7 +41,6 @@ import {
   leafByTabId,
 } from "../core/model.js";
 import { conversionRule, kindByMembership, rejection } from "../core/levels.js";
-import { menuHtml } from "./menu.js";
 
 // FR-045/054：主题解析——仅接受 light，其余（含缺省）一律深色
 export function themeOf(settings) {
@@ -118,7 +117,7 @@ const TOOL_SVG = {
 // 2026-11-24 PiP 复用审计（第一步：共享视图骨架）——
 // PiP 窗口无法被顶层导航到 window.html（Chrome Document PiP「cannot be navigated」），
 // 因此直接克隆宿主文档已渲染的骨架 DOM（#side + 弹窗 + 菜单 + toast）注入 PiP 空白文档。
-// 骨架唯一来源 = 当前独立窗口自身，页脚（快捷键/指南/反馈）、快捷栏、弹窗、右键菜单、toast
+// 骨架唯一来源 = 当前独立窗口自身，页脚（快捷键/指南/反馈）、快捷栏、弹窗与 toast
 // 与主页面天然一致，不再手写 PIP_HTML；无网络请求（C11 出站红线）。
 // mode 只控制少量差异：PiP 用紧凑标题栏 + 取消置顶按钮、隐藏「置顶」按钮、清空动态树。
 function buildShellSkeleton(mode = "pip") {
@@ -132,7 +131,6 @@ function buildShellSkeleton(mode = "pip") {
     "#modalGuide",
     "#modalEdit",
     "#modalNew",
-    "#ctxMenu",
     "#toast",
   ]) {
     const el = document.querySelector(sel);
@@ -168,9 +166,9 @@ function buildShellSkeleton(mode = "pip") {
 const GUIDE_HTML = `
 <ol>
   <li><b>双击打开：</b>双击标签即在浏览器打开（无行内「打开」按钮）；行内复制图标一键复制，末尾 X 关闭网页（仅已打开叶子显示、常显不悬停）。</li>
-  <li><b>行内加号（U2）：</b>窗口行与分组行右侧常显两个加号——「页面 +」添加标签、「文件夹 +」添加分组（窗口行建分组、分组行建子组）；空名称不创建。</li>
-  <li><b>整组操作：</b>分组 / 窗口行内复制图标一键复制整组 / 整窗；右键可打开整组、关闭整组、删除整组。</li>
-  <li><b>重命名与删除（2026-11-27）：</b>行尾铅笔按钮统一重命名标签 / 分组 / 窗口；标签行尾垃圾桶按钮删除到回收站（标签右键已彻底禁用，Delete 快捷键保留）；复制走行内复制按钮——添加标签/分组走行尾加号，改名走行尾铅笔；删除项进入回收站并同步按 tabId 关闭对应浏览器网页（容器删除关闭整个子树），可从工具栏回收站恢复。</li>
+  <li><b>行内加号（U2）：</b>窗口行与分组行右侧常显两个加号——「页面 +」添加标签、「文件夹 +」添加分组（窗口行建分组、分组行建子组）；空名称不创建。容器行还提供打开、关闭、复制、重命名和移入回收站操作。</li>
+  <li><b>整组操作：</b>窗口与分组行内依次提供添加标签、添加分组、打开后代标签、关闭已打开后代标签、复制、重命名和移入回收站；行内操作不再依赖节点右键菜单。</li>
+  <li><b>重命名与删除（2026-11-27）：</b>行尾铅笔按钮统一重命名标签 / 分组 / 窗口；标签和容器行尾垃圾桶按钮移入回收站；叶子右键仍被禁用，Delete 快捷键保留。删除项进入回收站并同步按 tabId 关闭对应浏览器网页（容器删除关闭整个子树），可从工具栏回收站恢复。清空回收站按钮位于回收站标题左侧，仍需两步确认且确认窗口 3 秒后复位。</li>
   <li><b>导入与备份（U5/U6/Q2）：</b>只保留一个「导入数据」按钮，放入文件后按内容自动识别 JSON 快照 / HTML 书签 / 主页配置 / 加密备份（不看后缀、不弹格式选项）。备份在本地与 GitHub 两张卡片里「先配置、后确认」：本地备份填密码后确认；GitHub 备份先「保存并校验配置」再单独「确认备份」。两者均为加密完整快照（含书签+回收站+设置+主页配置），密码不保存；另有独立「导出 HTML」明文书签导出。</li>
   <li><b>双向拖拽：</b>标签拖到其他组，或拖到顶部空白区升级为独立窗口；组拖到其他组（子组）或空白区升为独立窗口；窗口拖到另一窗口内降级为子组。</li>
   <li><b>状态颜色：</b>不再用状态圆点；标签前缀 favicon 打开时彩色高亮、关闭时灰度（无图标用通用兜底图标同样着色）；组内有任一打开标签则组亮色、全关则灰色；窗口同理。</li>
@@ -291,20 +289,12 @@ export async function bootShell(root) {
     await import("./render.js");
 
   // ===== 合并审计 P1-2（2026-11-24）：宿主上下文（主页面 / PiP 各一份）=====
-  // 状态栏、toast、弹窗输入框、右键菜单都按宿主文档隔离；核心数据动作共享闭包，
+  // 状态栏、toast、弹窗输入框按宿主文档隔离；核心数据动作共享闭包，
   // 只把「宿主 DOM 读写」下沉到 host。say/toast 广播到所有存活宿主，
   // 因此无论从哪个宿主触发操作，两个宿主都看到一致反馈（PiP 内不再看不到结果）。
   let pipHost = null; // PiP 打开时赋值（见下方 pipBtn 逻辑）
-  const mainHost = {
-    doc: document,
-    root,
-    body,
-    status: root.querySelector("#dataStatus"),
-    toastEl: root.querySelector("#toast"),
-    ctxMenu: root.querySelector("#ctxMenu"),
-    toastTimer: 0,
-    view: null, // 主页面视图态用 bootShell 闭包变量（collapsed/selectedId/searchQ）
-  };
+  let mainHost = null;
+  let mainState = null;
   const allHosts = () => [mainHost, pipHost].filter(Boolean);
   const toast = (text) => {
     for (const h of allHosts()) {
@@ -335,6 +325,41 @@ export async function bootShell(root) {
   let searchQ = "";
   // R7 / 2026-11-24 PiP 复用：PiP 控制器视图态（selected/collapsed/searchQ 各自持有；
   // openIds/favicons 由 refreshOpen→applyOpenState 从共享派生态同步）。
+  mainState = {
+    get openIds() {
+      return openIds;
+    },
+    get favicons() {
+      return favicons;
+    },
+    get collapsed() {
+      return collapsed;
+    },
+    set collapsed(value) {
+      collapsed = value;
+    },
+    get selectedId() {
+      return selectedId;
+    },
+    set selectedId(value) {
+      selectedId = value;
+    },
+    get searchQ() {
+      return searchQ;
+    },
+    set searchQ(value) {
+      searchQ = value;
+    },
+  };
+  mainHost = {
+    doc: document,
+    root,
+    body,
+    status: root.querySelector("#dataStatus"),
+    toastEl: root.querySelector("#toast"),
+    toastTimer: 0,
+    view: mainState,
+  };
   const pipState = {
     openIds: new Set(),
     favicons: new Map(),
@@ -655,22 +680,33 @@ export async function bootShell(root) {
     const renameBtn = e.target.closest('[data-act="rename"]');
     if (renameBtn) {
       e.stopPropagation();
-      const host = renameBtn.closest(".node, .leaf");
-      if (host?.dataset.id) openEditModal(host.dataset.id);
+      const node = renameBtn.closest(".node, .leaf");
+      if (node?.dataset.id) openEditModal(node.dataset.id, mainHost);
       return;
     }
     const addTabBtn = e.target.closest('[data-act="add-tab"]');
     if (addTabBtn) {
       e.stopPropagation();
-      const host = addTabBtn.closest(".node");
-      if (host?.dataset.id) await addTabToContainer(host.dataset.id);
+      const node = addTabBtn.closest(".node");
+      if (node?.dataset.id) await addTabToContainer(node.dataset.id);
       return;
     }
     const addGroupBtn = e.target.closest('[data-act="add-group-inline"]');
     if (addGroupBtn) {
       e.stopPropagation();
       const host = addGroupBtn.closest(".node");
-      if (host?.dataset.id) await addGroupToContainer(host.dataset.id);
+      if (host?.dataset.id) await addGroupToContainer(host.dataset.id, mainHost);
+      return;
+    }
+    const containerAction = e.target.closest(
+      '.node-row [data-act="open-all"], .node-row [data-act="close-all"], .node-row [data-act="trash"]'
+    );
+    if (containerAction) {
+      e.stopPropagation();
+      if (containerAction.disabled) return;
+      const node = containerAction.closest(".node");
+      if (node?.dataset.id)
+        await runMenuAct(containerAction.dataset.act, node.dataset.id, node.dataset.kind, mainHost);
       return;
     }
     // 2026-11-27 P0：行尾垃圾桶——删除到回收站（复用共享 del 动作，含相邻焦点处理）。
@@ -1650,33 +1686,11 @@ export async function bootShell(root) {
   };
   // keymapReset 也在同一 click 委托里处理（见 onKeymapListClick）；按宿主在 bindSettingPanelControls 注册。
 
-  // ---- #30 右键菜单（menuHtml 模板 + data-act 分发） ----
-  const ctxMenu = root.querySelector("#ctxMenu");
-  let ctxTarget = null;
-  const hideCtx = () => {
-    if (ctxMenu) ctxMenu.classList.remove("show");
-  };
+  // 容器不再提供自定义右键菜单；叶子继续屏蔽浏览器默认上下文菜单以保护交互。
   body.addEventListener("contextmenu", (e) => {
-    const el = e.target.closest(".node, .leaf");
-    if (!el || !ctxMenu) return;
-    e.preventDefault();
-    // 2026-11-27 复核 P0-1：叶子右键彻底禁用——不弹自定义菜单、无提示项；
-    // 分组/窗口仍弹自定义菜单。
-    if (el.dataset.kind === "leaf" || el.dataset.kind === "tab") {
-      hideCtx();
-      return;
+    if (e.target.closest(".leaf")) {
+      e.preventDefault();
     }
-    ctxTarget = { id: el.dataset.id, kind: el.dataset.kind };
-    ctxMenu.innerHTML = menuHtml(ctxTarget.kind === "leaf" ? "leaf" : ctxTarget.kind);
-    ctxMenu.style.left = `${e.clientX}px`;
-    ctxMenu.style.top = `${e.clientY}px`;
-    ctxMenu.classList.add("show");
-  });
-  root.addEventListener("click", (e) => {
-    if (!e.target.closest("#ctxMenu")) hideCtx();
-  });
-  root.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") hideCtx();
   });
   // U2/Q3：菜单动作统一分发器——主页面与 PiP 小窗共用同一套右键动作，保证两处行为一致。
   const openUrlsNow = async () => {
@@ -1691,7 +1705,34 @@ export async function bootShell(root) {
     const node = findNode(m, id);
     if (!node) return;
     try {
-      if (act === "edit" || act === "rename") {
+      if (act === "trash") {
+        const selected = host.view.selectedId;
+        const nextFocus = editOp.neighborLeafIdAfterRemove(orderedLeafIds(), id);
+        const removedIds = new Set([id]);
+        if (node.kind !== "tab") {
+          const collectDescendants = (parentId) => {
+            for (const child of [...(m.groups || []), ...(m.tabs || [])].filter(
+              (item) => item.parentId === parentId
+            )) {
+              removedIds.add(child.id);
+              if (child.kind === "group") collectDescendants(child.id);
+            }
+          };
+          collectDescendants(id);
+        }
+        await removeToTrash(id, "已移入回收站（可从工具栏回收站恢复）");
+        if (removedIds.has(selected)) {
+          host.view.selectedId = nextFocus != null && findNode(m, nextFocus) ? nextFocus : null;
+          if (host.isPip) await host.render?.();
+          else await render();
+        } else if (node.kind !== "tab") {
+          host.view.collapsed = new Set(
+            [...host.view.collapsed].filter((itemId) => !removedIds.has(itemId))
+          );
+          if (host.isPip) await host.render?.();
+          else await render();
+        }
+      } else if (act === "edit" || act === "rename") {
         openEditModal(id, host);
       } else if (act === "note") {
         openNewModal({ kind: "note", targetId: id }, host);
@@ -1704,6 +1745,10 @@ export async function bootShell(root) {
         const n = await tabsOp.closeNode(chrome, m, id);
         await refreshOpen();
         toast(`已关闭 ${n} 个网页`);
+      } else if (act === "close-leaf") {
+        const n = await tabsOp.closeLeaf(chrome, m, id);
+        await refreshOpen();
+        toast(n ? "已关闭网页" : "网页未在浏览器打开");
       } else if (act === "add-group") {
         openNewModal({ kind: "group", windowId: kind === "window" ? id : windowIdOf(node) }, host);
       } else if (act === "add-subgroup" || act === "add-group-inline") {
@@ -1716,7 +1761,8 @@ export async function bootShell(root) {
           if (
             !updateCollapsedNode(host.body, id, host.view, host.view.openIds, host.view.favicons)
           ) {
-            await host.render?.();
+            if (host.isPip) await host.render?.();
+            else await render();
           }
         } else {
           collapsed = editOp.collapsedToggle(collapsed, id);
@@ -1726,11 +1772,16 @@ export async function bootShell(root) {
         // U1/Q4：删除前计算相邻焦点，删除后落到相邻标签（优先前一个）
         const nextFocus = editOp.neighborLeafIdAfterRemove(orderedLeafIds(), id);
         await removeToTrash(id, "已移入回收站（可从工具栏回收站恢复）");
-        if (selectedId === id || !findNode(m, selectedId)) {
-          if (nextFocus != null && findNode(m, nextFocus)) await selectLeaf(nextFocus);
-          else {
-            selectedId = null;
-            await render();
+        const selected = host.view ? host.view.selectedId : selectedId;
+        if (selected === id || (selected && !findNode(m, selected))) {
+          if (nextFocus != null && findNode(m, nextFocus)) {
+            host.view.selectedId = nextFocus;
+            if (host.isPip) await host.render?.();
+            else await render();
+          } else {
+            host.view.selectedId = null;
+            if (host.isPip) await host.render?.();
+            else await render();
           }
         }
       } else if (act === "copy") {
@@ -1746,13 +1797,6 @@ export async function bootShell(root) {
       say("操作失败：" + err.message);
     }
   };
-  ctxMenu?.addEventListener("click", async (e) => {
-    const btn = e.target.closest(".mi[data-act]");
-    if (!btn || !ctxTarget) return;
-    hideCtx();
-    const { id, kind } = ctxTarget;
-    await runMenuAct(btn.dataset.act, id, kind);
-  });
   const windowIdOf = (n) => {
     let cur = n;
     while (cur && cur.parentId) cur = findNode(m, cur.parentId) || {};
@@ -2060,7 +2104,6 @@ export async function bootShell(root) {
   const createShellController = (host, opts = {}) => {
     const doc = host.doc;
     const body = host.body;
-    const ctxMenu = host.ctxMenu;
     const view = host.view; // { collapsed:Set, selectedId, searchQ }
     // 合并审计 P0-1：补齐完整宿主上下文——共享动作函数（弹窗/设置/备份/回收站/定位）
     // 一律从 host 读取输入框与写入状态，禁止闭包主页面 root。
@@ -2198,9 +2241,9 @@ export async function bootShell(root) {
         if (node) toggleLocal(node.dataset.id);
         return;
       }
-      if (ctxMenu && !e.target.closest(".ctx-menu")) ctxMenu.classList.remove("show");
       const copyX = e.target.closest(".copy-x");
       if (copyX) {
+        e.stopPropagation();
         const holder = copyX.closest(".leaf, .node-row");
         if (holder?.dataset.id) {
           try {
@@ -2213,36 +2256,48 @@ export async function bootShell(root) {
       }
       const rename = e.target.closest('[data-act="rename"]');
       if (rename) {
+        e.stopPropagation();
         const holder = rename.closest(".node, .leaf");
         if (holder?.dataset.id) openEditModal(holder.dataset.id, host);
         return;
       }
       const addTab = e.target.closest('[data-act="add-tab"]');
       if (addTab) {
+        e.stopPropagation();
         const node = addTab.closest(".node");
         if (node?.dataset.id) await addTabToContainer(node.dataset.id);
         return;
       }
       const addGroup = e.target.closest('[data-act="add-group-inline"]');
       if (addGroup) {
+        e.stopPropagation();
         const node = addGroup.closest(".node");
         if (node?.dataset.id) addGroupToContainer(node.dataset.id, host);
         return;
       }
+      const containerAction = e.target.closest(
+        '.node-row [data-act="open-all"], .node-row [data-act="close-all"], .node-row [data-act="trash"]'
+      );
+      if (containerAction) {
+        e.stopPropagation();
+        if (containerAction.disabled) return;
+        const node = containerAction.closest(".node");
+        if (node?.dataset.id)
+          await runMenuAct(containerAction.dataset.act, node.dataset.id, node.dataset.kind, host);
+        return;
+      }
       const trashBtn = e.target.closest('[data-act="trash"]');
       if (trashBtn) {
+        e.stopPropagation();
         const leaf = trashBtn.closest(".leaf");
         if (leaf?.dataset.id) await runMenuAct("del", leaf.dataset.id, "leaf", host);
         return;
       }
       const closeX = e.target.closest(".close-x");
       if (closeX) {
+        e.stopPropagation();
         const leaf = closeX.closest(".leaf");
-        if (leaf?.dataset.id) {
-          const n = await tabsOp.closeLeaf(chrome, m, leaf.dataset.id);
-          await refreshOpen();
-          toast(n ? "已关闭网页" : "网页未在浏览器打开");
-        }
+        if (leaf?.dataset.id) await runMenuAct("close-leaf", leaf.dataset.id, "tab", host);
         return;
       }
       const leaf = e.target.closest(".leaf");
@@ -2253,41 +2308,15 @@ export async function bootShell(root) {
       if (leaf?.dataset.id) void openLeafById(leaf.dataset.id);
     });
 
-    // 右键菜单：共享 menuHtml 模板 + runMenuAct 动作
-    let ctxTarget = null;
+    // 右键不再显示节点自定义菜单；叶子继续阻止默认右键菜单。
     body?.addEventListener("contextmenu", (e) => {
-      const el = e.target.closest(".node, .leaf");
-      if (!el || !ctxMenu) return;
-      e.preventDefault();
-      // 2026-11-27 复核 P0-1：叶子右键彻底禁用（与主宿主一致）。
-      if (el.dataset.kind === "leaf" || el.dataset.kind === "tab") {
-        hideCtx();
-        return;
-      }
-      ctxTarget = { id: el.dataset.id, kind: el.dataset.kind };
-      ctxMenu.innerHTML = menuHtml(ctxTarget.kind === "leaf" ? "leaf" : ctxTarget.kind);
-      ctxMenu.style.left = `${e.clientX}px`;
-      ctxMenu.style.top = `${e.clientY}px`;
-      ctxMenu.classList.add("show");
-    });
-    ctxMenu?.addEventListener("click", async (e) => {
-      const btn = e.target.closest(".mi[data-act]");
-      if (!btn || !ctxTarget) return;
-      ctxMenu.classList.remove("show");
-      const { id, kind } = ctxTarget;
-      if (btn.dataset.act === "fold") await runMenuAct("fold", id, kind, host);
-      else {
-        await runMenuAct(btn.dataset.act, id, kind, host);
-        await renderView();
+      if (e.target.closest(".leaf")) {
+        e.preventDefault();
       }
     });
 
     // 键盘：Enter 打开 / Delete 删除 / Ctrl+C 复制 / Esc 关菜单 / ↑↓ 导航
     doc.addEventListener("keydown", async (e) => {
-      if (e.key === "Escape") {
-        ctxMenu?.classList.remove("show");
-        return;
-      }
       const t = e.target;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
       if (opts.isPip && e.key === "p" && !e.ctrlKey && !e.metaKey) {
@@ -2418,7 +2447,6 @@ export async function bootShell(root) {
         doc: pipWin.document,
         root: pipWin.document,
         body: pipWin.document.querySelector("#spBody"),
-        ctxMenu: pipWin.document.querySelector("#ctxMenu"),
         view: pipState,
         status: pipWin.document.querySelector("#dataStatus"),
         toastEl: pipWin.document.querySelector("#toast"),

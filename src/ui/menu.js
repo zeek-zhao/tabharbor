@@ -46,24 +46,9 @@ export function menuHtml(kind) {
     // 本函数返回空串仅为兼容旧契约（不再被 UI 调用）。
     return "";
   }
-  if (kind === "group") {
-    // M1/M3/Q1：移除重命名/添加标签/新建子组——行内已具备全部入口
-    return [
-      item("open-group", "打开整组"),
-      sep,
-      item("close-group", "关闭整组已打开标签"),
-      sep,
-      item("del", "删除整组到回收站", true),
-    ].join("");
-  }
-  // window —— M1/M3/Q1：移除重命名/添加标签/新建分组
-  return [
-    item("open-all", "打开窗内全部标签"),
-    sep,
-    item("close-all", "关闭窗内已打开标签"),
-    sep,
-    item("del", "删除整窗到回收站", true),
-  ].join("");
+  // 窗口与分组的操作均收敛到行内按钮；容器右键不弹自定义菜单。
+  if (kind === "group" || kind === "window") return "";
+  return "";
 }
 
 // Q-C：编辑弹窗仅名称输入（无 URL/链接字段）

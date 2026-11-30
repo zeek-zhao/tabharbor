@@ -858,6 +858,14 @@ function renderMusic() {
 // 播放器 UI 渲染：播放列表 chips / 当前曲目 / 进度 / 控件状态 / 曲目列表。
 function renderMusicPlayer() {
   const local = (cfg.music || hp.DEFAULT_HOMEPAGE.music).local || {};
+  const card = $("#homeMusicCard");
+  const isMini = local.playerMode === "mini";
+  card?.classList.toggle("is-mini", isMini);
+  const tracksBoxForVisibility = $("#homeMusicTracks");
+  const listHidden = local.trackListHidden === true;
+  if (tracksBoxForVisibility) tracksBoxForVisibility.hidden = listHidden;
+  const listToggle = $("#homeMusicListToggle");
+  if (listToggle) listToggle.setAttribute("aria-pressed", String(!listHidden));
   const plBox = $("#homeMusicPlaylists");
   if (plBox) {
     // 2026-11-28 二次复核 P2：播放列表管理——chips + 新建（＋）+ 当前列表重命名/删除。
@@ -920,6 +928,15 @@ function renderMusicPlayer() {
   if (muteBtn) muteBtn.textContent = local.muted ? "🔇" : "🔊";
   const vol = $("#homeMusicVol");
   if (vol) vol.value = String(Math.round((local.muted ? 0 : local.volume) * 100));
+  const lyrics = $("#homeMusicLyrics");
+  if (lyrics) {
+    lyrics.hidden = local.lyricsVisible !== true;
+    lyrics.textContent = cur?.lrc || "暂无歌词";
+  }
+  const miniBtn = $("#homeMusicMini");
+  const normalBtn = $("#homeMusicNormal");
+  if (miniBtn) miniBtn.setAttribute("aria-pressed", String(local.playerMode === "mini"));
+  if (normalBtn) normalBtn.setAttribute("aria-pressed", String(local.playerMode !== "mini"));
 }
 
 function musicEnsureAudio() {
@@ -1033,7 +1050,7 @@ function renderMusicControls() {
       (c) => `<div class="home-music-candidate" data-candidate="${escapeHtml(c.id)}">
         <span class="n">${escapeHtml(c.name)}</span>
         <span class="s">来源：${escapeHtml(c.source)}</span>
-        <span class="l">许可：${escapeHtml(c.license)}</span>
+        <span class="l">许可：${escapeHtml(c.license || "许可待核对")}</span>
         <span class="h">${escapeHtml(c.note)}</span>
         <button class="home-mini" data-candidate-fill="${escapeHtml(c.id)}" type="button">填入链接</button>
       </div>`
@@ -1172,8 +1189,21 @@ async function musicAddTrackFlow() {
 }
 
 async function onMusicAction(e) {
-  const id = e.target.id;
-  if (id === "musicApply") {
+  const button = e.target.closest?.("button");
+  if (!button) return;
+  const id = button.id;
+  if (
+    ["homeMusicMini", "homeMusicNormal", "homeMusicListToggle", "homeMusicLyricsToggle"].includes(
+      id
+    )
+  ) {
+    const local = cfg.music?.local || (cfg.music.local = { tracks: [], playlists: [] });
+    if (id === "homeMusicMini") local.playerMode = "mini";
+    if (id === "homeMusicNormal") local.playerMode = "normal";
+    if (id === "homeMusicListToggle") local.trackListHidden = local.trackListHidden !== true;
+    if (id === "homeMusicLyricsToggle") local.lyricsVisible = local.lyricsVisible !== true;
+    void persistMusicLocal().then(renderMusicPlayer);
+  } else if (id === "musicApply") {
     const source = $("#musicSource")?.value || "";
     const provider = $("#musicProvider")?.value || "soundcloud";
     const parsed = hp.parseMusicEmbed(source, provider);
@@ -1567,6 +1597,10 @@ function bind() {
     "#musicAddTrack",
     "#homeMusicOpen",
     "#homeMusicFallback",
+    "#homeMusicMini",
+    "#homeMusicNormal",
+    "#homeMusicListToggle",
+    "#homeMusicLyricsToggle",
     "#homeMusicPlay",
     "#homeMusicPrev",
     "#homeMusicNext",

@@ -1,5 +1,5 @@
 // TH2 共享渲染入口（FR-001：双模式复用同一渲染函数、同一数据源）
-// #30 对齐原型 v16 树标记：.node > .node-row(.tri + 名称 + .row-ops 复制) + .node-children；
+// 容器 .node-row 含折叠控件与行内动作；标签 .leaf 含标题、链接、备注及复制/关闭/删除动作；
 // 标签为 .leaf(.fav + .title + .link + .note + copy-x + close-x 仅已开)。
 // 折叠（FR-013 / D5 评审稿）：折叠的窗口或分组都不渲染子树（与原型 display:none 等效，DOM 更小）。
 // 窗口折叠时其直属标签与所有子组全部隐藏，展开后恢复。
@@ -15,7 +15,7 @@ const CP =
   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><rect x="9" y="9" width="11" height="11" rx="2" stroke="currentColor" stroke-width="2"/><path d="M5 15V6a2 2 0 0 1 2-2h7" stroke="currentColor" stroke-width="2"/></svg>';
 const XI =
   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
-// 2026-11-27 P0：叶子行尾「删除到回收站」垃圾桶按钮（右键删除入口同步移除，Delete 快捷键保留）。
+// 2026-11-27 P0：行尾「删除到回收站」垃圾桶按钮（容器与叶子共用，Delete 快捷键保留）。
 const TRASH =
   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M9 3h6v2h5v2H4V5h5V3zM6 8h12l-1 13H7L6 8zm4 2v9h2v-9h-2zm4 0v9h2v-9h-2z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
 // M2/B8（2026-11-24 菜单审计）：行尾「重命名」铅笔按钮，容器与标签共用；复用 openEditModal。
@@ -30,6 +30,17 @@ const FOLDER_PLUS =
   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 11v6M9 14h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
 // U5 / Q2（2026-11-23 UI 审计）：无缓存 favicon 时的通用兜底图标（按协议选形），
 // 关闭态由 CSS `.fav.off` 置灰、打开态正常着色，取代「状态点+可选图标」双前缀。
+const collectContainerTabs = (node, index) => {
+  const out = [];
+  if (!index) return out;
+  const visit = (id) => {
+    out.push(...(index.tabsByParent.get(id) || []));
+    for (const group of index.groupsByParent.get(id) || []) visit(group.id);
+  };
+  visit(node.id);
+  return out;
+};
+
 const GENERIC_FAV = {
   file: '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M6 2h8l4 4v16H6V2zm8 1.5V6h2.5L14 3.5z" fill="currentColor"/></svg>',
   internal:
@@ -73,7 +84,7 @@ export function renderTree(m, opts = {}) {
     if (opts.collapsed && opts.collapsed.has(w.id)) {
       out.push(`<div class="node-children"></div>`);
     } else {
-      out.push(childrenBlock(m, w.id, opts, 1));
+      out.push(childrenBlock(m, w.id, nextOpts, 1));
     }
     out.push(`</div>`);
   }
@@ -130,10 +141,17 @@ function containerOpen(n, opts, depth) {
   const addGroup = `<button class="add-group-x row-add" data-act="add-group-inline" title="${n.kind === "window" ? "新建分组" : "新建子组"}" aria-label="${n.kind === "window" ? "新建分组" : "新建子组"}">${FOLDER_PLUS}</button>`;
   const rename = `<button class="rename-x row-add" data-act="rename" title="重命名" aria-label="重命名${n.kind === "window" ? "窗口" : "分组"}">${PENCIL}</button>`;
   const copy = `<button class="copy-x" data-act="copy" title="${copyTip}" aria-label="${copyTip}">${CP}</button>`;
-  // 2026-11-24 行内按钮审计：容器行从左到右 = 添加标签 → 新建分组/子组 → 复制 → 重命名（最右）；
-  // 从右往左读 = 重命名 → 复制 → 新建分组 → 新建标签。不放置打开全部/关闭全部行内图标，
-  // 单击容器名称只折叠/展开，批量打开/关闭仍走右键菜单（open-all/open-group/close-all/close-group）。
-  return `<div class="node node-${n.kind}${collapsed}${dim}" data-id="${n.id}" data-kind="${n.kind}" style="padding-left:${pad}px" draggable="true"><div class="node-row" data-target="${n.id}" data-kind="${n.kind}"><span class="tri">${TRI}</span><span class="${nameCls}">${escapeHtml(n.title || "")}</span>${offline}<span class="row-ops">${addTab}${addGroup}${copy}${rename}</span></div>`;
+  const descendants = collectContainerTabs(n, opts.index);
+  const openIds = opts.openIds || new Set();
+  const openCount = descendants.filter((t) => t.tabId == null || !openIds.has(t.id)).length;
+  const closeCount = descendants.filter((t) => t.tabId != null && openIds.has(t.id)).length;
+  const openDisabled = openCount === 0;
+  const closeDisabled = closeCount === 0;
+  const openAll = `<button class="container-open-x row-add" data-act="open-all" title="打开后代标签" aria-label="打开${n.kind === "window" ? "窗口" : "分组"}内全部标签"${openDisabled ? " disabled" : ""}>${PAGE_PLUS}</button>`;
+  const closeAll = `<button class="container-close-x row-add" data-act="close-all" title="关闭已打开后代标签" aria-label="关闭${n.kind === "window" ? "窗口" : "分组"}内已打开标签"${closeDisabled ? " disabled" : ""}>${XI}</button>`;
+  const trash = `<button class="trash-x row-add" data-act="trash" title="移入回收站" aria-label="删除${n.kind === "window" ? "窗口" : "分组"}到回收站">${TRASH}</button>`;
+  // 容器操作顺序：添加标签、添加分组、打开、关闭、复制、重命名、删除。
+  return `<div class="node node-${n.kind}${collapsed}${dim}" data-id="${n.id}" data-kind="${n.kind}" style="padding-left:${pad}px" draggable="true"><div class="node-row" data-target="${n.id}" data-kind="${n.kind}"><span class="tri">${TRI}</span><span class="${nameCls}">${escapeHtml(n.title || "")}</span>${offline}<span class="row-ops">${addTab}${addGroup}${openAll}${closeAll}${copy}${rename}${trash}</span></div>`;
 }
 
 // 标签叶子（U5/Q2：favicon 前缀 + 高亮/灰色状态 + title + link + note + 行内按钮）
@@ -180,8 +198,7 @@ function leafRow(t, opts) {
     rawTitle ||
     String(t.url || "").trim() ||
     (internal ? `${internal[1].replace(/-/g, "")} 页面` : "未命名标签");
-  // 2026-11-24 行内按钮审计：叶子操作包入 .row-ops 右对齐；DOM 从左到右 = 关闭 → 复制 → 重命名 → 删除（最右）。
-  // 从右往左读 = 删除 → 重命名 → 复制 → 关闭按钮。关闭态无关闭按钮；无打开按钮、无新建标签/分组按钮。
+  // 叶子操作包入 .row-ops 右对齐；关闭态无关闭按钮。
   // 2026-11-27 P0：垃圾桶放最右，为删除到回收站唯一行内入口。
   return `<div class="leaf${open ? " open" : ""}${sel}${dim}" data-id="${t.id}" data-kind="leaf" draggable="true">${prefix}<span class="title">${escapeHtml(showTitle)}</span>${link}${note}<span class="row-ops">${closeBtn}${copyBtn}${renameBtn}${trashBtn}</span></div>`;
 }
