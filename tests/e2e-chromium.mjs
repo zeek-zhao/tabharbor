@@ -1719,6 +1719,92 @@ try {
   );
   assert.ok(!focusedAfterLeft, "← 被站点导航拦截（应留给 focus-panel）");
   console.log("E2E 方向键归属（← focus-panel / → 站点网格）DOM 契约通过");
+
+  // 外链 URL 与本地播放器折叠/展开解耦：拦截第三方 iframe 请求，只断言保存与重载恢复。
+  await homePage.route("https://w.soundcloud.com/**", (route) => route.abort());
+  await homePage.evaluate(async () => {
+    const { settings } = await chrome.storage.local.get("settings");
+    const homepage = settings?.homepage || {};
+    homepage.music = {
+      enabled: true,
+      local: {
+        playerMode: "normal",
+        trackListHidden: false,
+        lyricsVisible: false,
+        tracks: [
+          {
+            id: "music-link-e2e",
+            title: "E2E link preservation",
+            artist: "TabHarbor test",
+            url: "https://example.com/audio.mp3",
+            source: "url",
+            duration: 0,
+          },
+        ],
+        playlists: [{ id: "music-list-e2e", name: "E2E", trackIds: ["music-link-e2e"] }],
+        activeListId: "music-list-e2e",
+        curTrackId: "music-link-e2e",
+      },
+      external: {
+        provider: "soundcloud",
+        sourceUrl: "https://soundcloud.com/test/track",
+        embedUrl:
+          "https://w.soundcloud.com/player/?url=https%3A%2F%2Fsoundcloud.com%2Ftest%2Ftrack&auto_play=false&show_artwork=true&show_playcount=false&show_user=true",
+        fallbackUrl: "https://soundcloud.com/test/track",
+        title: "E2E test link",
+      },
+    };
+    await chrome.storage.local.set({ settings: { ...settings, homepage } });
+  });
+  await homePage.reload({ waitUntil: "domcontentloaded" });
+  await homePage.waitForFunction(
+    () =>
+      document.querySelector("#homeMusicPlayer:not([hidden])") &&
+      document.querySelector("#homeMusicOpen"),
+    undefined,
+    { timeout: 10000 }
+  );
+  const savedLinkState = async () =>
+    homePage.evaluate(async () => {
+      const { settings } = await chrome.storage.local.get("settings");
+      const music = settings?.homepage?.music;
+      return {
+        sourceUrl: music?.external?.sourceUrl,
+        embedUrl: music?.external?.embedUrl,
+        fallbackUrl: music?.external?.fallbackUrl,
+        localTrackUrl: music?.local?.tracks?.find((track) => track.id === "music-link-e2e")?.url,
+        renderedFallbackUrl: document.querySelector("#homeMusicOpen")?.dataset.url,
+        playerHidden: document.querySelector("#homeMusicPlayer")?.hidden,
+        frameSrc: document.querySelector("#homeMusicFrame iframe")?.getAttribute("src") || "",
+      };
+    });
+  const linkBeforeToggle = await savedLinkState();
+  assert.equal(linkBeforeToggle.sourceUrl, "https://soundcloud.com/test/track");
+  assert.equal(
+    linkBeforeToggle.embedUrl,
+    "https://w.soundcloud.com/player/?url=https%3A%2F%2Fsoundcloud.com%2Ftest%2Ftrack&auto_play=false&show_artwork=true&show_playcount=false&show_user=true"
+  );
+  assert.equal(linkBeforeToggle.fallbackUrl, "https://soundcloud.com/test/track");
+  assert.equal(linkBeforeToggle.renderedFallbackUrl, linkBeforeToggle.fallbackUrl);
+  await homePage.click("#homeMusicMini");
+  await homePage.click("#homeMusicNormal");
+  await homePage.click("#homeMusicListToggle");
+  await homePage.click("#homeMusicListToggle");
+  await homePage.click("#homeMusicLyricsToggle");
+  await homePage.click("#homeMusicLyricsToggle");
+  const linkAfterToggle = await savedLinkState();
+  assert.deepEqual(linkAfterToggle, linkBeforeToggle, "播放器显隐切换改变了外链或备用地址");
+  await homePage.reload({ waitUntil: "domcontentloaded" });
+  await homePage.waitForFunction(
+    () =>
+      document.querySelector("#homeMusicPlayer:not([hidden])") &&
+      document.querySelector("#homeMusicOpen"),
+    undefined,
+    { timeout: 10000 }
+  );
+  const linkAfterReload = await savedLinkState();
+  assert.deepEqual(linkAfterReload, linkBeforeToggle, "重载后外链配置/曲目地址未恢复");
+  console.log("E2E 音乐外链与本地播放器显隐/重载互不影响（不访问外域媒体）通过");
   await homePage.close();
 
   console.log("E2E PASS — TabHarbor 真实 Chromium 冒烟全部通过");

@@ -285,8 +285,14 @@ export async function bootShell(root) {
     return dz;
   };
   ensureDropzone();
-  const { renderTree, renderEmpty, renderStats, buildRenderIndex, renderChildrenInner } =
-    await import("./render.js");
+  const {
+    renderTree,
+    renderEmpty,
+    renderStats,
+    buildRenderIndex,
+    buildOpenCounts,
+    renderChildrenInner,
+  } = await import("./render.js");
 
   // ===== 合并审计 P1-2（2026-11-24）：宿主上下文（主页面 / PiP 各一份）=====
   // 状态栏、toast、弹窗输入框按宿主文档隔离；核心数据动作共享闭包，
@@ -429,6 +435,7 @@ export async function bootShell(root) {
             selectedId: view.selectedId,
             collapsed: view.collapsed,
             index,
+            openCounts: buildOpenCounts(index, viewOpenIds),
           },
           childrenDepth(children, hostBody)
         );
@@ -1286,12 +1293,15 @@ export async function bootShell(root) {
       const kids = nodeEl && nodeEl.querySelector(":scope > .node-children");
       if (kids) {
         const view = searchQ ? editOp.searchFilter(m, searchQ) : m;
+        const index = buildRenderIndex(view);
         kids.innerHTML = renderChildrenInner(view, hit.id, {
           openIds,
           favicons,
           linkShow: !!settings.linkShow,
           selectedId,
           collapsed,
+          index,
+          openCounts: buildOpenCounts(index, openIds),
         });
         body.classList.toggle("show-link", !!settings.linkShow);
       }
@@ -3192,6 +3202,7 @@ export async function bootShell(root) {
             selectedId,
             collapsed,
             index,
+            openCounts: buildOpenCounts(index, openIds),
           };
           for (const { pid, el } of targets) {
             el.innerHTML = renderChildrenInner(m, pid, opts, childrenDepth(el));

@@ -3387,37 +3387,27 @@ step("那么", "重命名按钮位于行尾且并入统一透明样式", () => {
   if (/class="open-x(?:\s|\")/.test(render) || /data-act="open"(?:\s|>)/.test(render))
     throw new Error("render.js 仍含叶子打开按钮");
   if (render.includes("const OI")) throw new Error("render.js 仍含 OI 打开三角常量");
-  // 容器行从左到右精确 = addTab → addGroup → openAll → closeAll → copy → rename → trash
+  // 容器行按运行时定义顺序拼接；条件 closeAll 槽可为空，但仍位于 openAll 与 copy 之间。
   const cont = render.slice(
     render.indexOf("function containerOpen"),
     render.indexOf("function leafRow")
   );
   const contReturn = cont.indexOf('return `<div class="node');
   const contRow = cont.slice(contReturn);
-  for (const v of [
+  const renderedOrder = [
     "${addTab}",
     "${addGroup}",
     "${openAll}",
-    "${closeAll}",
     "${copy}",
     "${rename}",
     "${trash}",
-  ]) {
-    if (!contRow.includes(v)) throw new Error(`容器行缺 ${v}`);
-  }
-  const cPos = [
-    "${addTab}",
-    "${addGroup}",
-    "${openAll}",
-    "${closeAll}",
-    "${copy}",
-    "${rename}",
-    "${trash}",
-  ].map((v) => contRow.indexOf(v));
-  if (!cPos.every((pos, i) => pos >= 0 && (i === 0 || cPos[i - 1] < pos)))
-    throw new Error(
-      "容器行顺序应为 add-tab → add-group → open-all → close-all → copy → rename → trash"
-    );
+  ];
+  const renderedPositions = renderedOrder.map((v) => contRow.indexOf(v));
+  if (!renderedPositions.every((pos, i) => pos >= 0 && (i === 0 || renderedPositions[i - 1] < pos)))
+    throw new Error(`模板顺序=${renderedPositions.join(",")}`);
+  const closePos = contRow.indexOf("${closeAll}");
+  if (closePos >= 0 && !(renderedPositions[2] < closePos && closePos < renderedPositions[3]))
+    throw new Error("条件关闭动作必须位于 open-all 与 copy 之间");
   // 叶子行包入 .row-ops，从左到右精确 = closeBtn → copyBtn → renameBtn（重命名最右）
   const leaf = render.slice(render.indexOf("function leafRow"));
   const leafRow = leaf.indexOf('return `<div class="leaf');
@@ -6993,23 +6983,19 @@ step("那么", "窗口与分组行内动作顺序为 添加标签添加分组打
     "trash",
   ];
   const returnedVars = [...returnedHtml.matchAll(/\$\{([^}]+)\}/g)].map((m) => m[1].trim());
-  const dynamicActs = returnedVars
-    .map((expression) => {
-      const variable = /^[\w-]+$/.test(expression) ? expression : null;
-      return buttons.find((button) => button.name === variable)?.act || null;
-    })
-    .filter(Boolean);
-  const declared = [...block.matchAll(/data-act="([^"]+)"/g)].map((m) => m[1]);
   const renderedSequence = returnedVars
     .map((expression) => buttons.find((button) => button.name === expression)?.act)
     .filter(Boolean);
+  const required = expected.filter((act) => act !== "close-all");
+  const normalized = renderedSequence.filter((act) => act !== "close-all");
+  const closeIndex = renderedSequence.indexOf("close-all");
+  const openIndex = renderedSequence.indexOf("open-all");
+  const copyIndex = renderedSequence.indexOf("copy");
   if (
-    JSON.stringify(dynamicActs) !== JSON.stringify(expected) ||
-    JSON.stringify(renderedSequence) !== JSON.stringify(expected)
+    JSON.stringify(normalized) !== JSON.stringify(required) ||
+    (closeIndex >= 0 && !(openIndex < closeIndex && closeIndex < copyIndex))
   )
-    throw new Error(
-      `容器行内动作定义=${declared.join(",")}，模板顺序=${renderedSequence.join(",")}，目标=${expected.join(",")}`
-    );
+    throw new Error(`模板顺序=${renderedSequence.join(",")}，目标=${expected.join(",")}`);
   if (!block.includes('data-kind="${n.kind}"') || !block.includes("disabled"))
     throw new Error("容器动作未包含类型/禁用状态契约");
 });
@@ -7020,9 +7006,21 @@ step("那么", "容器行内动作按钮均有 aria 标签", () => {
   const end = render.indexOf("// 标签叶子", start);
   const block = render.slice(start, end);
   const buttons = [...block.matchAll(/<button[^>]*data-act="([^"]+)"[^>]*>/g)];
-  if (buttons.length !== 7) throw new Error(`容器行内按钮数=${buttons.length} ≠ 7`);
+  if (buttons.length !== 7)
+    throw new Error(`容器行内按钮模板数=${buttons.length} ≠ 7（含条件 close 槽）`);
   if (buttons.some((m) => !/aria-label=/.test(m[0])))
     throw new Error("存在缺少 aria-label 的容器按钮");
+  const closeDefinition = block.slice(
+    block.indexOf("const closeAll ="),
+    block.indexOf("const trash =")
+  );
+  if (
+    !closeDefinition.includes('data-act="close-all"') ||
+    !closeDefinition.includes("aria-label=") ||
+    !closeDefinition.includes("closeCount > 0") ||
+    !closeDefinition.includes(': ""')
+  )
+    throw new Error("条件关闭按钮缺少可访问标签或可见状态边界");
 });
 
 step("那么", "容器行内按钮点击不会触发行折叠", () => {
@@ -7073,13 +7071,53 @@ step("那么", "打开按钮在没有后代标签时禁用", () => {
     throw new Error("打开按钮未基于后代标签数生成禁用态");
 });
 
-step("那么", "关闭按钮在没有已打开后代标签时禁用", () => {
-  const render = repoFile("src/ui/render.js");
-  const start = render.indexOf("function containerOpen(");
-  const end = render.indexOf("// 标签叶子", start);
-  const block = render.slice(start, end);
-  if (!block.includes("closeCount") || !block.includes("close-all") || !block.includes("disabled"))
-    throw new Error("关闭按钮未基于已打开后代标签数生成禁用态");
+step("那么", "无已打开后代时容器不渲染关闭按钮", async () => {
+  const { buildRenderIndex, buildOpenCounts, renderTree } = await import("../src/ui/render.js");
+  const model = {
+    windows: [{ id: "w", kind: "window", title: "W" }],
+    groups: [
+      { id: "g1", kind: "group", parentId: "w", title: "G1" },
+      { id: "g2", kind: "group", parentId: "g1", title: "G2" },
+    ],
+    tabs: [
+      { id: "t1", kind: "tab", parentId: "g2", title: "Opened", tabId: 1 },
+      { id: "t2", kind: "tab", parentId: "g2", title: "Closed", tabId: 2 },
+    ],
+  };
+  const index = buildRenderIndex(model);
+  const noOpen = buildOpenCounts(index, new Set());
+  if (noOpen.get("w")?.opened !== 0 || noOpen.get("w")?.closed !== 2)
+    throw new Error("没有打开标签时后代聚合计数错误");
+  const closedHtml = renderTree(model, { index, openIds: new Set(), openCounts: noOpen });
+  if (closedHtml.includes('data-act="close-all"'))
+    throw new Error("无已打开后代时关闭按钮仍会被渲染");
+});
+step("那么", "有已打开后代时容器渲染启用关闭按钮", async () => {
+  const { buildRenderIndex, buildOpenCounts, renderTree } = await import("../src/ui/render.js");
+  const model = {
+    windows: [{ id: "w", kind: "window", title: "W" }],
+    groups: [
+      { id: "g1", kind: "group", parentId: "w", title: "G1" },
+      { id: "g2", kind: "group", parentId: "g1", title: "G2" },
+    ],
+    tabs: [
+      { id: "t1", kind: "tab", parentId: "g2", title: "Opened", tabId: 1 },
+      { id: "t2", kind: "tab", parentId: "g2", title: "Closed", tabId: 2 },
+    ],
+  };
+  const index = buildRenderIndex(model);
+  const openIds = new Set(["t1"]);
+  const counts = buildOpenCounts(index, openIds);
+  if (counts.get("w")?.opened !== 1 || counts.get("w")?.closed !== 1)
+    throw new Error("窗口 opened/closed 后代计数错误");
+  if (counts.get("g1")?.opened !== 1 || counts.get("g2")?.opened !== 1)
+    throw new Error("嵌套分组 opened 后代计数错误");
+  const html = renderTree(model, { index, openIds, openCounts: counts });
+  if ((html.match(/data-act="close-all"/g) || []).length !== 3)
+    throw new Error("有已打开后代时窗口及祖先分组均应显示关闭按钮");
+  const { renderChildrenInner } = await import("../src/ui/render.js");
+  const partial = renderChildrenInner(model, "w", { index, openIds, openCounts: counts }, 1);
+  if (!partial.includes('data-act="close-all"')) throw new Error("局部展开未继承打开后代计数");
 });
 
 step("那么", "两套壳页面回收站清空按钮位于 header 左侧且不在 footer", () => {
@@ -7189,6 +7227,35 @@ step("那么", "音乐曲目保留来源作者许可链接歌词字段且旧配�
     throw new Error("旧配置未走规范化兼容路径");
 });
 
+step("那么", "收起展开音乐播放器不改变当前曲目链接", () => {
+  const home = repoFile("src/home/home.js");
+  if (!home.includes("homeMusicListToggle") || !home.includes("homeMusicLyricsToggle"))
+    throw new Error("播放器缺少列表/歌词折叠区域");
+  const storageRange = home.slice(
+    home.indexOf("function renderMusicPlayer"),
+    home.indexOf("function renderMusicControls")
+  );
+  if (/\.innerHTML\s*=/.test(storageRange) && !storageRange.includes("if (lists)"))
+    throw new Error("播放器折叠状态更新会重建曲目链接列表");
+  if (!home.includes("musicTrackUrl") || !home.includes("musicResolveTrackUrl"))
+    throw new Error("曲目播放链接未通过规范化 URL 恢复");
+});
+step("那么", "重新加载主页从已保存曲目恢复相同播放链接", () => {
+  const hp = repoFile("src/core/homepage.js");
+  const start = hp.indexOf("export function normalizeMusicLocal(");
+  const end = hp.indexOf("/**", start + 10);
+  const block = hp.slice(start, end < 0 ? undefined : end);
+  if (
+    !block.includes('const rawUrl = String(t.url || "")') ||
+    !block.includes('url: isFile || rejectedScheme ? "" : normalizeMusicUrl(rawUrl)')
+  )
+    throw new Error("音乐曲目 URL 未在主页配置读取时规范化恢复");
+});
+step("那么", "原生音频加载失败提示检查链接状态与媒体格式", () => {
+  const home = repoFile("src/home/home.js");
+  if (!home.includes("音乐加载失败") || !home.includes("检查链接") || !home.includes("媒体格式"))
+    throw new Error("原生音频加载失败仍无可操作的链接/格式诊断");
+});
 step("那么", "曲目许可缺失时标注待核对且不预置未经核验音源", () => {
   const home = repoFile("src/home/home.js");
   const hp = repoFile("src/core/homepage.js");

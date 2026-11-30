@@ -965,6 +965,16 @@ function renderMusicPlayer({ lists = false, tracks = false, queue = false } = {}
   if (normalBtn) normalBtn.setAttribute("aria-pressed", String(local.playerMode !== "mini"));
 }
 
+function musicMediaErrorMessage(error) {
+  const code = Number(error?.code || 0);
+  if (code === 2) return "音乐加载失败：网络中断或音源服务器不可达，请检查链接后重试";
+  if (code === 3) return "音乐解码失败：媒体格式或编码不受支持，请换用常见 MP3、AAC 或 OGG 音频";
+  if (code === 4)
+    return "音乐加载失败：链接不是浏览器支持的音频直链，或服务器拒绝访问；请检查链接、格式与跨域限制";
+  if (code === 1) return "音乐加载已中止：可重新播放，或检查音源链接是否仍有效";
+  return "音乐加载失败：请检查 HTTPS 音频直链、媒体格式和音源是否可访问";
+}
+
 function musicEnsureAudio() {
   if (musicAudio) return musicAudio;
   musicAudio = new Audio();
@@ -990,7 +1000,7 @@ function musicEnsureAudio() {
     musicNext(true);
   });
   musicAudio.addEventListener("error", () => {
-    say("曲目加载失败，请检查直链是否可用");
+    say(musicMediaErrorMessage(musicAudio.error));
   });
   return musicAudio;
 }
@@ -1015,7 +1025,13 @@ function musicPlayAt(i) {
     cfg.music.local.curTrackId = track.id;
     void persistMusicLocal();
   }
-  void audio.play().catch(() => say("播放失败：浏览器阻止或直链不可用"));
+  void audio.play().catch((error) => {
+    if (error?.name === "NotAllowedError") {
+      say("播放被浏览器拦截：请再次点击播放，并检查网站/扩展的媒体播放权限");
+    } else {
+      say(musicMediaErrorMessage(audio.error));
+    }
+  });
   renderMusicPlayer();
 }
 

@@ -30,15 +30,40 @@ const FOLDER_PLUS =
   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 11v6M9 14h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
 // U5 / Q2（2026-11-23 UI 审计）：无缓存 favicon 时的通用兜底图标（按协议选形），
 // 关闭态由 CSS `.fav.off` 置灰、打开态正常着色，取代「状态点+可选图标」双前缀。
-const collectContainerTabs = (node, index) => {
-  const out = [];
-  if (!index) return out;
-  const visit = (id) => {
-    out.push(...(index.tabsByParent.get(id) || []));
-    for (const group of index.groupsByParent.get(id) || []) visit(group.id);
-  };
-  visit(node.id);
-  return out;
+// A single post-order pass per render counts opened/closed descendant leaves for every container.
+// This avoids rescanning overlapping subtrees once per window/group in containerOpen().
+export const buildOpenCounts = (index, openIds = new Set()) => {
+  const counts = new Map();
+  const stack = [];
+  for (const [id, node] of index.nodeById) {
+    if (node?.kind === "window") stack.push({ id, visited: false });
+  }
+  while (stack.length) {
+    const frame = stack.pop();
+    const groups = index.groupsByParent.get(frame.id) || [];
+    if (!frame.visited) {
+      stack.push({ id: frame.id, visited: true });
+      for (let i = groups.length - 1; i >= 0; i--) {
+        stack.push({ id: groups[i].id, visited: false });
+      }
+      continue;
+    }
+    let opened = 0;
+    let closed = 0;
+    for (const tab of index.tabsByParent.get(frame.id) || []) {
+      if (tab.tabId != null && openIds.has(tab.id)) opened++;
+      else closed++;
+    }
+    for (const group of groups) {
+      const child = counts.get(group.id);
+      if (child) {
+        opened += child.opened;
+        closed += child.closed;
+      }
+    }
+    counts.set(frame.id, { opened, closed });
+  }
+  return counts;
 };
 
 const GENERIC_FAV = {
@@ -77,7 +102,8 @@ export function buildRenderIndex(m) {
 export function renderTree(m, opts = {}) {
   const out = [];
   const index = opts.index || buildRenderIndex(m);
-  const nextOpts = opts.index ? opts : { ...opts, index };
+  const openCounts = opts.openCounts || buildOpenCounts(index, opts.openIds);
+  const nextOpts = opts.index && opts.openCounts ? opts : { ...opts, index, openCounts };
   for (const w of m.windows) {
     out.push(containerOpen(w, nextOpts, 0));
     // D5（评审稿）：窗口与分组共用折叠规则——折叠的窗口子树不进 DOM
@@ -141,14 +167,15 @@ function containerOpen(n, opts, depth) {
   const addGroup = `<button class="add-group-x row-add" data-act="add-group-inline" title="${n.kind === "window" ? "新建分组" : "新建子组"}" aria-label="${n.kind === "window" ? "新建分组" : "新建子组"}">${FOLDER_PLUS}</button>`;
   const rename = `<button class="rename-x row-add" data-act="rename" title="重命名" aria-label="重命名${n.kind === "window" ? "窗口" : "分组"}">${PENCIL}</button>`;
   const copy = `<button class="copy-x" data-act="copy" title="${copyTip}" aria-label="${copyTip}">${CP}</button>`;
-  const descendants = collectContainerTabs(n, opts.index);
-  const openIds = opts.openIds || new Set();
-  const openCount = descendants.filter((t) => t.tabId == null || !openIds.has(t.id)).length;
-  const closeCount = descendants.filter((t) => t.tabId != null && openIds.has(t.id)).length;
+  const openCounts = opts.openCounts?.get(n.id) || { opened: 0, closed: 0 };
+  const openCount = openCounts.closed;
+  const closeCount = openCounts.opened;
   const openDisabled = openCount === 0;
-  const closeDisabled = closeCount === 0;
   const openAll = `<button class="container-open-x row-add" data-act="open-all" title="打开后代标签" aria-label="打开${n.kind === "window" ? "窗口" : "分组"}内全部标签"${openDisabled ? " disabled" : ""}>${PAGE_PLUS}</button>`;
-  const closeAll = `<button class="container-close-x row-add" data-act="close-all" title="关闭已打开后代标签" aria-label="关闭${n.kind === "window" ? "窗口" : "分组"}内已打开标签"${closeDisabled ? " disabled" : ""}>${XI}</button>`;
+  const closeAll =
+    closeCount > 0
+      ? `<button class="container-close-x row-add" data-act="close-all" title="关闭已打开后代标签" aria-label="关闭${n.kind === "window" ? "窗口" : "分组"}内已打开标签">${XI}</button>`
+      : "";
   const trash = `<button class="trash-x row-add" data-act="trash" title="移入回收站" aria-label="删除${n.kind === "window" ? "窗口" : "分组"}到回收站">${TRASH}</button>`;
   // 容器操作顺序：添加标签、添加分组、打开、关闭、复制、重命名、删除。
   return `<div class="node node-${n.kind}${collapsed}${dim}" data-id="${n.id}" data-kind="${n.kind}" style="padding-left:${pad}px" draggable="true"><div class="node-row" data-target="${n.id}" data-kind="${n.kind}"><span class="tri">${TRI}</span><span class="${nameCls}">${escapeHtml(n.title || "")}</span>${offline}<span class="row-ops">${addTab}${addGroup}${openAll}${closeAll}${copy}${rename}${trash}</span></div>`;
