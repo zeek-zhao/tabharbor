@@ -66,8 +66,8 @@
 
 - `08_menu`：runtime BDD 直接执行树渲染器，验证无 opened 后代时 `close-all` 节点不生成、存在时窗口与两级祖先分组均显示，局部渲染继承打开计数。
 - `33_external_music`：曲目 URL 规范化/持久化恢复，播放器模式变化不改 URL；媒体 error code 与播放策略错误提示源码契约。该层没有验证任何第三方音源可播放。
-- `tests/perf-visual-audit.mjs --fold-only`：真实 HeadlessChrome 159 MV3 扩展，100/500/1000 合成叶子，单窗口整树 collapse/expand 10 次（每档 5 次收起、5 次展开），click 到两帧 rAF。合成标签由 `perf_t*` ID 在 storage 与 DOM 精确核验；保留并合并真实环境标签模型，背景叶子单列，不改浏览器同步行为。每档 1 个环境叶子，实际总树叶 101/501/1001。展开 p50/p95：100 为 33.3/36.1ms、500 为 90.2/105.6ms、1000 为 164.4/186.8ms；收起 p50/p95：23.3/28.2、17.8/36.5、17.7/31.6ms。整树渲染为 3.6/18.5/43.4ms，DOM 节点为 1910/7910/15410。`after.leaves` 表示合成与环境叶子总数，并分别记录 `syntheticLeaves`、`ambientLeaves`、`totalLeaves`。单机小样本，不代表真实用户体验；大子树展开仍有明显延迟，尚未完全解决。
-- 主页音乐 URL 回归：真实 Chromium 注入 SoundCloud source/embed/fallback 与本地曲目，拦截第三方 iframe 请求；切换 Mini/Normal、列表/歌词显隐并重载，断言 storage/DOM URL 保持一致。此测试覆盖保存和显隐/恢复，不测试第三方播放。MDN 音视频练习页列有 MP3 测试素材候选（直链在需求台账记录）；仅检测到媒体类型 `audio/mpeg`，工具不能读取二进制，未实播且未确认授权，不作为已验证音源。
+- `tests/perf-visual-audit.mjs --fold-only`：真实 HeadlessChrome 159 MV3 扩展，100/500/1000 合成叶子，单窗口整树 collapse/expand 10 次（每档 5 次收起、5 次展开），click 到两帧 rAF；2026-12-01 起同一运行追加 PiP 置顶浮窗宿主同构树基准（PiP 折叠交互绑定行首三角图标，与主壳整行点击契约不同）。合成标签由 `perf_t*` ID 在 storage 与 DOM 精确核验；保留并合并真实环境标签模型，背景叶子单列，不改浏览器同步行为。每档 1 个环境叶子，实际总树叶 101/501/1001。主壳展开 p50/p95：100 为 32.6/32.7ms、500 为 40.9/47.5ms、1000 为 64.3/79.5ms；主壳收起 p50/p95：31.3/31.8、22.9/32.4、29.0/31.3ms。PiP 展开 p50/p95：32.3/32.6、43.4/106.0、83.6/95.4ms；PiP 收起 p50/p95：30.8/31.5、23.0/35.3、27.2/102.4ms（1000 档收起含 5 样本离群值）。整树渲染 2.6/11.6/20.4ms，DOM 1910/7910/15410。`after.leaves` 表示合成与环境叶子总数，并分别记录 `syntheticLeaves`、`ambientLeaves`、`totalLeaves`。批次间波动明显（历史批次 1000 档主壳展开 p95 曾测得 186.8ms），单机小样本按区间表述，不代表真实用户体验；大子树展开优化取舍见 `docs/2026-12-01_EXPAND_PERF_PLAN.md`。
+- 主页音乐 URL 回归：真实 Chromium 注入 SoundCloud source/embed/fallback 与本地曲目，拦截第三方 iframe 请求；切换 Mini/Normal、列表/歌词显隐并重载，断言 storage/DOM URL 保持一致。此测试覆盖保存和显隐/恢复，不测试第三方播放。MDN MP3 候选（直链见需求台账）2026-12-01 已核验 HTTP 200 / `audio/mpeg` / 约 1.75MB / 支持 Range，素材随 `mdn/learning-area` 仓库以 CC0 1.0 发布；仍未实播/解码，不作为已验证可播音源。
 
 ## 2. E2E（`npm run test:e2e`，Playwright + Chromium headless=new，加载 MV3 扩展）
 

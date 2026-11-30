@@ -73,9 +73,9 @@
 
 - 容器关闭动作：opened 后代为 0 时不渲染 `close-all` 按钮；至少一个后代打开时在窗口/祖先分组显示。BDD runtime 构造嵌套树校验计数与输出，覆盖局部子树渲染。
 - 折叠优化：整树渲染从逐容器重复扫描重叠后代改为单次后序聚合 opened/closed 计数；保留原目标子树局部 DOM 更新。
-- HeadlessChrome 159 本机合成基准（每档 10 次切换、5 collapse + 5 expand、窗口为目标、click→2 rAF）：`perf_t*` 精确断言 100/500/1000 个合成叶子；每档保留 1 个真实环境背景叶子，总叶子 101/501/1001。整树渲染 3.6/18.5/43.4ms，DOM 1910/7910/15410；展开 p50/p95 分别 33.3/36.1、90.2/105.6、164.4/186.8ms；收起 p50/p95 23.3/28.2、17.8/36.5、17.7/31.6ms。`after.leaves` 为合成+环境总数，字段另列 `syntheticLeaves`、`ambientLeaves`、`totalLeaves`。大树展开仍受同步子树 HTML/DOM 构建限制，本轮不宣称卡顿已彻底解决。详细数据见任务书及测试矩阵。
+- HeadlessChrome 159 本机合成基准（每档 10 次切换、5 collapse + 5 expand、窗口为目标、click→2 rAF）：`perf_t*` 精确断言 100/500/1000 个合成叶子；每档保留 1 个真实环境背景叶子，总叶子 101/501/1001。2026-12-01 批次追加 PiP 置顶浮窗宿主基准（PiP 折叠绑定行首三角图标，与主壳整行点击契约不同）。主壳整树渲染 2.6/11.6/20.4ms，DOM 1910/7910/15410；主壳展开 p50/p95 32.6/32.7、40.9/47.5、64.3/79.5ms，收起 31.3/31.8、22.9/32.4、29.0/31.3ms；PiP 展开 32.3/32.6、43.4/106.0、83.6/95.4ms，收起 30.8/31.5、23.0/35.3、27.2/102.4ms。`after.leaves` 为合成+环境总数，字段另列 `syntheticLeaves`、`ambientLeaves`、`totalLeaves`。批次间波动明显（历史批次 1000 档主壳展开 p95 曾测得 186.8ms），按区间表述；大树展开仍受同步子树 HTML/DOM 构建限制，优化取舍见 `docs/2026-12-01_EXPAND_PERF_PLAN.md`。
 - 本地原生媒体 `error` 提示区分网络、解码/格式、来源/服务器限制、取消；`play()` 的 NotAllowedError 单独提示浏览器播放策略。未验证任何外部音源实际播放。
-- 用户提及的“播放器展开后链接无法使用”路径尚未按具体操作复现。真实 Chromium E2E 使用请求拦截，校验 SoundCloud source/embed/fallback 与一条本地曲目 URL 在 Mini/Normal、列表/歌词显隐及重载后保持一致；第三方 iframe 被拦截，未验证实际嵌入/播放。MDN 音视频练习页列出一个 MP3 候选（https://github.com/mdn/learning-area/raw/refs/heads/main/html/multimedia-and-embedding/tasks/audio-video/audio.mp3）；网页工具探测到 `audio/mpeg` 但未解码/实播，页面未确认二进制授权条款，仅供用户手动测试，不预置、不声称已验证可播放。
+- 用户提及的“播放器展开后链接无法使用”路径尚未按具体操作复现。真实 Chromium E2E 使用请求拦截，校验 SoundCloud source/embed/fallback 与一条本地曲目 URL 在 Mini/Normal、列表/歌词显隐及重载后保持一致；第三方 iframe 被拦截，未验证实际嵌入/播放。MDN MP3 候选（https://github.com/mdn/learning-area/raw/refs/heads/main/html/multimedia-and-embedding/tasks/audio-video/audio.mp3）2026-12-01 核验：HTTP 200、`audio/mpeg`、1831788 字节（约 1.75MB）、`accept-ranges: bytes`；素材随 `mdn/learning-area` 仓库 LICENSE（CC0 1.0 Universal）发布。仍未实播/解码，仅供用户手动测试，不预置、不声称已验证可播放。
 
 ## 5. 设置 / 备份 / 导入导出 / 主页
 

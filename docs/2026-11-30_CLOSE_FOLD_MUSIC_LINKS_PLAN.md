@@ -43,15 +43,15 @@
 - RED：BDD 首轮确认关闭按钮仍是 disabled 按钮而非移除节点，且原生音频错误提示缺少可操作的链接/格式诊断。
 - 关闭按钮：`buildOpenCounts(index, openIds)` 单次后序遍历汇总 opened/closed 后代叶子；容器仅在 opened 数量大于 0 时输出 close-all 按钮。主壳局部折叠/展开及刷新都传入该计数；runtime BDD 覆盖窗口和两级分组。
 - 性能原因：整树渲染原先每个容器重复收集所有后代并过滤打开/关闭数量，形成重叠子树遍历；改为一次 O(n) 后序聚合，保留原本目标子树局部 DOM 更新。合成测试测得展开子树依然随规模显著变慢，当前证据不支持宣称卡顿已完全解决。
-- 基准：HeadlessChrome 159.0.0.0，Linux x86_64；每个规模 10 次切换（5 次收起、5 次展开），点击到连续两帧 rAF；单窗口根为目标。保留真实 Chrome `about:blank` 环境标签及其已同步模型叶子，与合成窗口/分组/标签一起渲染；不改浏览器标签同步行为。合成 ID `perf_t*` 分别精确断言 100/500/1000，背景标签单独计数为 1，且 storage、DOM 与 `after.leaves` 总数（合成+环境）一致。
+- 基准：HeadlessChrome 159.0.0.0，Linux x86_64；每个规模 10 次切换（5 次收起、5 次展开），点击到连续两帧 rAF；单窗口根为目标。保留真实 Chrome `about:blank` 环境标签及其已同步模型叶子，与合成窗口/分组/标签一起渲染；不改浏览器标签同步行为。合成 ID `perf_t*` 分别精确断言 100/500/1000，背景标签单独计数为 1，且 storage、DOM 与 `after.leaves` 总数（合成+环境）一致。2026-12-01 起同一基准追加 PiP 置顶浮窗宿主同构树测量（PiP 折叠交互绑定行首三角图标，与主壳整行点击契约不同）。
 
-| 合成叶子 | 背景叶子 | 总叶子 | 整树渲染(ms) | DOM 节点 | 收起 p50/p95(ms) | 展开 p50/p95(ms) |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 100 | 1 | 101 | 3.60 | 1910 | 23.3 / 28.2 | 33.3 / 36.1 |
-| 500 | 1 | 501 | 18.50 | 7910 | 17.8 / 36.5 | 90.2 / 105.6 |
-| 1000 | 1 | 1001 | 43.40 | 15410 | 17.7 / 31.6 | 164.4 / 186.8 |
+| 合成叶子 | 背景叶子 | 总叶子 | 整树渲染(ms) | DOM 节点 | 主壳收起 p50/p95(ms) | 主壳展开 p50/p95(ms) | PiP 收起 p50/p95(ms) | PiP 展开 p50/p95(ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 1 | 101 | 2.60 | 1910 | 31.3 / 31.8 | 32.6 / 32.7 | 30.8 / 31.5 | 32.3 / 32.6 |
+| 500 | 1 | 501 | 11.60 | 7910 | 22.9 / 32.4 | 40.9 / 47.5 | 23.0 / 35.3 | 43.4 / 106.0 |
+| 1000 | 1 | 1001 | 20.40 | 15410 | 29.0 / 31.3 | 64.3 / 79.5 | 27.2 / 102.4 | 83.6 / 95.4 |
 
-- 说明：每档 5 个收起与 5 个展开样本，Headless 单机结果仅供相对回归，不等同真实用户设备体验。`after.leaves` 是最终渲染树合成与环境叶子总数，另列 `syntheticLeaves`、`ambientLeaves`。收起只清空目标容器 children；展开需同步生成并插入子树 HTML，1000 合成叶子 + 1 环境叶子的展开 p95 为 186.8ms，仍是明显瓶颈，不能宣称性能问题已完全解决。
+- 说明：每档 5 个收起与 5 个展开样本，Headless 单机结果仅供相对回归，不等同真实用户设备体验。`after.leaves` 是最终渲染树合成与环境叶子总数，另列 `syntheticLeaves`、`ambientLeaves`。同一环境批次间波动明显：1000 档主壳展开 p95 历史批次曾测得 186.8ms，本批次为 79.5ms，结论按波动区间表述而非单次值。收起只清空目标容器 children（近似常量）；展开需同步生成并插入子树 HTML，500/1000 档展开仍显著慢于 100 档，不能宣称性能问题已完全解决。PiP 展开与主壳同量级；PiP 1000 档收起 p95 102.4ms 为 5 样本内的离群值（min 10.3ms）。后续优化取舍见 `docs/2026-12-01_EXPAND_PERF_PLAN.md`。
 
 
 ### M0 — 功能契约与 RED
@@ -90,15 +90,15 @@
 ### 音乐外链回归与公开测试媒体（2026-11-30）
 
 - Playwright 真实 Chromium E2E：注入一条本地测试曲目和 SoundCloud source/embed/fallback 字段；请求路由拦截 `https://w.soundcloud.com/**`；执行 Mini→Normal、列表显隐、歌词显隐，再重载主页；storage URL、fallback button `data-url`、iframe src 和本地曲目 URL 不变。结果通过。实际第三方 iframe 被阻断、没有播放媒体，因此不作为播放可用性证据。
-- MDN 音视频练习页将 `audio.mp3` 指向 `https://github.com/mdn/learning-area/raw/refs/heads/main/html/multimedia-and-embedding/tasks/audio-video/audio.mp3`，可作为用户手动输入的测试候选。页面说明它是音频练习素材；本次直接取数遇到 GitHub 到 raw.githubusercontent.com 的重定向，后者返回 `audio/mpeg`，但工具无法解码媒体；未实播，也未从该页确认二进制文件授权条款。因此只作为候选，不预置、不标注可播放/授权已验证。来源页：[MDN Audio and video skill test](https://developer.mozilla.org/en-US/docs/Learn_web_development/Core/Structuring_content/Test_your_skills/Audio_and_video)。
+- MDN 音视频练习页将 `audio.mp3` 指向 `https://github.com/mdn/learning-area/raw/refs/heads/main/html/multimedia-and-embedding/tasks/audio-video/audio.mp3`。2026-12-01 已核验：直链 `HTTP/2 200`、`content-type: audio/mpeg`、`content-length: 1831788` 字节（约 1.75MB）、`accept-ranges: bytes`（支持范围请求/进度拖动）；素材所在 `mdn/learning-area` 仓库根 LICENSE 为 CC0 1.0 Universal（公有领域贡献），素材随仓库发布。仍未实际播放/解码，播放器兼容性由用户真机确认；不预置到默认播放列表。来源页：[MDN Audio and video skill test](https://developer.mozilla.org/en-US/docs/Learn_web_development/Core/Structuring_content/Test_your_skills/Audio_and_video)。
 
 ## 4. 验收结果
 
 - 功能与性能基准脚本：按上述字段/前缀核验通过；合成负载数、环境叶子数和最终渲染树总数一致。
 - 自动化验证：`npm test`、`npm run test:e2e`、`npm run constraints`、`npm run compliance`、`npm run committer`、`npm run contrast`、`npm run format:check`、`git diff --check`、`node --check` 基准/E2E 脚本均通过。E2E 音乐回归拦截第三方 iframe；不覆盖实际播放。
-- 性能结论：测试机上展开 p95 随规模从 36.1ms（100）升至 186.8ms（1000）；这是局部子树同步 HTML/DOM 生成的限制。当前只消除了容器打开态重复后代扫描；较大子树的展开卡顿未完全解决，仍需真实用户设备观察。
-- 音乐问题：在当前报告所列 Mini/Normal、列表/歌词显隐及重载路径中未发现 URL 丢失；原用户操作未明确、无法确认是否复现。MP3 链接是候选，未实际播放或核验许可。
-- 本任务未提交/推送。
+- 性能结论：主壳展开 p95 随规模上升（本批次 100 档 32.7ms → 500 档 47.5ms → 1000 档 79.5ms；历史批次 1000 档曾测得 186.8ms，批次间波动明显），瓶颈为局部子树同步 HTML/DOM 生成。本轮已消除容器打开态重复后代扫描并补充 PiP 宿主基准；较大子树展开是否进一步优化，按 `docs/2026-12-01_EXPAND_PERF_PLAN.md` 待用户选择。
+- 音乐问题：在当前报告所列 Mini/Normal、列表/歌词显隐及重载路径中未发现 URL 丢失；原用户操作未明确、无法确认是否复现。MDN MP3 候选已完成 HTTP/媒体类型/许可（CC0）核验，仍未实播。
+- 前一批关闭按钮/折叠聚合变更已提交推送（`c50ce7ba65b15f371d5eb560f6938cc0b34105bc`）；本批变更（PiP 基准、素材核验与优化方案文档）随本轮工作流提交推送，展开优化的实施以用户选择为准。
 
 ## 5. 主要风险与待用户确认
 

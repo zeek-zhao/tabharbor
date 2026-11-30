@@ -196,6 +196,23 @@ async function main() {
     report.userAgent = await win.evaluate(() => navigator.userAgent).catch(() => "");
     console.log(`补验：扩展已加载 ${extId}`);
 
+    // PiP 浮窗以 Document Picture-in-Picture 页面出现；轮询 pages 找到带 .pip-head 的宿主。
+    const waitPipPage = async () => {
+      for (let i = 0; i < 60; i += 1) {
+        for (const page of context.pages()) {
+          try {
+            if (await page.evaluate(() => Boolean(document.querySelector(".pip-head")))) {
+              return page;
+            }
+          } catch {
+            // 执行上下文未就绪，继续轮询
+          }
+        }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      return null;
+    };
+
     await win.goto(`chrome-extension://${extId}/window/window.html`);
     await win.waitForFunction(() => !!document.querySelector("#spBody"), undefined, {
       timeout: 10000,
@@ -384,6 +401,57 @@ async function main() {
             totalLeaves: after.leaves,
           },
         };
+        // PiP 宿主同构树基准：置顶浮窗与主壳共享同一模型，视图态各自持有。
+        await win.click("#btnPip");
+        const pipPage = await waitPipPage();
+        if (!pipPage) {
+          entry.pip = null;
+          console.log(`折叠基准(PiP) ${leafCount} 档未能打开置顶浮窗，跳过`);
+        } else {
+          await pipPage.waitForFunction(
+            (count) =>
+              [...document.querySelectorAll("#spBody .leaf")].filter((el) =>
+                el.dataset.id.startsWith("perf_t")
+              ).length === count,
+            tree.leafCount,
+            { timeout: 30000 }
+          );
+          const pipValues = { collapse: [], expand: [] };
+          for (let i = 0; i < foldSamples; i += 1) {
+            const collapse = i % 2 === 0;
+            const elapsed = await pipPage.evaluate(
+              async ({ nodeId, collapse }) => {
+                const node = document.querySelector(`.node[data-id="${nodeId}"]`);
+                // PiP 宿主折叠交互只绑定行首三角图标（与主壳整行点击契约不同）。
+                const tri = node?.querySelector(":scope > .node-row .tri");
+                const started = performance.now();
+                tri?.click();
+                await new Promise((resolve) =>
+                  requestAnimationFrame(() => requestAnimationFrame(resolve))
+                );
+                return {
+                  ms: performance.now() - started,
+                  collapsed: node?.classList.contains("collapsed"),
+                };
+              },
+              { nodeId: tree.windows[0].id, collapse }
+            );
+            assert.equal(elapsed.collapsed, collapse, `${leafCount} PiP 折叠状态未切换`);
+            pipValues[collapse ? "collapse" : "expand"].push(elapsed.ms);
+          }
+          entry.pip = {
+            collapse: summarize(pipValues.collapse),
+            expand: summarize(pipValues.expand),
+          };
+          console.log(
+            `折叠基准(PiP) 合成 ${entry.syntheticLeafCount} / 总叶子 ${entry.renderedLeafCount}：` +
+              `收起 p50/p95 ${entry.pip.collapse.p50Ms}/${entry.pip.collapse.p95Ms}ms；` +
+              `展开 ${entry.pip.expand.p50Ms}/${entry.pip.expand.p95Ms}ms`
+          );
+          const closeWait = pipPage.waitForEvent("close", { timeout: 5000 }).catch(() => {});
+          await pipPage.click("#btnPipClose");
+          await closeWait;
+        }
         report.foldBench.push(entry);
         console.log(
           `折叠基准 合成 ${entry.syntheticLeafCount} / 背景 ${entry.ambientLeafCount} / 总叶子 ${entry.renderedLeafCount}：` +
