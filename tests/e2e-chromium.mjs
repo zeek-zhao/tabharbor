@@ -870,6 +870,34 @@ try {
   // R7：PiP 与主页面同构——渲染同一棵树（.leaf），交互一致
   const pipLeaves = await pipPage.locator(".leaf").count();
   assert.ok(pipLeaves > 0, "置顶 PiP 浮窗未渲染树节点（R7）");
+  const pipFoldResult = await pipPage.evaluate(() => {
+    const windows = [...document.querySelectorAll('.node[data-kind="window"]')];
+    const target = windows[0];
+    const sibling = windows[1];
+    const foldIcon = target?.querySelector(":scope > .node-row .tri");
+    if (!target || !sibling || !foldIcon) return null;
+    foldIcon.click();
+    const collapsed = target.classList.contains("collapsed");
+    const siblingPreservedAfterCollapse = sibling.isConnected;
+    foldIcon.click();
+    return {
+      collapsed,
+      expanded: !target.classList.contains("collapsed"),
+      siblingPreservedAfterCollapse,
+      siblingPreservedAfterExpand: sibling.isConnected,
+    };
+  });
+  assert.ok(pipFoldResult, "PiP 至少需要两个窗口以验证局部折叠");
+  assert.ok(
+    pipFoldResult.siblingPreservedAfterCollapse,
+    "PiP 折叠节点时同级窗口 DOM 节点不应被替换"
+  );
+  assert.ok(pipFoldResult.siblingPreservedAfterExpand, "PiP 展开节点时同级窗口 DOM 节点不应被替换");
+  assert.ok(pipFoldResult.collapsed && pipFoldResult.expanded, "PiP 窗口折叠/展开状态异常");
+  assert.ok(
+    await win.locator('.node[data-kind="window"]').first().isVisible(),
+    "PiP 折叠不能影响主壳窗口视图"
+  );
   // R7：选一个「当前实际点亮」的叶子（D11 后启动自动归集会补入真实浏览器标签，
   // 点亮集合由 align 派生；不再假定样例里的某叶子一定被点亮）。
   const openLeaf = await pipPage.evaluate(() => {
@@ -1236,6 +1264,7 @@ try {
   await win.reload();
   await win.waitForFunction(() => !!document.querySelector('.node[data-id="w_work"] > .node-row'));
   const workRow = win.locator('.node[data-id="w_work"] > .node-row').first();
+  const studyNodeBeforeFold = await win.locator('.node[data-id="w_study"]').elementHandle();
   await workRow.click();
   await win.waitForTimeout(150);
   const folded = await win.evaluate(() => {
@@ -1246,8 +1275,16 @@ try {
     };
   });
   assert.ok(folded.hasCollapsed && !folded.hasChildren, "D5 窗口折叠后子树仍在 DOM");
+  assert.ok(
+    await studyNodeBeforeFold.evaluate((el) => el.isConnected),
+    "D5 折叠其他窗口时，同级窗口 DOM 节点不应被替换"
+  );
   await workRow.click();
   await win.waitForTimeout(150);
+  assert.ok(
+    await studyNodeBeforeFold.evaluate((el) => el.isConnected),
+    "D5 展开窗口时，同级窗口 DOM 节点不应被替换"
+  );
   const unfolded = await win.evaluate(() => {
     const workNode = document.querySelector('.node[data-id="w_work"]');
     return {

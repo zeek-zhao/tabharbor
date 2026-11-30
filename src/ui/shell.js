@@ -365,14 +365,52 @@ export async function bootShell(root) {
     return map;
   };
   // 局部重建用的深度：子树深度 = 祖先 .node 个数（窗口 0 → 其子 1）。
-  const childrenDepth = (el) => {
+  const childrenDepth = (el, hostBody) => {
     let depth = 0;
     let cur = el.parentElement;
-    while (cur && cur !== body) {
+    while (cur && cur !== hostBody) {
       if (cur.classList?.contains("node")) depth++;
       cur = cur.parentElement;
     }
     return depth;
+  };
+  const updateCollapsedNode = (
+    hostBody,
+    nodeId,
+    view,
+    viewOpenIds = openIds,
+    viewFavicons = favicons
+  ) => {
+    const nodeEl = hostBody?.querySelector(`.node[data-id="${nodeId}"]`);
+    const children = nodeEl?.querySelector(":scope > .node-children");
+    if (!nodeEl || !children) return false;
+    const isCollapsed = view.collapsed.has(nodeId);
+    nodeEl.classList.toggle("collapsed", isCollapsed);
+    if (isCollapsed) {
+      measurePerf("renders", () => {
+        children.innerHTML = "";
+      });
+    } else {
+      const viewModel = view.searchQ ? editOp.searchFilter(m, view.searchQ) : m;
+      const index = buildRenderIndex(viewModel);
+      measurePerf("renders", () => {
+        children.innerHTML = renderChildrenInner(
+          viewModel,
+          nodeId,
+          {
+            openIds: viewOpenIds,
+            favicons: viewFavicons,
+            linkShow: !!settings.linkShow,
+            selectedId: view.selectedId,
+            collapsed: view.collapsed,
+            index,
+          },
+          childrenDepth(children, hostBody)
+        );
+      });
+    }
+    if (hostBody === body) perfCounters.domNodes = body.querySelectorAll("*").length;
+    return true;
   };
   const render = async () => {
     const view = searchQ ? editOp.searchFilter(m, searchQ) : m;
@@ -659,10 +697,10 @@ export async function bootShell(root) {
     }
     const row = e.target.closest(".node-row");
     if (row) {
-      // FR-013：单击分组名 / 窗口名折叠子树（切换）
+      // FR-013：单击分组名 / 窗口名折叠子树（切换）；只更新目标子容器，保留其余 DOM。
       const id = row.dataset.target;
       collapsed = editOp.collapsedToggle(collapsed, id);
-      await render();
+      if (!updateCollapsedNode(body, id, { collapsed, selectedId, searchQ })) await render();
       return;
     }
     const leaf = e.target.closest(".leaf");
@@ -1673,8 +1711,17 @@ export async function bootShell(root) {
         if (node.kind === "window") addGroupToContainer(id, host);
         else openNewModal({ kind: "group", windowId: windowIdOf(node), targetId: id }, host);
       } else if (act === "fold") {
-        collapsed = editOp.collapsedToggle(collapsed, id);
-        await render();
+        if (host.view) {
+          host.view.collapsed = editOp.collapsedToggle(host.view.collapsed, id);
+          if (
+            !updateCollapsedNode(host.body, id, host.view, host.view.openIds, host.view.favicons)
+          ) {
+            await host.render?.();
+          }
+        } else {
+          collapsed = editOp.collapsedToggle(collapsed, id);
+          if (!updateCollapsedNode(body, id, { collapsed, selectedId, searchQ })) await render();
+        }
       } else if (act === "del") {
         // U1/Q4：删除前计算相邻焦点，删除后落到相邻标签（优先前一个）
         const nextFocus = editOp.neighborLeafIdAfterRemove(orderedLeafIds(), id);
@@ -2068,7 +2115,7 @@ export async function bootShell(root) {
     };
     const toggleLocal = (id) => {
       view.collapsed = editOp.collapsedToggle(view.collapsed, id);
-      void renderView();
+      if (!updateCollapsedNode(body, id, view, view.openIds, view.favicons)) void renderView();
     };
 
     // 工具栏动作：直接执行共享动作，不点击主页面按钮（消除 pipToolAct 桥接）
@@ -2228,9 +2275,11 @@ export async function bootShell(root) {
       if (!btn || !ctxTarget) return;
       ctxMenu.classList.remove("show");
       const { id, kind } = ctxTarget;
-      if (btn.dataset.act === "fold") toggleLocal(id);
-      else await runMenuAct(btn.dataset.act, id, kind, host);
-      await renderView();
+      if (btn.dataset.act === "fold") await runMenuAct("fold", id, kind, host);
+      else {
+        await runMenuAct(btn.dataset.act, id, kind, host);
+        await renderView();
+      }
     });
 
     // 键盘：Enter 打开 / Delete 删除 / Ctrl+C 复制 / Esc 关菜单 / ↑↓ 导航
