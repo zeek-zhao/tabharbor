@@ -7331,6 +7331,78 @@ step("那么", "原生音频加载失败提示检查链接状态与媒体格式"
   if (!home.includes("音乐加载失败") || !home.includes("检查链接") || !home.includes("媒体格式"))
     throw new Error("原生音频加载失败仍无可操作的链接/格式诊断");
 });
+step("那么", "音乐显示开关不走按钮守卫且开关分支即时持久化", () => {
+  const home = repoFile("src/home/home.js");
+  const start = home.indexOf("async function onMusicAction");
+  if (start < 0) throw new Error("onMusicAction 未找到");
+  const end = home.indexOf("\nasync function ", start + 10);
+  const body = home.slice(start, end < 0 ? undefined : end);
+  if (!body.includes('e.target.id === "musicEnabled"'))
+    throw new Error("onMusicAction 未识别 musicEnabled 复选框事件（按钮守卫拦截开关点击）");
+  const cbPos = body.indexOf('e.target.id === "musicEnabled"');
+  const guardPos = body.search(/if \(!button\) return/);
+  if (guardPos >= 0 && cbPos > guardPos)
+    throw new Error("复选框识别晚于按钮守卫 return，开关点击仍被拦截");
+  if (!/if \(!button && !checkbox\) return/.test(body))
+    throw new Error("按钮守卫必须放行 musicEnabled 复选框");
+  if (!body.includes("button?.id || checkbox?.id"))
+    throw new Error("事件 id 必须可来自复选框或按钮");
+  const branchPos = body.indexOf('id === "musicEnabled") {');
+  const branch = body.slice(branchPos, branchPos + 320);
+  if (!/enabled:\s*e\.target\.checked/.test(branch))
+    throw new Error("开关分支未读取 e.target.checked");
+  if (!branch.includes('persist({ render: ["music"] })'))
+    throw new Error("开关分支未即时持久化并渲染音乐分区");
+});
+step("那么", "音乐开关持久化后主页音乐卡片立即可见", () => {
+  const home = repoFile("src/home/home.js");
+  const start = home.indexOf("function renderMusic()");
+  const head = home.slice(start, start + 700);
+  if (!head.includes("card.hidden = !music.enabled"))
+    throw new Error("音乐卡片显隐未绑定 music.enabled");
+  const persistStart = home.indexOf("async function persist(");
+  const persistBody = home.slice(persistStart, persistStart + 1600);
+  if (!persistBody.includes("renderMusic()") || !persistBody.includes('"music"'))
+    throw new Error("persist 渲染 music 分区未调用 renderMusic");
+});
+step("那么", "保存曲目表单后调用整卡渲染切换播放器显隐", () => {
+  const home = repoFile("src/home/home.js");
+  const start = home.indexOf("async function saveMusicTrackForm");
+  if (start < 0) throw new Error("saveMusicTrackForm 未找到");
+  const end = home.indexOf("\nasync function ", start + 10);
+  const body = home.slice(start, end < 0 ? undefined : end);
+  if (!body.includes("renderMusic()"))
+    throw new Error("保存曲目后未调用 renderMusic（整卡模式显隐不刷新，播放器留在空状态）");
+  const closePos = body.indexOf("renderMusic()");
+  const playerPos = body.indexOf("renderMusicPlayer(");
+  if (playerPos >= 0 && playerPos > closePos)
+    throw new Error("renderMusic 已含列表渲染，保存路径不应在其后重复 renderMusicPlayer");
+  if (!body.includes("renderMusicControls()")) throw new Error("保存曲目后未刷新播放控件状态");
+});
+step("那么", "切换播放曲目使用队列级渲染刷新标题", () => {
+  const home = repoFile("src/home/home.js");
+  const start = home.indexOf("function musicPlayAt");
+  if (start < 0) throw new Error("musicPlayAt 未找到");
+  const end = home.indexOf("\nfunction musicNext", start + 10);
+  const body = home.slice(start, end < 0 ? undefined : end);
+  if (!body.includes("renderMusicPlayer({ queue: true })"))
+    throw new Error("切换曲目未用队列级渲染（标题/封面停留在未选择曲目）");
+  if (/renderMusicPlayer\(\)/.test(body)) throw new Error("切换曲目仍存在无队列刷新的整播放器重绘");
+});
+step("那么", "播放按钮在无音频源时始终走完整播放路径", () => {
+  const home = repoFile("src/home/home.js");
+  const start = home.indexOf('id === "homeMusicPlay"');
+  if (start < 0) throw new Error("homeMusicPlay 分支未找到");
+  const body = home.slice(start, home.indexOf("homeMusicPrev", start));
+  // 重载后 musicIndex 已从 curTrackId 恢复而 audio.src 为空：
+  // 不得直接 audio.play()（无源播放：图标暂停但时间永停 00:00）。
+  if (
+    !/if \(!audio\.src && musicQueue\.length\)\s*musicPlayAt\(musicIndex < 0 \? 0 : musicIndex\)/.test(
+      body
+    )
+  )
+    throw new Error("无音频源时未强制走 musicPlayAt 完整播放路径（重载后恢复播放会空放）");
+});
 step("那么", "曲目许可缺失时标注待核对且不预置未经核验音源", () => {
   const home = repoFile("src/home/home.js");
   const hp = repoFile("src/core/homepage.js");

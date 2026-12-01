@@ -74,8 +74,18 @@
 - 容器关闭动作：opened 后代为 0 时不渲染 `close-all` 按钮；至少一个后代打开时在窗口/祖先分组显示。BDD runtime 构造嵌套树校验计数与输出，覆盖局部子树渲染。
 - 折叠优化：整树渲染从逐容器重复扫描重叠后代改为单次后序聚合 opened/closed 计数；保留原目标子树局部 DOM 更新。
 - HeadlessChrome 159 本机合成基准（每档 10 次切换、5 collapse + 5 expand、窗口为目标、click→2 rAF）：`perf_t*` 精确断言 100/500/1000 个合成叶子；每档保留 1 个真实环境背景叶子，总叶子 101/501/1001。2026-12-01 批次追加 PiP 置顶浮窗宿主基准（PiP 折叠绑定行首三角图标，与主壳整行点击契约不同）。主壳整树渲染 2.6/11.6/20.4ms，DOM 1910/7910/15410；主壳展开 p50/p95 32.6/32.7、40.9/47.5、64.3/79.5ms，收起 31.3/31.8、22.9/32.4、29.0/31.3ms；PiP 展开 32.3/32.6、43.4/106.0、83.6/95.4ms，收起 30.8/31.5、23.0/35.3、27.2/102.4ms。`after.leaves` 为合成+环境总数，字段另列 `syntheticLeaves`、`ambientLeaves`、`totalLeaves`。批次间波动明显（历史批次 1000 档主壳展开 p95 曾测得 186.8ms），按区间表述；大树展开仍受同步子树 HTML/DOM 构建限制，优化取舍见 `docs/2026-12-01_EXPAND_PERF_PLAN.md`。
-- 本地原生媒体 `error` 提示区分网络、解码/格式、来源/服务器限制、取消；`play()` 的 NotAllowedError 单独提示浏览器播放策略。未验证任何外部音源实际播放。
-- 用户提及的“播放器展开后链接无法使用”路径尚未按具体操作复现。真实 Chromium E2E 使用请求拦截，校验 SoundCloud source/embed/fallback 与一条本地曲目 URL 在 Mini/Normal、列表/歌词显隐及重载后保持一致；第三方 iframe 被拦截，未验证实际嵌入/播放。MDN MP3 候选（https://github.com/mdn/learning-area/raw/refs/heads/main/html/multimedia-and-embedding/tasks/audio-video/audio.mp3）2026-12-01 核验：HTTP 200、`audio/mpeg`、1831788 字节（约 1.75MB）、`accept-ranges: bytes`；素材随 `mdn/learning-area` 仓库 LICENSE（CC0 1.0 Universal）发布。仍未实播/解码，仅供用户手动测试，不预置、不声称已验证可播放。
+- 本地原生媒体 `error` 提示区分网络、解码/格式、来源/服务器限制、取消；`play()` 的 NotAllowedError 单独提示浏览器播放策略。外部音源播放验证：MDN MP3（CC0）已真机实播（见下节）；其余外部音源未验证。
+- 用户提及的“播放器展开后链接无法使用”路径尚未按具体操作复现。真实 Chromium E2E 使用请求拦截，校验 SoundCloud source/embed/fallback 与一条本地曲目 URL 在 Mini/Normal、列表/歌词显隐及重载后保持一致；第三方 iframe 被拦截，未验证实际嵌入/播放。MDN MP3 候选（https://github.com/mdn/learning-area/raw/refs/heads/main/html/multimedia-and-embedding/tasks/audio-video/audio.mp3）2026-12-01 核验：HTTP 200、`audio/mpeg`、1831788 字节（约 1.75MB）、`accept-ranges: bytes`；素材随 `mdn/learning-area` 仓库 LICENSE（CC0 1.0 Universal）发布。**2026-12-01 真机实播验证通过**（见下节），此前“仍未实播”的表述已过时；SoundCloud 等嵌入播放仍未验证。
+
+### 2026-12-01 增量执行记录：真机浏览器实测与播放器四缺陷修复
+
+- 按用户要求以真实 headed Chromium（Xvfb + agent-browser CDP）加载 `src/` 扩展实测主页播放器，发现并修复四个真实缺陷（均为先写 BDD RED、修复后 GREEN；`features/33_external_music.feature` +4 场景，`tests/bdd.steps.mjs` +4 步）：
+  1. **设置开关死代码**：`onMusicAction` 开头 `closest("button")` 拦截一切非按钮事件，`#musicEnabled`（显示音乐卡片）分支永不可达，点击不持久化；修复为同时识别复选框。
+  2. **首曲目空状态卡死**：`saveMusicTrackForm` 保存后未调 `renderMusic()`，卡片显隐块不切换，添加首条曲目后播放器停留在空状态；修复为保存后整卡渲染。
+  3. **切歌标题陈旧**：`musicPlayAt` 及失败路径裸调 `renderMusicPlayer()`（queue=false），标题/封面停留在「未选择曲目」；修复为 `renderMusicPlayer({ queue: true })`（列表 DOM 不重建）。
+  4. **重载后播放空放**：启动时从 `curTrackId` 恢复 `musicIndex` 但 audio 无源，播放按钮旧条件 `!audio.src && musicIndex < 0` 不成立 → 裸 `audio.play()` 无源播放：图标 ⏸、时间恒停 00:00；修复为无源一律走 `musicPlayAt(musicIndex < 0 ? 0 : musicIndex)` 补设音频源。
+- 真机验证（headed Chromium 159，扩展 ID `lkmbgmaajmdgchojgcalnoaeghphlial`）：MDN MP3 实播确认（`#homeMusicCur` 多轮推进 00:22→00:24、00:02→00:04、00:04→00:07、00:17→00:19，`#homeMusicDur` 01:37）；Mini/Normal/列表/歌词切换播放不中断；坏直链点击出现可读错误提示（「链接不是浏览器支持的音频直链…」）；曲目删除两步确认正常；重载后曲目与当前曲目定位持久化；控制台无错误。修复后全量 `npm test` 430/430、E2E PASS、六项门禁通过。
+- 测试用曲目数据仅存在于临时测试 profile（/tmp），未入库、不预置；过程与证据记录见 `docs/2026-12-01_REALDEVICE_MUSIC_PLAN.md`。
 
 ### 2026-12-01 增量执行记录：大子树分块展开（方案 A）
 

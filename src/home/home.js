@@ -1015,7 +1015,7 @@ function musicPlayAt(i) {
   if (!playUrl) {
     // 本地文件刷新后 object URL 失效：不静默播放失败，给可读提示与重选入口。
     say("本地音频仅本次会话可播放，请重新选择文件");
-    renderMusicPlayer();
+    renderMusicPlayer({ queue: true });
     return;
   }
   audio.src = playUrl;
@@ -1032,7 +1032,9 @@ function musicPlayAt(i) {
       say(musicMediaErrorMessage(audio.error));
     }
   });
-  renderMusicPlayer();
+  // 2026-12-01 真机复测缺陷：切歌后只做轻量重绘，标题/封面停留在「未选择曲目」。
+  // 索引已变，必须队列级渲染刷新当前曲目头部（列表 DOM 仍不受影响）。
+  renderMusicPlayer({ queue: true });
 }
 
 function musicNext(auto = false) {
@@ -1261,15 +1263,20 @@ async function saveMusicTrackForm(event) {
   }
   await persistMusicLocal();
   $("#musicTrackDialog")?.close?.();
-  renderMusicPlayer({ lists: true, tracks: true, queue: true });
+  // 2026-12-01 真机复测缺陷：保存首条曲目后只刷新播放器/控件，未调 renderMusic()，
+  // 整卡模式显隐不切换（空状态残留、播放器不可达）。整卡渲染含列表重建，勿重复调用。
+  renderMusic();
   renderMusicControls();
   say(existing ? "曲目已更新" : "曲目已添加");
 }
 
 async function onMusicAction(e) {
   const button = e.target.closest?.("button");
-  if (!button) return;
-  const id = button.id;
+  // 2026-12-01 真机复测缺陷：按钮守卫曾拦截 #musicEnabled 复选框点击，
+  // 设置面板「显示音乐卡片」开关无法生效（分支成死代码）。复选框事件先于守卫识别。
+  const checkbox = e.target.id === "musicEnabled" ? e.target : e.target.closest?.("#musicEnabled");
+  if (!button && !checkbox) return;
+  const id = button?.id || checkbox?.id;
   if (
     ["homeMusicMini", "homeMusicNormal", "homeMusicListToggle", "homeMusicLyricsToggle"].includes(
       id
@@ -1331,7 +1338,10 @@ async function onMusicAction(e) {
       say("先添加曲目或配置外链");
       return;
     }
-    if (!audio.src && musicIndex < 0) musicPlayAt(0);
+    // 2026-12-01 真机复测缺陷：重载后 musicIndex 已从 curTrackId 恢复而 audio.src
+    // 为空，旧条件 !audio.src && musicIndex < 0 不成立，落到裸 audio.play() 空放
+    // （图标暂停、时间恒停 00:00）。凡无源一律走 musicPlayAt 补设音频源。
+    if (!audio.src && musicQueue.length) musicPlayAt(musicIndex < 0 ? 0 : musicIndex);
     else if (audio.paused) void audio.play();
     else audio.pause();
     renderMusicPlayer();
