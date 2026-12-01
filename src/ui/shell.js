@@ -502,7 +502,10 @@ export async function bootShell(root) {
         children.innerHTML = "";
       });
     } else {
-      const viewModel = view.searchQ ? editOp.searchFilter(m, view.searchQ) : m;
+      // D4（2026-12-01 固化任务）：局部展开与整树同源——先「只看已打开」再搜索。
+      // 过滤集合用宿主自身打开态（viewOpenIds 默认共享 openIds），与整树过滤口径一致。
+      let viewModel = view.searchQ ? editOp.searchFilter(m, view.searchQ) : m;
+      if (settings && settings.openOnly) viewModel = editOp.openOnlyFilter(viewModel, viewOpenIds);
       const index = buildRenderIndex(viewModel);
       const opts = {
         openIds: viewOpenIds,
@@ -526,7 +529,9 @@ export async function bootShell(root) {
     return true;
   };
   const render = async () => {
-    const view = searchQ ? editOp.searchFilter(m, searchQ) : m;
+    // D4（2026-12-01 固化任务）：「只看已打开」过滤视图。搜索遵循过滤后视图：先过滤再匹配。
+    let view = searchQ ? editOp.searchFilter(m, searchQ) : m;
+    if (settings && settings.openOnly) view = editOp.openOnlyFilter(view, openIds);
     // 2026-11-28 浏览器实测任务：父级索引 O(n) 预构建 + 渲染计数/耗时/DOM 节点数。
     const index = buildRenderIndex(view);
     measurePerf("renders", () => {
@@ -547,7 +552,7 @@ export async function bootShell(root) {
     lastFingerprints = buildFingerprints(view);
     ensureDropzone();
     const stats = root.querySelector("#stats");
-    if (stats) stats.innerHTML = renderStats(m, openIds);
+    if (stats) stats.innerHTML = renderStats(view, openIds);
     body.classList.toggle("show-link", !!settings.linkShow);
     updateTrashBadge();
   };
@@ -1903,19 +1908,49 @@ export async function bootShell(root) {
   // 定位当前激活标签——主页面与 PiP 共用同一套逻辑（G3：tabId-only，禁止 URL/标题兜底）。
   // host 缺省为主页面；isPip 宿主使用自己的 view/body/渲染，结果通过 toast 广播到两端。
   const locateActiveTab = async (host = mainHost) => {
-    let activeTab = null;
+    // P0-1（2026-12-01 固化任务）：跨窗口查询激活标签。独立窗/PiP 自身也是浏览器窗口，
+    // 旧 { active:true, currentWindow:true } 会命中插件自身页导致无法定位普通网页；
+    // 改为全量 active 查询 + 自身三页排除 + 聚焦普通窗口优先（选择顺序见下）。
+    let actives = [];
     try {
       if (typeof chrome?.tabs?.query === "function") {
-        const actives = await perfTabsQuery({ active: true, currentWindow: true });
-        activeTab = actives && actives[0];
+        actives = (await perfTabsQuery({ active: true })) || [];
       }
     } catch {
-      activeTab = null;
+      actives = [];
+    }
+    const isSelfPage = (t) => OWN_PAGE_RE.test(String(t?.url || t?.pendingUrl || ""));
+    const candidates = actives.filter((t) => t && t.id != null && !isSelfPage(t));
+    let activeTab = null;
+    if (candidates.length) {
+      // 候选选择顺序：① 非自身页且 focused 的普通窗口激活标签；
+      // ② 任意 focused 窗口的非自身激活标签（近似「最近聚焦」）；
+      // ③ 第一个非自身激活标签。不新增 windows 事件监听器。
+      let winsInfo = null;
+      try {
+        if (typeof chrome?.windows?.getAll === "function") {
+          winsInfo = await chrome.windows.getAll({ populate: false });
+        }
+      } catch {
+        winsInfo = null;
+      }
+      const winById = new Map((winsInfo || []).map((w) => [w.id, w]));
+      const winOf = (t) => winById.get(t.windowId);
+      const focusedNormal = (t) => {
+        const w = winOf(t);
+        return !!w && w.focused && (w.type ? w.type === "normal" : true);
+      };
+      const focusedAny = (t) => {
+        const w = winOf(t);
+        return !!w && !!w.focused;
+      };
+      activeTab = candidates.find(focusedNormal) || candidates.find(focusedAny) || candidates[0];
     }
     const activeId = activeTab && activeTab.id != null ? activeTab.id : null;
-    // Q1：激活页是 TabHarbor 内部页时给明确提示，不走通用「未归入书签树」。
-    if (activeTab && OWN_PAGE_RE.test(String(activeTab.url || activeTab.pendingUrl || ""))) {
-      toast("当前激活的是 TabHarbor 内部页，不在书签树中");
+    // P0-1：有激活标签但唯一激活页是插件自身页（独立窗/PiP 常态）→
+    // 提示先点击要定位的网页，不误报「内部页不在书签树」。
+    if (!activeTab && actives.length) {
+      toast("当前激活的是 TabHarbor 自身页，请先点击要定位的网页");
       return;
     }
     if (activeId == null) {
@@ -2026,7 +2061,19 @@ export async function bootShell(root) {
     // P1-2：主题变更后同步到所有宿主文档（主页面 + PiP），使两端即时一致。
     if (patch.theme) for (const h of allHosts()) applyTheme(h.doc, themeOf(settings));
     for (const h of allHosts()) syncSettingRows(h);
+    // D4（2026-12-01 固化任务）：快捷栏「只看已打开」按钮状态随设置即时同步三端。
+    if ("openOnly" in patch) syncOpenOnlyButtons();
     if (okText) say(okText);
+  };
+  // D4（2026-12-01 固化任务）：「只看已打开」按钮三端状态同步（aria-pressed + active 高亮）。
+  const syncOpenOnlyButtons = () => {
+    const on = !!(settings && settings.openOnly);
+    for (const h of allHosts()) {
+      const btn = h.doc && h.doc.querySelector("#btnOpenOnly");
+      if (!btn) continue;
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+      btn.classList.toggle("active", on);
+    }
   };
   // 设置弹窗内部控件——宿主化，主页面与 PiP 共用同一套绑定（P0-1）。
   const bindSettingPanelControls = (host) => {
@@ -2190,6 +2237,13 @@ export async function bootShell(root) {
     renderKeyTables(host, { editable: false });
     const gb = host.doc.querySelector("#guideBody");
     if (gb && !gb.childElementCount) gb.innerHTML = GUIDE_HTML;
+    // D4（2026-12-01 固化任务）：宿主创建/面板填充时同步「只看已打开」按钮初始态。
+    const ooBtn = host.doc.querySelector("#btnOpenOnly");
+    if (ooBtn) {
+      const on = !!(settings && settings.openOnly);
+      ooBtn.setAttribute("aria-pressed", on ? "true" : "false");
+      ooBtn.classList.toggle("active", on);
+    }
   };
 
   const createShellController = (host, opts = {}) => {
@@ -2206,7 +2260,9 @@ export async function bootShell(root) {
     // 该宿主的树渲染（共享 renderTree + 共享派生态 openIds/favicons）
     const renderView = async () => {
       if (!body) return;
-      const vp = view.searchQ ? editOp.searchFilter(m, view.searchQ) : m;
+      // D4（2026-12-01 固化任务）：宿主视图同样应用「只看已打开」过滤（搜索遵循过滤后视图）。
+      let vp = view.searchQ ? editOp.searchFilter(m, view.searchQ) : m;
+      if (settings && settings.openOnly) vp = editOp.openOnlyFilter(vp, openIds);
       body.innerHTML = vp.windows.length
         ? renderTree(vp, {
             openIds,
@@ -2218,7 +2274,7 @@ export async function bootShell(root) {
         : renderEmpty();
       body.classList.toggle("show-link", !!settings.linkShow);
       const stats = q("#stats");
-      if (stats) stats.innerHTML = renderStats(m, openIds);
+      if (stats) stats.innerHTML = renderStats(vp, openIds);
       const badge = q("#trashBadge");
       if (badge) {
         const n = (m.trash || []).length;
@@ -2279,6 +2335,13 @@ export async function bootShell(root) {
         await saveSettingsPatch({ linkShow: !settings.linkShow });
         await refreshOpen();
         toast(settings.linkShow ? "已显示链接" : "已隐藏链接");
+      } else if (act === "open-only") {
+        // D4（2026-12-01 固化任务）：「只看已打开」开关——持久化设置，
+        // 本端 refreshOpen 重渲染；其他端经 settings 订阅（onChanged）同步。
+        const next = !(settings && settings.openOnly);
+        await saveSettingsPatch({ openOnly: next });
+        await refreshOpen();
+        toast(next ? "只看已打开：开" : "只看已打开：关");
       } else if (act === "theme") {
         await toggleTheme();
         await refreshOpen();
@@ -3214,7 +3277,8 @@ export async function bootShell(root) {
       modelRefreshTimer = window.setTimeout(() => {
         void (async () => {
           // 搜索过滤态：DOM 只是模型的子集，直接整树刷新最安全。
-          if (searchQ) {
+          // D4：openOnly 同为展示层过滤（DOM ⊂ 模型），走整树刷新。
+          if (searchQ || (settings && settings.openOnly)) {
             await refreshOpen();
             return;
           }
@@ -3296,6 +3360,7 @@ export async function bootShell(root) {
       }, 80);
     }
     if (changes.settings) {
+      const prevOpenOnly = !!(settings && settings.openOnly);
       settings = changes.settings.newValue || {};
       m.settings = settings;
       applyTheme(document, themeOf(settings));
@@ -3303,6 +3368,11 @@ export async function bootShell(root) {
       syncBackupFields();
       // 2026-11-29 AI 任务（阶段 B）：设置变更（含 keymap）后录制表与只读表同步刷新。
       refreshKeyTables();
+      // D4（2026-12-01 固化任务）：其他端切换「只看已打开」→ 本端按钮态 + 视图同步。
+      if (!!(settings && settings.openOnly) !== prevOpenOnly) {
+        syncOpenOnlyButtons();
+        void refreshOpen();
+      }
     }
   });
   return m;

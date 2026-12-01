@@ -1,0 +1,78 @@
+# 2026-12-01 固化决策、侧边栏响应式与合并任务计划（TH-PLAN-2026-12-01-03）
+
+> 状态：**已确认；M1 已实施并验证（分批交付第 1 批）；M2–M4 待做**
+> 依据：用户上传《TabHarbor-AI执行提示词-2138fa9固化决策侧边栏响应式-2026-12-01.md》+ 用户确认（分批执行分批推；openOnly 放快捷栏；网易云先 MCP 浏览器核验再实现）
+> 基线：`refactor/backup-three-categories` @ `2138fa9cfb4dd64ed39cdc728960a1f1d077d826`；开工前已复跑：`npm test` 430/430 PASS、constraints 0 命中、compliance 0 命中（committer/contrast/format 在改动后再跑全量）。
+
+## 1. 现状核实结论（与提示词的差异）
+
+1. **P0-5 内部页入树：大部分已实现**。`src/core/align.js:44-57` 的 `OWN_EXT_PAGES` 只排除自身三页，`isWebUrl` 已不按 http(s) 白名单过滤（2026-11-24 L3 改造，注释明确 file://、chrome-extension:// 可采集）；`src/core/align.js:147` 纯内部页窗口参与配对。**本项只补 BDD 断言**（chrome://history、chrome://settings、file://、其他扩展页、空白待导航页、纯内部窗口），不改语义，仅按提示词补 `isCollectibleTab` 命名别名导出。
+2. **P0-1 定位缺陷确认存在**：`src/ui/shell.js:1905` `locateActiveTab` 用 `{ active: true, currentWindow: true }`，独立窗/PiP 中当前窗口即自身页 → 命中 `OWN_PAGE_RE` 早退提示。
+3. **P0-4 现状确认**：通用导入区块 `src/sidebar/sidebar.html:469` / `src/window/window.html` 用 `.sub-block`（`m2.css:633` `border-left: 2px solid`）产生孤立竖杠；站点新增双 prompt 在 `src/home/home.js:1993-2007`。
+4. **P1-2 现状确认**：`m2.css:41` `.side { max-width: 420px }`，仅 `.winmode.side`（:51）解除；侧边栏无 `.winmode`，拖宽被卡 420px。
+5. **openOnly 不存在**（全仓无 `openOnly`）；D4 需新增。设置持久化走 `repository.js DEFAULT_SETTINGS`（平铺键 + `homepage` 对象），三端经既有 settings 订阅同步。
+6. **P1-1 网易云**：`parseMusicEmbed`（homepage.js:663）对 netease-outchain 已原样采用 URL；缺 `type/id` 解析、`auto=0` 强制、失败统一文案与音源互斥。
+
+## 2. 冻结决策（按提示词 D1–D6 执行）
+
+D1 新标签页不默认接管（不动 manifest）；D2 星标分类固定 `other`；D3 音乐卡片位置本轮不动；D4 openOnly 跨会话持久 + 三端同步；D5 失败统一「链接失效，无法加载」；D6 侧边栏响应式必须修复。
+
+## 3. 里程碑与任务拆解
+
+### M1 定位与过滤（P0-1 + P0-5）
+
+1. `locateActiveTab` 改跨窗口查询：`chrome.tabs.query({ active: true })`；窗口信息用 `chrome.windows.getAll()`（含 `focused`/`type`），选择顺序 = focused 普通窗口激活标签 → 最近聚焦回退（`windows.getLastFocused`）→ 第一个非自身激活标签；唯一激活页是自身三页时提示「请先点击要定位的网页」。命中后仍走既有 `tabId` 快照同步 + 精确反查（禁止标题/URL 兜底）。侧边栏/独立窗/PiP 共用该函数（现状已共用）。
+2. BDD RED：feature 新增定位场景（多窗口激活选择、自身页排除、仅自身页提示）；`align.js` 内部页采集场景（chrome://、file://、其他扩展页、pendingUrl、纯内部窗口配对）。
+3. openOnly：`DEFAULT_SETTINGS` 新增 `openOnly: false`；快捷栏新增切换按钮（`aria-pressed`，图标+title），三端经 settings 订阅同步；渲染过滤 = 打开叶子保留、关闭叶子隐藏、含打开后代的窗口/分组保留、空容器隐藏；搜索/上下导航/选中/定位/统计遵循过滤视图（过滤只改展示，不改模型、不清 `tabId`）。
+4. BDD：过滤场景（模型不变、绑定保留、刷新后状态保持）。
+
+### M2 收藏与新标签页（P0-2 + P0-3）
+
+1. `render.js` `leafRow` 增加星标按钮（空心/实心 SVG，`data-act="favorite-toggle"`，无 URL 待导航叶子禁用）；`shell.js` 动作处理：规范化 URL 与 `settings.homepage.sites` 比对去重；加入时分类固定 `other`、`normalizeSite()` 补齐字段；再次点击仅移出收藏、不删叶子。不调用 `chrome.bookmarks.*` / `chrome.history.*`。
+2. BDD：星标加入/移除/去重/禁用/分类固定。
+3. 设置「外观 / 扩展内部主页」区块（三端 HTML + PiP 克隆）新增接管状态行（未接管/已接管/不可用，运行时探测 manifest）与「打开插件主页」按钮；保存 `homepage.newtabOverride` 仅作意图记录并注明需 manifest + 重载才生效；不劫持 `tabs.onCreated`、不改全局首页。
+
+### M3 设置表单与响应式（P0-4 + P1-2）
+
+1. 通用导入区块去 `.sub-block` 竖杠（改用与备份卡片一致的间距，三端一致）；备份卡片内部的 `.sub-block` 保留。
+2. `home.html` 新增 `<dialog id="siteFormDialog">`（名称/网址/分类/置顶），替换双 prompt；行内校验复用 `normalizeSite`，非法 URL 行内报错；取消不写库；提交后同步主页网格、设置编辑列表、分类计数。
+3. 侧边栏响应式：`.sidebar-body .side { max-width: none; min-width: 0 }`；`html/body/#side/.sp-body/.home-col/.node-children` 补 `min-width: 0`；`ResizeObserver` 挂 `#side`（或 body），按宽度切换 `narrow/normal/wide` class（只改 class/CSS 变量，不触发整树 innerHTML 或模型保存）；快捷栏允许换行/滚动但主按钮常显；叶子/分组名省略号；弹窗 `max-width: calc(100vw - 24px)`。
+4. 真机宽度矩阵 280/360/480/640px（用既有 agent-browser 真机环境验证，截图留证）。
+
+### M4 音乐第一版（P1-1）与收尾
+
+1. 网易云 outchain 解析：`type/id/height` 参数解析，缺 `id` 判非法；强制 `auto=0`；iframe `loading="lazy"`；加载失败统一「链接失效，无法加载」+ 新标签打开兜底（替换复杂平台诊断文案，D5）。
+2. 音源互斥：原生 `<audio>` 与外链 iframe 互斥暂停（播放本地时暂停 iframe 声音、反之亦然）。
+3. 真机核验 `type=4` 可嵌入性（用 agent-browser 真实 iframe 加载测试链接；不可嵌入则按遗留3降级为「新标签打开」入口）。
+4. 全量门禁 + E2E + 文档同步（requirements-status、test-matrix、module-map 如涉及）+ 提交推送。
+
+## 4. 风险与对策
+
+1. **定位回退顺序**：「最近聚焦窗口」无历史 API，用 `windows.getLastFocused` + `focused` 字段近似；不新增事件监听器（避免常驻后台开销）。BDD 用 mock 断言选择顺序。
+2. **openOnly 过滤与搜索交互**：搜索命中已关闭叶子时，开启过滤下是否显示？——按提示词「搜索遵循过滤后视图」= 开启过滤时搜索结果也只含打开叶子（提示词口径，冻结）。
+3. **星标状态渲染**：收藏集合需进入渲染 opts（`favoriteUrls: Set<规范URL>`）；存储/拖拽局部更新路径同步传参，避免漏星标状态。
+4. **ResizeObserver 兼容**：MV3 Chrome 159 原生支持；观察器回调内只做 class 切换，规避整树重建。
+5. **网易云嵌入**：真机核验不可嵌入则降级（遗留3），不再尝试内嵌。
+
+## 5. 验收清单
+
+按提示词第四节验收清单逐项落地；每项先 BDD RED 再实现，最终全量 `npm test` + E2E + 六项门禁 + 真机宽度矩阵。
+
+## 6. 红线复核
+
+不新增权限/域/内容脚本；不引 IndexedDB；不通知权限；本地音频只走会话 object URL；不硬编码未核验外部 URL（网易云测试链接为用户提供的运行时输入，符合 C11 例外口径）；凭据不落盘不进备份。
+
+## 7. 执行记录
+
+### M1（2026-12-01，第 1 批）：P0-1 跨窗口定位 + P0-5 内部页采集契约 + D4 openOnly 过滤
+
+实现（9 文件）：
+- `src/ui/shell.js`：`locateActiveTab` 跨窗口重写——`perfTabsQuery({ active: true })` 全量查询，`OWN_PAGE_RE` 排除候选，`windows.getAll()` focused/type 链式回退（聚焦普通窗口 → 任意聚焦 → 首个非自身候选；以 getAll 的 focused 字段实现「最近聚焦回退」，未新增 getLastFocused 调用，语义等价）；仅自身页激活时 toast「当前激活的是 TabHarbor 自身页，请先点击要定位的网页」。openOnly 全链路：快捷栏 `open-only` 分发（`saveSettingsPatch({openOnly})` + `refreshOpen`）、`syncOpenOnlyButtons`（aria-pressed + active 高亮，saveSettingsPatch/onChanged/fillStaticPanels 三处同步）、`render()`/`renderView()`/`updateCollapsedNode` 三条渲染路径接入 `editOp.openOnlyFilter`（先过滤再搜索），统计栏跟随过滤视图，openOnly 态 storage 变更走整树刷新。
+- `src/core/edit-op.js`：新增纯函数 `openOnlyFilter(m, openIds)`（打开叶子及祖先保留、关闭叶子与空容器隐藏、空集透传、零副作用）。
+- `src/core/repository.js`：`DEFAULT_SETTINGS.openOnly: false`。
+- `src/core/align.js`：`isCollectibleTab` 别名导出（= `isWebUrl`，只排自身三页；既有调用不受影响）。
+- `src/sidebar/sidebar.html` / `src/window/window.html`：快捷栏新增 `btnOpenOnly`（eye 线性图标、`data-act="open-only"`、`aria-pressed="false"`）。
+- `features/48_2026_12_01_decisions_filter.feature` 新增 6 场景；`features/02_shell.feature` 快捷栏图标序两场景更新为含 `open-only`；`tests/bdd.steps.mjs` 新增 11 步骤（含 pairWindows 运行时验证与过滤纯函数契约），旧「定位逻辑按 active 查询并反查 tabId」「定位对 TabHarbor 内部页给出明确提示」两步骤更新为跨窗口契约。
+- 文档：`docs/testing/test-matrix.md`（427/430 → 433/436、48 号行、增量小节）、`docs/requirements/requirements-status.md` §27。
+
+验证：`npm test` **436/436 PASS**（430→436）；门禁与提交见下。

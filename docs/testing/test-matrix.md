@@ -1,9 +1,9 @@
 # TabHarbor 测试矩阵（test-matrix）
 
 > 重建于 2026-11-24，2026-11-27 AI 任务轮复核，2026-11-29/30 增量补记。
-> 当前 feature 文件声明 **427 个场景**；场景大纲按示例展开后 `npm test` 执行 **430 个场景实例**（本表 347 为 2026-11-27 基线快照；39–47 与增量以 `features/` 与实际 runner 输出为准），另有 Gherkin runner 大纲单测 + 真机 Chromium E2E + 六项门禁。
+> 当前 feature 文件声明 **433 个场景**；场景大纲按示例展开后 `npm test` 执行 **436 个场景实例**（本表 347 为 2026-11-27 基线快照；39–47 与增量以 `features/` 与实际 runner 输出为准），另有 Gherkin runner 大纲单测 + 真机 Chromium E2E + 六项门禁。
 
-## 1. BDD 场景分布（当前 427 个 feature 场景声明；下表 347 为 2026-11-27 基线快照，v0.3.0 发布时为 249；大纲展开后本轮执行 430 个场景实例；`npm test` = runner 单测 + bdd-runner + 样例校验）
+## 1. BDD 场景分布（当前 433 个 feature 场景声明；下表 347 为 2026-11-27 基线快照，v0.3.0 发布时为 249；大纲展开后本轮执行 436 个场景实例；`npm test` = runner 单测 + bdd-runner + 样例校验）
 
 | feature | 场景数 | 覆盖域 |
 | --- | --- | --- |
@@ -47,6 +47,7 @@
 | 45_2026_11_29_trash_keymap_repository | 14 | 回收站一键清空（纯函数+两步确认）、设置四分类与快捷键双表同源、仓储门面读写/规范化/订阅、定位状态机与冻结文案、性能样本与别名清理 |
 | 46_2026_11_29_review_9ce854a | 13 | 仓储并发与校验、多宿主搜索防抖、本地音频边界、天气权限/低精度选项、音乐分类、便签与导入导出回归 |
 | 47_2026_12_01_expand_chunk | 3 | 大子树分块展开纯函数契约：子树叶子计数、层级组合序列与整树渲染一致、折叠子分组空占位 |
+| 48_2026_12_01_decisions_filter | 6 | TH-PLAN-2026-12-01-03 M1：跨窗口定位（active 全量查询/自身页排除/聚焦普通窗口优先）、内部页采集契约（chrome:///file:///他扩展页/pendingUrl/纯内部窗口配对、isCollectibleTab 别名）、openOnly 快捷栏开关（aria-pressed/持久化/三端同步/过滤视图不改模型） |
 | 18_merge_audit | 6 | 菜单收敛/PiP 宿主化/打开态/定位静态契约 |
 | 03_storage | 6 | 存储读写、实时广播 |
 | 10_samples | 3 | 样例数据合法性、指南当前状态断言 |
@@ -76,6 +77,13 @@
 - 产品实现：`src/ui/render.js` 新增 `subtreeLeafCount/renderChildrenLevel/renderTabsSlice`；`src/ui/shell.js` `updateCollapsedNode` 展开路径子树叶子 > 300 时走 rAF 分块（首片 ≤150），取消契约 = 目标容器 `dataset.foldGen` 代号失配或元素断连；拖拽悬停展开保持同步整写。设计见 `docs/2026-12-01_EXPAND_PERF_PLAN.md` §3.1，结果见 §6。
 - E2E（真实 Chromium）：合并 400 叶分块模型（与样例 concat 写入，不替换键）——展开完成契约 400/400、中途折叠取消后 400ms 仍 0 叶、样例兄弟窗口 ElementHandle 身份保持。
 - 基准双指标结果见上节 `--fold-only` 条目；无头 PiP 遮挡停帧由「前置 + 微小输入推动 BeginFrame」完成计量，真实置顶窗常亮不受影响。
+
+### 2026-12-01 增量：固化决策 M1（跨窗口定位 / 内部页采集 / openOnly 过滤）
+
+- `48_2026_12_01_decisions_filter` 6 场景：定位跨窗口查询（`perfTabsQuery({ active: true })`，无 `currentWindow`）+ 自身三页排除 + 聚焦普通窗口优先选择链；仅自身页激活提示「请先点击要定位的网页」；采集判定 `isCollectibleTab` 别名（= `isWebUrl`，只排自身三页）+ pairWindows 运行时验证 chrome:///file:///他扩展页建叶、自身页不建叶；openOnly 快捷栏按钮（`aria-pressed` 初始态）+ `DEFAULT_SETTINGS.openOnly:false` 持久化 + onChanged 三端同步 + 过滤视图纯函数契约（隐藏关闭叶子与空容器、保留打开叶子及祖先、不改模型不清 `tabId`）。
+- `features/02_shell.feature` 快捷栏图标序两场景更新为含 `open-only`（locate,toggle-all,links,**open-only**,trash,history,fullscreen,theme[,pip]）。
+- 产品实现：`src/ui/shell.js` `locateActiveTab` 跨窗口重写（`windows.getAll` focused/type 链式回退，替代计划草案中的 getLastFocused，语义等价：聚焦普通窗口 → 任意聚焦 → 首个非自身候选）；`render()/renderView()/updateCollapsedNode` 三条渲染路径统一接入 `editOp.openOnlyFilter`（搜索遵循过滤后视图：先过滤再匹配），统计栏跟随过滤视图；storage 变更在 openOnly 态走整树刷新避免增量重建穿透过滤。
+- 证据：`npm test` 436/436（本批 +6）；后续门禁见计划文档执行记录。
 
 ## 2. E2E（`npm run test:e2e`，Playwright + Chromium headless=new，加载 MV3 扩展）
 

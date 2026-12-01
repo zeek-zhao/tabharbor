@@ -3288,11 +3288,17 @@ step("那么", "主页页含配置导入导出按钮", () => {
 step("那么", "定位逻辑按 active 查询并反查 tabId", () => {
   const src = repoFile("src/ui/shell.js");
   // 合并审计任务三：定位抽成共享 locateActiveTab(host)，主页面与 PiP 复用。
+  // TH-PLAN-2026-12-01-03 P0-1：跨窗口定位——全量 active 查询（不带 currentWindow），
+  // 自身三页排除 + 聚焦普通窗口优先；tabId-only 反查保持不变。
   const anchor = src.indexOf("const locateActiveTab = async");
   if (anchor < 0) throw new Error("缺共享 locateActiveTab(host)");
-  const seg = src.slice(anchor, anchor + 2200);
-  if (!seg.includes("active: true") || !seg.includes("currentWindow: true"))
-    throw new Error("定位未查询 active/currentWindow");
+  const seg = src.slice(anchor, anchor + 2600);
+  if (!seg.includes("active: true")) throw new Error("定位未查询 active 标签");
+  if (seg.includes("currentWindow: true"))
+    throw new Error("定位仍限定当前窗口（跨窗口语义被破坏）");
+  if (!seg.includes("windows.getAll")) throw new Error("定位未用窗口列表做聚焦优先选择");
+  if (!seg.includes('w.type ? w.type === "normal" : true'))
+    throw new Error("定位缺普通窗口优先判定");
   if (!seg.includes("t.tabId === activeId")) throw new Error("未按 tabId 反查模型叶子");
   if (/t\.url ===|title ===/.test(seg))
     throw new Error("定位引入了 URL/标题兜底（违反 tabId-only）");
@@ -3615,7 +3621,8 @@ step("那么", "定位对 TabHarbor 内部页给出明确提示", () => {
   const a = src.indexOf("const locateActiveTab = async");
   const seg = src.slice(a, a + 3200);
   if (!seg.includes("OWN_PAGE_RE")) throw new Error("缺内部页检测正则");
-  if (!seg.includes("TabHarbor 内部页")) throw new Error("内部页提示文案缺失");
+  // TH-PLAN-2026-12-01-03 P0-1：提示改为「先点击要定位的网页」行动指引（跨窗口语义）。
+  if (!seg.includes("请先点击要定位的网页")) throw new Error("内部页提示文案缺失");
 });
 
 // 任务二：PiP 宿主化
@@ -7801,4 +7808,167 @@ step("那么", "主页分类按钮只由一处渲染且右栏统计卡已移除"
   const chipHosts = (js.match(/class="home-site-chips"/g) || []).length;
   if (chipHosts !== 1) throw new Error("分类按钮渲染点应只有一处，实际 " + chipHosts);
   if (!js.includes("sitesGroupSummary")) throw new Error("分类数量摘要未收进设置分页");
+});
+
+// ===== TH-PLAN-2026-12-01-03 M1（2026-12-01）：跨窗口定位 / 内部页采集 / openOnly 过滤 =====
+
+step("那么", "定位查询跨窗口且排除自身页", () => {
+  const src = repoFile("src/ui/shell.js");
+  const anchor = src.indexOf("const locateActiveTab = async");
+  if (anchor < 0) throw new Error("缺共享 locateActiveTab");
+  const seg = src.slice(anchor, anchor + 2600);
+  // 全量 active 查询：不带 currentWindow（独立窗/PiP 自身页不再误命中当前窗口）。
+  if (!seg.includes("perfTabsQuery({ active: true })")) throw new Error("定位应做全量 active 查询");
+  if (seg.includes("currentWindow: true")) throw new Error("定位查询不应出现 currentWindow 限定");
+  // 自身三页排除：OWN_PAGE_RE 过滤候选，避免把插件页当作定位目标。
+  if (!seg.includes("OWN_PAGE_RE.test")) throw new Error("定位候选未排除自身三页");
+});
+
+step("那么", "定位候选优先聚焦普通窗口其次回退非自身标签", () => {
+  const src = repoFile("src/ui/shell.js");
+  const anchor = src.indexOf("const locateActiveTab = async");
+  const seg = src.slice(anchor, anchor + 2600);
+  // 候选选择链：聚焦普通窗口 → 任意聚焦窗口 → 首个非自身候选。
+  const order = [
+    seg.indexOf("candidates.find(focusedNormal)"),
+    seg.indexOf("candidates.find(focusedAny)"),
+    seg.indexOf("|| candidates[0]"),
+  ];
+  if (order.some((i) => i < 0) || !(order[0] < order[1] && order[1] < order[2]))
+    throw new Error("定位候选选择链缺失或顺序错误");
+});
+
+step("那么", "定位在无候选激活页时给出明确提示文案", () => {
+  const src = repoFile("src/ui/shell.js");
+  if (!src.includes("请先点击要定位的网页")) throw new Error("缺自身页激活提示文案");
+  if (!src.includes("无法获取当前激活标签")) throw new Error("缺无激活标签提示文案");
+});
+
+step("那么", "可采集判定只排除自身三页", async () => {
+  const src = repoFile("src/core/align.js");
+  const own = src.match(/OWN_EXT_PAGES\s*=\s*\[([\s\S]*?)\]/);
+  if (!own) throw new Error("缺 OWN_EXT_PAGES 定义");
+  // 白名单只含自身三页路径后缀（window/home/sidebar），其余内部页一律可采集。
+  // 源码里正则含转义（\/ \.），先去转义再匹配路径后缀。
+  const clean = own[1].replace(/\\/g, "");
+  for (const page of ["window", "home", "sidebar"]) {
+    if (!clean.includes(`/${page}/${page}.html`)) throw new Error(`OWN_EXT_PAGES 缺自身页 ${page}`);
+  }
+  if (/devtools|chrome:\/\//.test(own[1])) throw new Error("OWN_EXT_PAGES 不应排除浏览器内置页");
+  // TH-PLAN-2026-12-01-03：语义更名别名导出 isCollectibleTab（= isWebUrl 判定）。
+  const align = await import("../src/core/align.js");
+  if (typeof align.isCollectibleTab !== "function") throw new Error("缺 isCollectibleTab 别名导出");
+  if (align.isCollectibleTab("chrome://settings/") !== true)
+    throw new Error("isCollectibleTab 应接受 chrome:// 页");
+  if (align.isCollectibleTab("chrome-extension://x/window/window.html") !== false)
+    throw new Error("isCollectibleTab 应排除自身三页");
+});
+
+step("那么", "chrome 与 file 与其他扩展页均可采集", async () => {
+  const align = await import("../src/core/align.js");
+  // 运行时口径：pairWindows 只滤自身三页——chrome://、file://、他扩展页都建模型叶子。
+  const model = { windows: [], groups: [], tabs: [] };
+  const real = {
+    id: 9,
+    focused: true,
+    tabs: [
+      { id: 1, url: "chrome://settings/" },
+      { id: 2, url: "file:///C:/notes/index.html" },
+      { id: 3, url: "chrome-extension://someotherext/panel.html" },
+      { id: 4, url: "chrome-extension://ownid/window/window.html" },
+    ],
+  };
+  const out = align.pairWindows(model, [real], 9);
+  if (out.paired !== 1) throw new Error("含内部页的真实窗口应参与配对");
+  const urls = model.tabs.map((t) => t.url);
+  for (const want of [
+    "chrome://settings/",
+    "file:///C:/notes/index.html",
+    "chrome-extension://someotherext/panel.html",
+  ]) {
+    if (!urls.includes(want)) throw new Error(`应采集为叶子：${want}`);
+  }
+  if (urls.includes("chrome-extension://ownid/window/window.html"))
+    throw new Error("自身三页不应建模型叶子");
+});
+
+step("那么", "空地址待导航标签仍按 pendingUrl 采集", () => {
+  const src = repoFile("src/core/align.js");
+  // isWebUrl(url || pendingUrl) 口径：空地址标签用 pendingUrl 判定（0.3 预览已实现）。
+  if (!src.includes("pendingUrl")) throw new Error("采集判定未考虑 pendingUrl");
+});
+
+step("那么", "纯内部页窗口满足配对条件", async () => {
+  const src = repoFile("src/core/align.js");
+  // 配对条件 = 窗口含至少一个 isWebUrl 标签；chrome:// 页满足该条件。
+  if (!src.includes("isWebUrl(t)")) throw new Error("配对条件未用 isWebUrl");
+});
+
+step("那么", "openOnly 开关以 aria-pressed 存在于快捷栏", () => {
+  for (const rel of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
+    const html = repoFile(rel);
+    if (!html.includes('id="btnOpenOnly"')) throw new Error(`${rel} 缺 btnOpenOnly`);
+    if (!html.includes('data-act="open-only"')) throw new Error(`${rel} 缺 open-only 动作`);
+    if (!html.includes('aria-pressed="false"')) throw new Error(`${rel} 缺 aria-pressed 初始态`);
+  }
+  const shell = repoFile("src/ui/shell.js");
+  if (!shell.includes('act === "open-only"')) throw new Error("快捷栏缺 open-only 分发分支");
+});
+
+step("那么", "openOnly 状态持久化到设置默认关闭", async () => {
+  const repo = repoFile("src/core/repository.js");
+  if (!repo.includes("openOnly: false,")) throw new Error("DEFAULT_SETTINGS 缺 openOnly:false");
+  // 持久化：saveSettingsPatch({openOnly}) → store.saveSettings 落 chrome.storage.local。
+  const shell = repoFile("src/ui/shell.js");
+  if (!shell.includes("saveSettingsPatch({ openOnly: next })"))
+    throw new Error("openOnly 开关未走设置持久化路径");
+});
+
+step("那么", "openOnly 变更经保存设置广播三端", () => {
+  const shell = repoFile("src/ui/shell.js");
+  // 本端即时重渲染 + 他端经 storage.onChanged(settings) 订阅同步按钮态与视图。
+  if (!shell.includes("if (!!(settings && settings.openOnly) !== prevOpenOnly)"))
+    throw new Error("onChanged 缺 openOnly 变更检测");
+  if (!shell.includes("syncOpenOnlyButtons")) throw new Error("缺三端按钮态同步");
+  if (!shell.includes("editOp.openOnlyFilter")) throw new Error("渲染管线未接 openOnlyFilter");
+});
+
+step("那么", "开启 openOnly 时渲染隐藏关闭叶子保留打开容器", () => {
+  const model = {
+    windows: [{ id: "w", kind: "window", title: "W" }],
+    groups: [
+      { id: "g1", kind: "group", parentId: "w", title: "有打开" },
+      { id: "g2", kind: "group", parentId: "w", title: "全关" },
+    ],
+    tabs: [
+      { id: "t1", kind: "tab", parentId: "g1", title: "开", tabId: 1 },
+      { id: "t2", kind: "tab", parentId: "g1", title: "关" },
+      { id: "t3", kind: "tab", parentId: "g2", title: "关" },
+    ],
+  };
+  const out = editOp.openOnlyFilter(model, new Set(["t1"]));
+  if (out.tabs.some((t) => t.id === "t2" || t.id === "t3")) throw new Error("关闭叶子应被隐藏");
+  if (!out.tabs.some((t) => t.id === "t1")) throw new Error("打开叶子应保留");
+  if (!out.groups.some((g) => g.id === "g1")) throw new Error("含打开后代的容器应保留");
+  if (out.groups.some((g) => g.id === "g2")) throw new Error("无打开后代的容器应隐藏");
+  if (!out.windows.some((w) => w.id === "w")) throw new Error("窗口应保留");
+});
+
+step("那么", "openOnly 过滤不改模型节点与 tabId 绑定", () => {
+  const model = {
+    windows: [{ id: "w", kind: "window", title: "W" }],
+    groups: [{ id: "g1", kind: "group", parentId: "w", title: "G" }],
+    tabs: [
+      { id: "t1", kind: "tab", parentId: "g1", title: "开", tabId: 7 },
+      { id: "t2", kind: "tab", parentId: "g1", title: "关", tabId: 8 },
+    ],
+  };
+  const before = JSON.stringify(model);
+  const out = editOp.openOnlyFilter(model, new Set(["t1"]));
+  if (JSON.stringify(model) !== before) throw new Error("过滤不得修改入参模型");
+  const kept = out.tabs.find((t) => t.id === "t1");
+  if (!kept || kept.tabId !== 7) throw new Error("过滤视图不得清除 tabId 绑定");
+  // 空打开集合 → 透传（不过滤）。
+  const passthrough = editOp.openOnlyFilter(model, new Set());
+  if (passthrough.tabs.length !== 2) throw new Error("空打开集应透传不过滤");
 });

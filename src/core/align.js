@@ -53,6 +53,10 @@ const isWebUrl = (t) => {
   const s = pageAddressOf(t).trim();
   return s.length > 0 && !isOwnExtPage(s);
 };
+// TH-PLAN-2026-12-01-03 P0-5（2026-12-01）：语义更名——判定的是「可采集标签」，
+// 只排除自身三页（chrome://、about: 明确目标页、file://、其他扩展页均可采集）。
+// isWebUrl 名称继续用于内部既有调用（兼容），新代码读 side 请用 isCollectibleTab。
+export const isCollectibleTab = isWebUrl;
 
 // D17：叶子是否仍对应一个打开的浏览器标签页 —— 只信 tabId，无 URL 兜底。
 function stillOpen(t, openIds) {

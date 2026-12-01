@@ -430,3 +430,14 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 - BDD 场景总数：**407/407 PASS**（396 → +11）。门禁 constraints/compliance/format:check/committer/contrast 0 命中；真机 Chromium E2E 全绿；`test:perf-visual`、`test:acceptance` 均 PASS。
 - 红线：无新增权限、未注入内容脚本、未读书签/历史、无 C11/C12 白名单变更、未引入 IndexedDB、未接入版权保护音乐平台、未硬编码外部 URL 字面量。
 - 未真机验收风险：系统级快捷键抢占、`sidePanel.open` 手势弹窗、本地音频真实出声/进度、第三方 iframe CSP 与自动播放、远程壁纸真实超时、Gist 真实备份、SW 重启后定时备份、1000 标签折叠 p95≈170ms 的可感知卡顿（本轮按任务书不预重写渲染架构）。
+
+## 27. 2026-12-01 固化决策 M1：跨窗口定位 / 内部页采集 / openOnly 过滤（TH-PLAN-2026-12-01-03，基于 `2138fa9`）
+
+| 编号 | 项 | 落地内容 | 状态 |
+| --- | --- | --- | --- |
+| P0-1 | 定位跨窗口 | `locateActiveTab` 改 `perfTabsQuery({ active: true })` 全量查询（不再 `currentWindow` 限定）；自身三页（OWN_PAGE_RE）从候选排除；`chrome.windows.getAll()` 的 `focused`/`type` 链式选择：聚焦普通窗口 → 任意聚焦窗口 → 首个非自身候选；唯一激活页为自身页时提示「请先点击要定位的网页」；tabId-only 反查不变 | 已实现（BDD 契约；真机多窗口激活待 M4 批真机复验） |
+| P0-5 | 内部页采集契约 | 语义自 2026-11-24 L3 已实现（`OWN_EXT_PAGES` 只排自身三页，chrome:///file:///他扩展页可采集，纯内部页窗口参与配对，pendingUrl 判定）；本批补 BDD 契约固化 + `isCollectibleTab` 别名导出（= `isWebUrl`） | 已固化（BDD） |
+| D4 | 只看已打开（openOnly） | 快捷栏新增 `btnOpenOnly`（sidebar/window 两模板覆盖三端，`aria-pressed` + active 高亮）；`DEFAULT_SETTINGS.openOnly:false` 跨会话持久；本端 `saveSettingsPatch({openOnly})` + 他端 storage.onChanged(settings) 订阅同步按钮态与视图；`editOp.openOnlyFilter` 纯函数：打开叶子及祖先保留、关闭叶子与空容器隐藏、空集透传、不改模型不清 tabId；`render()`/`renderView()`/`updateCollapsedNode` 三条渲染路径统一接入，搜索遵循过滤后视图；统计栏跟随过滤视图；openOnly 态下 storage 变更走整树刷新防增量重建穿透过滤 | 已实现（BDD 契约） |
+| 快捷栏 | 图标序变更 | `features/02_shell.feature` FR-005/FR-006 两场景更新：locate,toggle-all,links,**open-only**,trash,history,fullscreen,theme(,pip) | 已更新 |
+
+证据：`npm test` 436/436（430→436，`features/48_2026_12_01_decisions_filter.feature` +6）；门禁与本批提交记录见 `docs/2026-12-01_DECISION_SIDEBAR_MERGE_PLAN.md` §执行记录。

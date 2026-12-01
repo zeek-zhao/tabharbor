@@ -111,11 +111,15 @@ try {
     [...document.querySelectorAll("#quickbar [data-act]")].map((b) => b.dataset.act).join(",")
   );
   // U1（2026-11-24 UI 审计）：顶部全局「新建分组」按钮已移除，新建分组改由行内加号/右键菜单承担
+  // TH-PLAN-2026-12-01-03 D4（2026-12-01）：快捷栏增补「只看已打开」开关（links 与 trash 之间）。
   assert.equal(
     acts,
-    "locate,toggle-all,links,trash,history,fullscreen,theme,pip",
+    "locate,toggle-all,links,open-only,trash,history,fullscreen,theme,pip",
     `快捷栏顺序异常: ${acts}`
   );
+  // D4：openOnly 开关初始态 = aria-pressed:false（默认关闭，跨会话持久由 BDD 契约覆盖）。
+  const openOnlyPressed = await win.getAttribute("#btnOpenOnly", "aria-pressed");
+  assert.equal(openOnlyPressed, "false", `openOnly 初始态异常: ${openOnlyPressed}`);
 
   // 2026-11-24 行内按钮审计：反馈入口在页脚 #btnGuide 右侧（侧边栏/独立窗口）
   assert.ok(await win.isVisible("#footer #btnFeedback"), "页脚 GitHub 反馈锚点缺失");

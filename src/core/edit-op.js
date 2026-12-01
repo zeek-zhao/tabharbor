@@ -58,6 +58,32 @@ export function searchFilter(m, q) {
   };
 }
 
+// D4（2026-12-01 固化任务）：「只看已打开」过滤视图（纯函数，展示层）。
+// openIds = 当前打开叶子集合（align.computeOpenIds 按 tabId 派生）。开启时隐藏关闭叶子；
+// 窗口/分组保留「含打开后代」者（祖链回溯），空容器隐藏。
+// 过滤只改展示：不删除模型节点、不清 tabId 绑定；搜索应先过本过滤再匹配（过滤后视图）。
+export function openOnlyFilter(m, openIds) {
+  const open = openIds instanceof Set ? openIds : new Set(openIds || []);
+  if (!open.size) return { windows: m.windows, groups: m.groups, tabs: m.tabs };
+  const byId = new Map();
+  for (const k of ["windows", "groups", "tabs"]) for (const n of m[k]) byId.set(n.id, n);
+  const keep = new Set();
+  // 仅从「打开叶子」出发回溯祖链：关闭叶子与无打开后代的容器都隐藏。
+  for (const [, n] of byId) {
+    if (n.kind !== "tab" || !open.has(n.id)) continue;
+    let cur = n;
+    while (cur) {
+      keep.add(cur.id);
+      cur = cur.parentId ? byId.get(cur.parentId) : null;
+    }
+  }
+  return {
+    windows: m.windows.filter((n) => keep.has(n.id)),
+    groups: m.groups.filter((n) => keep.has(n.id)),
+    tabs: m.tabs.filter((n) => keep.has(n.id)),
+  };
+}
+
 // FR-013：折叠集合（派生态，不入库）——单击分组名切换
 export function collapsedToggle(collapsed, id) {
   const next = new Set(collapsed);

@@ -44,6 +44,9 @@ export const DEFAULT_SETTINGS = {
   copyFormat: "md",
   linkShow: false,
   backupTarget: "local",
+  // D4（2026-12-01 固化任务）：「只看已打开」开关，跨会话持久化（chrome.storage.local），
+  // 侧边栏/独立窗/PiP 三端经 settings 订阅同步同一偏好；仅改展示，不改模型与 tabId 绑定。
+  openOnly: false,
   // 2026-11-27 AI 任务：唯一状态源 = openTabMode，值域收敛为两种——
   // foreground（默认）：Enter/双击前台跳转，网页获得浏览器焦点，不承诺插件保留键盘焦点；
   // background：新标签 active:false、已开标签不激活，焦点留在插件。
