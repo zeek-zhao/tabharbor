@@ -435,6 +435,16 @@
   color: var(--fg1);
 }
 /* 2026-11-25：与 .btn/.mini-btn 统一扁平体系，单行不折行。 */
+.home-music-fallback {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+.home-music-fallback.hidden {
+  display: none;
+}
 .home-mini {
   border: 1px solid var(--line1);
   border-radius: 8px;

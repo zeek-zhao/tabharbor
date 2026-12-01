@@ -8243,3 +8243,65 @@ step("那么", "无 ResizeObserver 环境安全跳过分档", () => {
   if (!seg.includes("typeof ResizeObserver") && !shell.includes("typeof ResizeObserver"))
     throw new Error("应检查 typeof ResizeObserver 再使用");
 });
+
+// ===== 2026-12-01 M4 P1-1 + D5：网易云外链解析 / 音频互斥 / 统一失败文案 =====
+step("当", "解析网易云外链 {}", (url) => {
+  const r = homepage.parseMusicEmbed(url, "netease-outchain");
+  ctx.neteaseEmbed = r && r.embedUrl ? r.embedUrl : null;
+});
+
+step("那么", "外链嵌入地址为 {}", (expected) => {
+  if (ctx.neteaseEmbed !== expected)
+    throw new Error(`外链嵌入地址不符：${ctx.neteaseEmbed} !== ${expected}`);
+});
+
+step("那么", "网易云外链解析结果为拒绝", () => {
+  if (ctx.neteaseEmbed !== null) throw new Error("缺 id 的 outchain 链接应被拒绝");
+});
+
+step("那么", "播放本地曲目时移除外链容器", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  const i = js.indexOf("function musicPlayAt");
+  const seg = js.slice(i, js.indexOf("}", js.indexOf("stopExternalEmbed()", i)) + 1);
+  if (!seg.includes("stopExternalEmbed()"))
+    throw new Error("musicPlayAt 播放本地曲目应移除外链 iframe");
+});
+
+step("那么", "嵌入外链时本地音频处于暂停态", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  const i = js.indexOf("function renderMusic()");
+  const seg = js.slice(i, js.indexOf('createElement("iframe")', i));
+  if (!seg.includes("busyAudio.pause()")) throw new Error("嵌入外链 iframe 前应暂停本地音频");
+});
+
+step("那么", "本地暂停后恢复外链嵌入", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  const i = js.indexOf('musicAudio.addEventListener("pause", scheduleExternalResume)');
+  if (i < 0) throw new Error("本地暂停应调度恢复外链嵌入");
+});
+
+step("那么", "自动连播路径不恢复外链容器", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  const seg = js.slice(
+    js.indexOf("function scheduleExternalResume"),
+    js.indexOf("function musicEnsureAudio")
+  );
+  if (!seg.includes("!musicAudio.paused) return")) throw new Error("连播/播放中不得恢复外链容器");
+});
+
+step("那么", '主页外链兜底区展示统一文案"链接失效，无法加载"', () => {
+  const html = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.html"), "utf8");
+  const i = html.indexOf('id="homeMusicFallback"');
+  const seg = html.slice(Math.max(0, i - 200), i + 300);
+  if (!seg.includes("链接失效，无法加载"))
+    throw new Error("外链失败应展示统一文案：链接失效，无法加载");
+  if (!seg.includes('id="homeMusicFallbackOpen"')) throw new Error("兜底区应包含新标签打开按钮");
+});
+
+step("那么", "兜底打开按钮沿用外链源地址", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  const i = js.indexOf('id === "homeMusicFallbackOpen"');
+  if (i < 0) throw new Error("兜底打开按钮应接入打开逻辑");
+  const j = js.indexOf("fallbackOpen.dataset.url = music.external.fallbackUrl || embedUrl");
+  if (j < 0) throw new Error("兜底打开按钮应沿用外链源地址 dataset.url");
+});

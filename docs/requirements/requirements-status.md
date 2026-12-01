@@ -461,3 +461,13 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | P1-2 | 侧边栏响应式（D6） | `.side` 解除 `max-width: 420px`（2026-11-25 约定废止），`min-width: 0` 收缩链（含直接子元素），窄面板无横向溢出；`bindWidthBuckets()` 以 `ResizeObserver` 观察 `#side` 宽度写 `w-narrow`（<320，收起 `.d` 描述文案）/`w-normal`（320–479）/`w-wide`（≥480）三档，档位类写在 `documentElement`（设置面板 `.modal` 覆盖层不是 `#side` 后代——真机实测发现后修正）；`typeof ResizeObserver` 守护降级；winmode 独立窗口手柄契约不变 | 已实现（BDD + 真机 MCP 核验 280/360/480/640px 两宿主） |
 
 证据：`npm test` 444/444（440→444，`features/49_2026_12_01_settings_sidebar.feature` +4）；门禁 constraints/compliance/committer/contrast/format:check/`git diff --check` 全绿；真机 E2E PASS；真机宽度分档矩阵与描述收起复验见 `docs/testing/test-matrix.md` M3 增量小节与本计划 §执行记录 M3。
+
+## 30. 2026-12-01 固化决策 M4：网易云外链解析 / 音频互斥 / D5 统一失败文案（TH-PLAN-2026-12-01-03 第 4 批，基于 `306e9f0`）
+
+| 编号 | 项 | 落地内容 | 状态 |
+| --- | --- | --- | --- |
+| P1-1a | 网易云 outchain 解析 | `parseMusicEmbed` 网易云分支：解析 type/id/height，接受现代格式（type 在 query）与旧格式（type 在路径段）并统一归一化为 `outchain/player?type=<t>&id=<id>&auto=0&height=<h>`；缺 id 拒绝；auto 一律归 0；高度白名单 32/66/90/166/300 回落 66；custom 分支独立保留。真机核验先行：旧格式已 302→404 失效，现行 player 格式跨域 iframe 完整渲染（no-referrer 复验通过） | 已实现（BDD + 真机 MCP 核验） |
+| P1-1b | 音频/外链互斥 | 播放本地曲目移除外链 iframe；嵌入外链前暂停本地音频；用户暂停且无连播时恢复外链嵌入；自动连播/单曲循环路径不恢复。外链 iframe `loading="lazy"` 契约保持 | 已实现（BDD） |
+| D5 | 外链失败统一文案 | 失败兜底区统一展示「链接失效，无法加载」+「在新标签打开」按钮（沿用 fallbackUrl || embedUrl）；8 秒 load 超时判失败逻辑不变 | 已实现（BDD） |
+
+证据：`npm test` 450/450（444→450，`features/50_2026_12_01_m4_netease_d5.feature` +6）；门禁 constraints/compliance/committer/contrast/format:check/`git diff --check` 全绿；真机 E2E PASS；MCP 真机核验记录见 `docs/testing/test-matrix.md` M4 增量小节与本计划 §执行记录 M4。

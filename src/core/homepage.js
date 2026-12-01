@@ -518,10 +518,24 @@ export const MUSIC_PROVIDER_TEST_CASES = [
   { provider: "spotify", url: `${P}open.spotify.com/invalid`, expected: "error" },
   { provider: "archive", url: `${P}archive.org/embed/audio`, expected: "embed" },
   { provider: "archive", url: `http:${"//archive.org/details/"}`, expected: "error" },
-  { provider: "netease-outchain", url: `${P}music.163.com/outchain/player`, expected: "embed" },
   {
     provider: "netease-outchain",
-    url: "http:" + "//music.163.com/outchain/player",
+    url: `${P}music.163.com/outchain/player?type=2&id=27867073&auto=1&height=66`,
+    expected: "embed",
+  },
+  {
+    provider: "netease-outchain",
+    url: `${P}music.163.com/outchain/type=2?id=27867073`,
+    expected: "embed",
+  },
+  {
+    provider: "netease-outchain",
+    url: `${P}music.163.com/outchain/player?type=2`,
+    expected: "error",
+  },
+  {
+    provider: "netease-outchain",
+    url: "http:" + "//music.163.com/outchain/player?type=2&id=27867073",
     expected: "error",
   },
   { provider: "custom", url: `${P}player.example.org/embed/track`, expected: "embed" },
@@ -700,18 +714,27 @@ export function parseMusicEmbed(sourceUrl, providerHint) {
     }
     return null;
   }
-  // 网易云外链 / 自定义：用户已生成 embed URL，原样采用（已通过 normalizeMusicUrl 校验）。
-  if (
-    providerHint === "netease-outchain" ||
-    host.endsWith("music.163.com") ||
-    providerHint === "custom"
-  ) {
-    return {
-      provider: providerHint === "custom" ? "custom" : "netease-outchain",
-      embedUrl: src,
-      fallbackUrl: src,
-      title,
-    };
+  // 网易云外链（2026-12-01 M4 P1-1，MCP 真机核验后实现）：解析 outchain 链接的
+  // type/id/height。真机核验结论：旧格式 /outchain/type=2?id=… 已 302→404 失效，
+  // 现行可嵌入格式为 /outchain/player?type=<t>&id=<id>&auto=0&height=<h>；旧格式
+  // 链接（type 在路径段）归一化为 player 格式。缺 id 拒绝；auto 一律归 0（不自动
+  // 播放）；高度白名单 32/66/90/166/300，非法值回落 66。
+  if (providerHint === "netease-outchain" || host.endsWith("music.163.com")) {
+    const q = u.searchParams;
+    const pathType = (u.pathname.match(/outchain\/(?:player\?|)type=(\d+)/) || [])[1] || "";
+    const type = pathType || q.get("type") || "2";
+    const id = q.get("id");
+    if (!id) return null;
+    const rawHeight = q.get("height") || "";
+    const height = ["32", "66", "90", "166", "300"].includes(rawHeight) ? rawHeight : "66";
+    const embed =
+      `${P}music.163.com/outchain/player?type=${encodeURIComponent(type)}` +
+      `&id=${encodeURIComponent(id)}&auto=0&height=${height}`;
+    return { provider: "netease-outchain", embedUrl: embed, fallbackUrl: src, title };
+  }
+  // 自定义外链：用户已生成 embed URL，原样采用（已通过 normalizeMusicUrl 校验）。
+  if (providerHint === "custom") {
+    return { provider: "custom", embedUrl: src, fallbackUrl: src, title };
   }
   return null;
 }

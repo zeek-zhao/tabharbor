@@ -1,9 +1,9 @@
 # TabHarbor 测试矩阵（test-matrix）
 
 > 重建于 2026-11-24，2026-11-27 AI 任务轮复核，2026-11-29/30 增量补记。
-> 当前 feature 文件声明 **441 个场景**；场景大纲按示例展开后 `npm test` 执行 **444 个场景实例**（本表 347 为 2026-11-27 基线快照；39–47 与增量以 `features/` 与实际 runner 输出为准），另有 Gherkin runner 大纲单测 + 真机 Chromium E2E + 六项门禁。
+> 当前 feature 文件声明 **447 个场景**；场景大纲按示例展开后 `npm test` 执行 **450 个场景实例**（本表 347 为 2026-11-27 基线快照；39–47 与增量以 `features/` 与实际 runner 输出为准），另有 Gherkin runner 大纲单测 + 真机 Chromium E2E + 六项门禁。
 
-## 1. BDD 场景分布（当前 441 个 feature 场景声明；下表 347 为 2026-11-27 基线快照，v0.3.0 发布时为 249；大纲展开后本轮执行 444 个场景实例；`npm test` = runner 单测 + bdd-runner + 样例校验）
+## 1. BDD 场景分布（当前 447 个 feature 场景声明；下表 347 为 2026-11-27 基线快照，v0.3.0 发布时为 249；大纲展开后本轮执行 450 个场景实例；`npm test` = runner 单测 + bdd-runner + 样例校验）
 
 | feature | 场景数 | 覆盖域 |
 | --- | --- | --- |
@@ -49,6 +49,7 @@
 | 47_2026_12_01_expand_chunk | 3 | 大子树分块展开纯函数契约：子树叶子计数、层级组合序列与整树渲染一致、折叠子分组空占位 |
 | 48_2026_12_01_decisions_filter | 10 | TH-PLAN-2026-12-01-03 M1+M2：跨窗口定位（active 全量查询/自身页排除/聚焦普通窗口优先）、内部页采集契约（chrome:///file:///他扩展页/pendingUrl/纯内部窗口配对、isCollectibleTab 别名）、openOnly 快捷栏开关（aria-pressed/持久化/三端同步/过滤视图不改模型）、星标收藏（固定 other/去重/移出不删叶/双委托接线）、新标签页接管状态与意图偏好（manifest 只读/需重载） |
 | 49_2026_12_01_settings_sidebar | 4 | TH-PLAN-2026-12-01-03 M3：通用导入块竖线整改（plain-block，备份卡片内部块保留）、添加常用网址单表单（siteAddDialog、normalizeSite、缺协议补 https 经 SITE_URL_PROTOCOL、非法拒绝）、侧栏解除 420px 上限（min-width:0 收缩链、winmode 手柄不变）、ResizeObserver 宽度分档（<320 窄/320–479 常规/≥480 宽，档位类在 documentElement，无 RO 环境安全跳过） |
+| 50_2026_12_01_m4_netease_d5 | 6 | TH-PLAN-2026-12-01-03 M4：网易云 outchain 解析（player/旧格式归一化/缺 id 拒绝/auto 强制 0/高度白名单回落 66）、音频与外链 iframe 互斥（播放本地移除外链/嵌入暂停本地/暂停恢复/连播不恢复）、外链失败统一文案「链接失效，无法加载」+ 新标签打开兜底（D5） |
 | 18_merge_audit | 6 | 菜单收敛/PiP 宿主化/打开态/定位静态契约 |
 | 03_storage | 6 | 存储读写、实时广播 |
 | 10_samples | 3 | 样例数据合法性、指南当前状态断言 |
@@ -165,3 +166,9 @@ CI（`.github/workflows/ci.yml`）：`test` job（语法/红线/合规/格式/�
 - `49_2026_12_01_settings_sidebar` 4 场景（本批 +4）：通用导入块 `plain-block`（无竖线）且备份卡片内部块保留 `sub-block` 竖线；添加常用网址单表单 `siteAddDialog`（一次提交名称+网址、复用 `normalizeSite`、缺协议经 `SITE_URL_PROTOCOL` 常量补 `https://`、`new URL()` 校验非法拒绝、不再用连续 prompt）；`.side` 解除 420px 上限 + `min-width: 0` 收缩链 + winmode 手柄契约不变；`ResizeObserver` 观察侧栏宽度写 `w-narrow`/`w-normal`/`w-wide` 三档（阈值 320/480，档位类在 `documentElement`，`typeof ResizeObserver` 降级守护）。
 - 产品实现：`src/assets/m2.css`（420px 解除/收缩链/plain-block/分档样式）、`src/sidebar|window/*.html`（通用导入块整改）、`src/home/home.html+js`（siteAddDialog 单表单）、`src/core/homepage.js`（导出 SITE_URL_PROTOCOL）、`src/ui/shell.js`（bindWidthBuckets）。
 - 证据：`npm test` 444/444（本批 +4）；门禁全绿；真机 E2E PASS；**真机宽度分档矩阵（MCP 浏览器）**：window/sidebar 两宿主 × 280/360/480/640px → 窄/常规/宽/宽 档位正确、各档无横向溢出；真机发现并修复「设置面板为 #side 外 .modal 覆盖层，档位类需写在 documentElement」（280 档 8 条描述收起/360 档可见已复验）。后台标签 rAF/RO 节流为浏览器行为，核验需 `tab keep live`。
+
+### 2026-12-01 增量：固化决策 M4（网易云外链解析 / 音频互斥 / D5 统一失败文案）
+
+- `50_2026_12_01_m4_netease_d5` 6 场景（本批 +6）：outchain player 链接解析强制 auto=0；旧格式 `/outchain/type=N?id=` 归一化为 `/outchain/player?type=N&auto=0`；缺 id 拒绝；高度白名单 32/66/90/166/300 回落 66；音频/外链 iframe 互斥四契约（播放本地移除外链容器、嵌入前暂停本地、用户暂停恢复外链、连播不恢复）；D5 外链失败统一文案「链接失效，无法加载」+ `#homeMusicFallbackOpen` 沿用 `dataset.url` 源地址。
+- 产品实现：`src/core/homepage.js`（parseMusicEmbed 网易云分支 + MUSIC_PROVIDER_TEST_CASES 真实可嵌入样例）、`src/home/home.js`（stopExternalEmbed/scheduleExternalResume + renderMusic 本地播放守卫 + musicPlayAt 清外链）、`src/home/home.html/css`（统一文案兜底区）。
+- 证据：`npm test` 450/450（本批 +6）；门禁全绿；真机 E2E PASS；**MCP 真机核验（实现前）**：旧 outchain 格式 302→404 失效（curl/顶层导航/扩展页与中性页 iframe 一致），现行 `outchain/player?type=<t>&id=<id>&auto=0&height=<h>` 200 且跨域 iframe 完整渲染（`referrerpolicy="no-referrer"` 下复验）；样本曲目 id 自网易云发现页实抓。歌曲级播放权利未逐曲验证。

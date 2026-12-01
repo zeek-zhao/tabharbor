@@ -844,6 +844,13 @@ function renderMusic() {
   // 2026-11-28 二次复核：移除重复的 const embedUrl 声明（同作用域重复声明是 V8 早期
   // 语法错误，会导致 home.js 整个模块加载失败——此前被静态断言型 BDD 漏检）。
   if (card.hidden || !frame || !embedUrl) return;
+  const busyAudio = musicEnsureAudio();
+  if (busyAudio && busyAudio.src && !busyAudio.paused) {
+    // 本地音频播放中：外链 iframe 不嵌入（互斥），待暂停后恢复。
+    stopExternalEmbed();
+    return;
+  }
+  busyAudio.pause();
   const iframe = document.createElement("iframe");
   iframe.setAttribute("src", embedUrl);
   iframe.setAttribute("loading", "lazy");
@@ -872,6 +879,8 @@ function renderMusic() {
   const openBtn = $("#homeMusicOpen");
   if (openBtn) openBtn.dataset.url = music.external.fallbackUrl || embedUrl;
   if (fallback) fallback.dataset.url = music.external.fallbackUrl || embedUrl;
+  const fallbackOpen = $("#homeMusicFallbackOpen");
+  if (fallbackOpen) fallbackOpen.dataset.url = music.external.fallbackUrl || embedUrl;
 }
 
 // 播放器 UI 渲染：播放列表 chips / 当前曲目 / 进度 / 控件状态 / 曲目列表。
@@ -975,6 +984,24 @@ function musicMediaErrorMessage(error) {
   return "音乐加载失败：请检查 HTTPS 音频直链、媒体格式和音源是否可访问";
 }
 
+// 2026-12-01 M4 P1-1（BDD 契约）：本地音频与外链 iframe 互斥。
+// 播放本地曲目时移除外链 iframe（销毁其播放）；外链重新嵌入时暂停本地音频；
+// 用户暂停本地播放且无连播时恢复外链嵌入。
+function stopExternalEmbed() {
+  const frame = $("#homeMusicFrame");
+  if (frame && frame.firstChild) frame.innerHTML = "";
+}
+let extResumeQueued = false;
+function scheduleExternalResume() {
+  if (extResumeQueued) return;
+  extResumeQueued = true;
+  window.setTimeout(() => {
+    extResumeQueued = false;
+    if (musicAudio && musicAudio.src && !musicAudio.paused) return;
+    const embedUrl = hp.normalizeMusicUrl(cfg.music?.external?.embedUrl || "");
+    if (embedUrl) renderMusic();
+  }, 0);
+}
 function musicEnsureAudio() {
   if (musicAudio) return musicAudio;
   musicAudio = new Audio();
@@ -999,7 +1026,9 @@ function musicEnsureAudio() {
     }
     musicNext(true);
   });
+  musicAudio.addEventListener("pause", scheduleExternalResume);
   musicAudio.addEventListener("error", () => {
+    scheduleExternalResume();
     say(musicMediaErrorMessage(musicAudio.error));
   });
   return musicAudio;
@@ -1020,6 +1049,7 @@ function musicPlayAt(i) {
   }
   audio.src = playUrl;
   audio.volume = local.muted ? 0 : local.volume;
+  stopExternalEmbed();
   // 2026-11-28 复核 G6：当前曲目 id 持久化（下次打开主页可恢复定位）。
   if (track.id && cfg.music?.local) {
     cfg.music.local.curTrackId = track.id;
@@ -1328,7 +1358,7 @@ async function onMusicAction(e) {
       enabled: e.target.checked,
     });
     void persist({ render: ["music"] });
-  } else if (id === "homeMusicOpen" || id === "homeMusicFallback") {
+  } else if (id === "homeMusicOpen" || id === "homeMusicFallbackOpen") {
     const url = hp.normalizeMusicUrl(e.target.dataset.url || "");
     if (url && chromeApi?.tabs?.create) void chromeApi.tabs.create({ url, active: false });
   } else if (id === "homeMusicPlay") {

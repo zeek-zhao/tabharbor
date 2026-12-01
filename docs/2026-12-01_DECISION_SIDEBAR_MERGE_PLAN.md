@@ -1,6 +1,6 @@
 # 2026-12-01 固化决策、侧边栏响应式与合并任务计划（TH-PLAN-2026-12-01-03）
 
-> 状态：**已确认；M1、M2、M3 已实施并验证（分批交付第 1–3 批）；M4 待做**
+> 状态：**已确认；M1–M4 全部实施并验证（分批交付完成）**
 > 依据：用户上传《TabHarbor-AI执行提示词-2138fa9固化决策侧边栏响应式-2026-12-01.md》+ 用户确认（分批执行分批推；openOnly 放快捷栏；网易云先 MCP 浏览器核验再实现）
 > 基线：`refactor/backup-three-categories` @ `2138fa9cfb4dd64ed39cdc728960a1f1d077d826`；开工前已复跑：`npm test` 430/430 PASS、constraints 0 命中、compliance 0 命中（committer/contrast/format 在改动后再跑全量）。
 
@@ -108,3 +108,20 @@ D1 新标签页不默认接管（不动 manifest）；D2 星标分类固定 `oth
 - 实施中发现并修复一个真机接线缺陷：设置面板是 `#side` 之外的 `.modal` 覆盖层，档位类写在 `#side` 上管不到它（280px 档 8 条描述文案未收起）——改为写在 `documentElement` 后真机复验：280 档 8 条 `.d` 全部 `display:none`，360 档恢复可见。
 - 证据截图：280px 窄档（描述收起）/ 640px 宽档 各一张（本地留档）。
 - 测试方法备注：后台标签页 rAF/ResizeObserver 会被 Chrome 节流（`visibilityState=hidden` 时观测不到宽度回调），真机核验需对目标标签页 `tab keep live`；该节流是浏览器行为，非产品缺陷。
+
+### M4（2026-12-01，第 4 批）：P1-1 网易云外链解析 + 音频/外链互斥 + D5 统一失败文案
+
+MCP 真机核验（实现前，用户要求先核验再实现）：
+- 旧外链格式 `music.163.com/outchain/type=2?id=…` 已失效：curl 与真实 Chrome 顶层导航均 302 → `music.163.com/404`；在扩展页与中性页注入的 iframe 中同样只渲染 404 空壳（截图留档）。
+- **现行可嵌入格式为 `music.163.com/outchain/player?type=<t>&id=<id>&auto=0&height=<h>`**：HTTP 200 返回播放器页面（outchain-base.css / outchain-player.css）；在真实浏览器跨域 iframe（中性 https 页与扩展页各一）中完整渲染播放器（封面、标题、进度条、logo）；产品实际使用的 `referrerpolicy="no-referrer"` 下同样完整渲染。核验样本 `type=2&id=27867073`（从网易云发现页实抓的真实曲目 id）。歌曲级播放权利（VIP/地区限制）属网易侧行为，未逐曲验证。
+- 从发现页抓取实时曲目 id 的方法：外层 SPA 的歌曲链接在 `iframe#g_iframe` 内层文档（同源可读）。
+
+实现（6 文件 + 1 新增 feature）：
+- `src/core/homepage.js` `parseMusicEmbed` 网易云分支重写：解析 outchain 链接的 type/id/height——现代格式（type 在 query）与旧格式（type 在路径段 `/outchain/type=2?id=…`）均接受并归一化为 player 嵌入地址；缺 id 拒绝；`auto` 一律归 0（不自动播放）；高度白名单 32/66/90/166/300，非法值回落 66。`custom` 分支独立保留（此前与网易共用分支）。`MUSIC_PROVIDER_TEST_CASES` 网易云样例更新为真实可嵌入 URL（含 auto=1 被强制归 0、旧格式归一化、缺 id 拒绝、http 拒绝 4 例）。
+- `src/home/home.js` 音频/外链互斥（P1-1）：`stopExternalEmbed()`——播放本地曲目时移除外链 iframe（销毁其播放）；`renderMusic` 嵌入外链前暂停本地音频；用户暂停本地播放（`pause` 事件）且无连播时经 `scheduleExternalResume()` 恢复外链嵌入；自动连播/单曲循环路径（`ended → musicNext`）不恢复外链容器。外链 iframe 原有 `loading="lazy"` 惰性加载契约保持。
+- `src/home/home.html` + `src/home/home.css` + `src/home/home.js`（D5）：外链加载失败兜底区改为统一文案「链接失效，无法加载」+ 「在新标签打开」按钮（`#homeMusicFallbackOpen` 沿用 `dataset.url` = fallbackUrl || embedUrl）；原有 8 秒 load 超时判失败逻辑不变。
+- `features/50_2026_12_01_m4_netease_d5.feature` 新增 6 场景（player 解析强制 auto=0 / 旧格式归一化 / 缺 id 拒绝 / 高度白名单回落 / 互斥四契约 / D5 统一文案与兜底）+ 9 步骤。
+- 文档：`docs/testing/test-matrix.md`（441/444 → 447/450、50 号行、M4 增量小节）、`docs/requirements/requirements-status.md` §30。
+
+验证：`npm test` **450/450 PASS**（444→450）；门禁 constraints/compliance/committer/contrast/format:check/`git diff --check` 全绿；真机 E2E **PASS**。
+实施中发现并修正一个用例笔误：旧格式样例误把 `?id=` 写成 `&id=`（整段并入路径、query 为空，解析正确拒绝）——用例修正后归一化契约按预期通过。
