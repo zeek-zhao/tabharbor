@@ -503,9 +503,13 @@ export async function bootShell(root) {
       });
     } else {
       // D4（2026-12-01 固化任务）：局部展开与整树同源——先「只看已打开」再搜索。
+      // P0-1（2026-12-02 审计）：组合入口统一为 visibleModel（搜索先于 openOnly）。
       // 过滤集合用宿主自身打开态（viewOpenIds 默认共享 openIds），与整树过滤口径一致。
-      let viewModel = view.searchQ ? editOp.searchFilter(m, view.searchQ) : m;
-      if (settings && settings.openOnly) viewModel = editOp.openOnlyFilter(viewModel, viewOpenIds);
+      const viewModel = editOp.visibleModel(m, {
+        searchQ: view.searchQ,
+        openIds: viewOpenIds,
+        openOnly: !!(settings && settings.openOnly),
+      });
       const index = buildRenderIndex(viewModel);
       const opts = {
         openIds: viewOpenIds,
@@ -538,8 +542,12 @@ export async function bootShell(root) {
     );
   const render = async () => {
     // D4（2026-12-01 固化任务）：「只看已打开」过滤视图。搜索遵循过滤后视图：先过滤再匹配。
-    let view = searchQ ? editOp.searchFilter(m, searchQ) : m;
-    if (settings && settings.openOnly) view = editOp.openOnlyFilter(view, openIds);
+    // P0-1（2026-12-02 审计）：组合入口统一 visibleModel（先搜索后 openOnly）。
+    let view = editOp.visibleModel(m, {
+      searchQ,
+      openIds,
+      openOnly: !!(settings && settings.openOnly),
+    });
     // 2026-11-28 浏览器实测任务：父级索引 O(n) 预构建 + 渲染计数/耗时/DOM 节点数。
     const index = buildRenderIndex(view);
     measurePerf("renders", () => {
@@ -1397,7 +1405,12 @@ export async function bootShell(root) {
       const nodeEl = body.querySelector(`.node[data-id="${hit.id}"]`);
       const kids = nodeEl && nodeEl.querySelector(":scope > .node-children");
       if (kids) {
-        const view = searchQ ? editOp.searchFilter(m, searchQ) : m;
+        // P0-1（2026-12-02 审计）：局部补渲染也走统一组合入口（此前漏套 openOnly）。
+        const view = editOp.visibleModel(m, {
+          searchQ,
+          openIds,
+          openOnly: !!(settings && settings.openOnly),
+        });
         const index = buildRenderIndex(view);
         kids.innerHTML = renderChildrenInner(view, hit.id, {
           openIds,
@@ -1481,15 +1494,22 @@ export async function bootShell(root) {
 
   // ---- #31 键盘导航（原型 14 键中的已实现子集）----
   const visibleLeaves = () => [...body.querySelectorAll(".leaf")];
-  // D9：按模型序遍历全部标签（与渲染顺序一致：窗口→分组 DFS→直挂标签）。
+  // D9：按模型序遍历标签（与渲染顺序一致：窗口→分组 DFS→直挂标签）。
   // 之前只遍历 DOM 可见叶子——折叠分组里的标签永远无法到达（按上/下无效）。
+  // P0-1（2026-12-02 审计）：遍历「可见视图」而非全量模型——openOnly/搜索开启时，
+  // 键盘导航与相邻删除焦点都不得进入被过滤隐藏的叶子（过滤闭环）。
   const orderedLeafIds = () => {
+    const view = editOp.visibleModel(m, {
+      searchQ,
+      openIds,
+      openOnly: !!(settings && settings.openOnly),
+    });
     const out = [];
     const walk = (pid) => {
-      for (const g of m.groups.filter((x) => x.parentId === pid)) walk(g.id);
-      for (const t of m.tabs.filter((x) => x.parentId === pid)) out.push(t.id);
+      for (const g of view.groups.filter((x) => x.parentId === pid)) walk(g.id);
+      for (const t of view.tabs.filter((x) => x.parentId === pid)) out.push(t.id);
     };
-    for (const w of m.windows) walk(w.id);
+    for (const w of view.windows) walk(w.id);
     return out;
   };
   // D9：展开标签的全部祖先分组（移动到未展开的分组时自动展开）
@@ -2055,8 +2075,25 @@ export async function bootShell(root) {
       await render();
     }
     const el = viewBody?.querySelector(`.leaf[data-id="${target.id}"]`);
-    if (el) el.scrollIntoView({ block: "center" });
+    if (el) {
+      el.scrollIntoView({ block: "center" });
+      flashLocateHighlight(viewBody, el);
+    }
     toast("已定位当前激活标签");
+  };
+  // P0-3（2026-12-02 审计）：定位强高亮——目标行 2 秒自动清除；
+  // 普通 selectLeaf 不走这里（普通单击不触发定位高亮）。
+  let locateHlTimer = 0;
+  const flashLocateHighlight = (scope, el) => {
+    if (!el) return;
+    scope
+      ?.querySelectorAll(".leaf.locate-highlight")
+      .forEach((n) => n.classList.remove("locate-highlight"));
+    el.classList.add("locate-highlight");
+    clearTimeout(locateHlTimer);
+    locateHlTimer = setTimeout(() => {
+      el.classList.remove("locate-highlight");
+    }, 2000);
   };
   root.querySelector("#btnLocate")?.addEventListener("click", async () => {
     await locateActiveTab(mainHost);
@@ -2105,14 +2142,27 @@ export async function bootShell(root) {
     });
     const lastPos = r.querySelector("#lastPosSwitch");
     if (lastPos) lastPos.classList.toggle("on", settings.restoreLast !== false);
+    // P0-2（2026-12-02 审计）：设置面板「前后台打开」与快捷栏单按钮同源显示。
+    const openModeText = r.querySelector("#openModeStatusText");
+    if (openModeText)
+      openModeText.textContent =
+        (settings && settings.openTabMode) === "background"
+          ? "后台打开（不抢占焦点）"
+          : "前台打开（网页获得焦点）";
+    const openModeBtnRow = r.querySelector("#openModeToggle");
+    if (openModeBtnRow)
+      openModeBtnRow.classList.toggle("on", (settings && settings.openTabMode) === "background");
     // P0-3（D1）：新标签页接管状态 = manifest 静态声明（运行时只读）+ 意图偏好开关态。
+    // P0-5（2026-12-02 审计）：读取失败统一「不可检测」（隐身窗口/企业策略等环境差异如实呈现）。
     const statusText = r.querySelector("#newtabStatusText");
     if (statusText) {
       try {
-        const declared = chrome.runtime.getManifest()?.chrome_url_overrides?.newtab;
+        const mf =
+          typeof chrome?.runtime?.getManifest === "function" ? chrome.runtime.getManifest() : null;
+        const declared = mf && mf.chrome_url_overrides && mf.chrome_url_overrides.newtab;
         statusText.textContent = declared ? "已接管" : "未接管（manifest 未声明）";
       } catch {
-        statusText.textContent = "不可用（无法读取 manifest）";
+        statusText.textContent = "不可检测（无法读取 manifest）";
       }
     }
     const ntabSwitch = r.querySelector("#newtabOverrideSwitch");
@@ -2127,6 +2177,8 @@ export async function bootShell(root) {
     for (const h of allHosts()) syncSettingRows(h);
     // D4（2026-12-01 固化任务）：快捷栏「只看已打开」按钮状态随设置即时同步三端。
     if ("openOnly" in patch) syncOpenOnlyButtons();
+    // P0-2（2026-12-02 审计）：快捷栏「前后台打开」单按钮状态随设置即时同步三端。
+    if ("openTabMode" in patch) syncOpenModeButtons();
     if (okText) say(okText);
   };
   // D4（2026-12-01 固化任务）：「只看已打开」按钮三端状态同步（aria-pressed + active 高亮）。
@@ -2137,6 +2189,42 @@ export async function bootShell(root) {
       if (!btn) continue;
       btn.setAttribute("aria-pressed", on ? "true" : "false");
       btn.classList.toggle("active", on);
+    }
+  };
+  // P0-2（2026-12-02 审计）：「前后台打开」单按钮三端状态同步——
+  // aria-pressed 反映「当前是否后台打开」，title 随模式切换提示下一步动作。
+  const syncOpenModeButtons = () => {
+    const background = (settings && settings.openTabMode) === "background";
+    for (const h of allHosts()) {
+      const btn = h.doc && h.doc.querySelector("#btnOpenMode");
+      if (!btn) continue;
+      btn.setAttribute("aria-pressed", background ? "true" : "false");
+      btn.classList.toggle("active", background);
+      btn.title = background ? "后台打开：开（点击切回前台）" : "后台打开：关（点击切到后台）";
+    }
+  };
+  // P0-2（2026-12-02 审计）：手动刷新同步——把启动时的快照同步流程提炼为可随时触发的动作。
+  // 查询真实窗口与打开标签 → 快照同步 → 有变更则保存模型并刷新主宿主与 PiP 视图；
+  // 无变更也给出「已同步」反馈；错误路径可读提示，不静默失败。
+  const manualResync = async () => {
+    try {
+      const realWindows = await queryRealWindows();
+      const openTabs = await queryOpenTabs();
+      const snapshot = {
+        windows: realWindows || [],
+        tabs: openTabs.length ? openTabs : (realWindows || []).flatMap((w) => w.tabs || []),
+      };
+      const result = syncBrowserSnapshot(m, snapshot);
+      if (result && result.changed) {
+        await store.saveModel(m);
+        await refreshOpen();
+        pipRefresh();
+        toast("浏览器标签与插件视图已同步（检测到变更并已应用）");
+      } else {
+        toast("浏览器标签与插件视图已同步");
+      }
+    } catch (err) {
+      toast("同步失败：" + (err && err.message ? err.message : "未知错误，请重试"));
     }
   };
   // 设置弹窗内部控件——宿主化，主页面与 PiP 共用同一套绑定（P0-1）。
@@ -2235,6 +2323,56 @@ export async function bootShell(root) {
         next ? "已记录接管意图（需 manifest 声明并重载扩展后生效）" : "已取消接管意图"
       );
     });
+    // P0-2（2026-12-02 审计）：设置面板「前后台打开」与快捷栏单按钮同一持久化入口。
+    r.querySelector("#openModeToggle")?.addEventListener("click", async () => {
+      const nextMode =
+        (settings && settings.openTabMode) === "background" ? "foreground" : "background";
+      await saveSettingsPatch({ openTabMode: nextMode });
+      toast(nextMode === "background" ? "已切换为后台打开" : "已切换为前台打开");
+    });
+    // P0-5（2026-12-02 审计）：新标签页接管指引四入口。
+    r.querySelector("#newtabOpenExtensions")?.addEventListener("click", async () => {
+      try {
+        await chrome.tabs.create({ url: "chrome://extensions/" });
+        toast("已打开扩展管理页");
+      } catch (err) {
+        say("打开扩展管理页失败：" + (err && err.message ? err.message : err));
+      }
+    });
+    r.querySelector("#newtabOpenHome")?.addEventListener("click", async () => {
+      try {
+        await chrome.tabs.create({ url: chrome.runtime.getURL("home/home.html") });
+        toast("已打开插件主页");
+      } catch (err) {
+        say("打开主页失败：" + (err && err.message ? err.message : err));
+      }
+    });
+    r.querySelector("#newtabOpenTest")?.addEventListener("click", async () => {
+      try {
+        await chrome.tabs.create({ url: "chrome://newtab/" });
+        toast("已打开新标签页；可回到本页点「重新检测」核对是否接管");
+      } catch (err) {
+        say("打开新标签页失败：" + (err && err.message ? err.message : err));
+      }
+    });
+    r.querySelector("#newtabRedetect")?.addEventListener("click", () => {
+      syncSettingRows(host);
+      // 辅助检测：当前激活页是否已进入扩展主页（接管验证的可见信号）。
+      void (async () => {
+        try {
+          const actives = (await chrome.tabs.query({ active: true, currentWindow: true })) || [];
+          const url = String((actives[0] && actives[0].url) || "");
+          const homeUrl = chrome.runtime.getURL("home/home.html");
+          if (url === homeUrl || url.startsWith(homeUrl)) {
+            toast("重新检测完成：当前测试页已进入扩展主页");
+          } else {
+            toast("重新检测完成：当前页尚未进入扩展主页");
+          }
+        } catch {
+          syncSettingRows(host);
+        }
+      })();
+    });
     // M8/Q3：私有 Gist 开关（switch-row，即时保存）
     r.querySelector("#ghPrivate")?.addEventListener("click", (e) => {
       const btn = e.currentTarget;
@@ -2317,6 +2455,8 @@ export async function bootShell(root) {
       ooBtn.setAttribute("aria-pressed", on ? "true" : "false");
       ooBtn.classList.toggle("active", on);
     }
+    // P0-2（2026-12-02 审计）：宿主创建/面板填充时同步「前后台打开」按钮初始态。
+    syncOpenModeButtons();
   };
 
   const createShellController = (host, opts = {}) => {
@@ -2334,8 +2474,12 @@ export async function bootShell(root) {
     const renderView = async () => {
       if (!body) return;
       // D4（2026-12-01 固化任务）：宿主视图同样应用「只看已打开」过滤（搜索遵循过滤后视图）。
-      let vp = view.searchQ ? editOp.searchFilter(m, view.searchQ) : m;
-      if (settings && settings.openOnly) vp = editOp.openOnlyFilter(vp, openIds);
+      // P0-1（2026-12-02 审计）：组合入口统一 visibleModel。
+      const vp = editOp.visibleModel(m, {
+        searchQ: view.searchQ,
+        openIds,
+        openOnly: !!(settings && settings.openOnly),
+      });
       body.innerHTML = vp.windows.length
         ? renderTree(vp, {
             openIds,
@@ -2416,6 +2560,15 @@ export async function bootShell(root) {
         await saveSettingsPatch({ openOnly: next });
         await refreshOpen();
         toast(next ? "只看已打开：开" : "只看已打开：关");
+      } else if (act === "open-mode") {
+        // P0-2（2026-12-02 审计）：前后台打开单按钮循环切换（openTabMode 持久化）。
+        const nextMode =
+          (settings && settings.openTabMode) === "background" ? "foreground" : "background";
+        await saveSettingsPatch({ openTabMode: nextMode });
+        toast(nextMode === "background" ? "链接后台打开：开" : "链接前台打开（网页获得焦点）");
+      } else if (act === "refresh-sync") {
+        // P0-2（2026-12-02 审计）：手动刷新同步（复用启动快照同步流程）。
+        await manualResync();
       } else if (act === "theme") {
         await toggleTheme();
         await refreshOpen();
@@ -3471,6 +3624,8 @@ export async function bootShell(root) {
     }
     if (changes.settings) {
       const prevOpenOnly = !!(settings && settings.openOnly);
+      // P0-2（2026-12-02 审计）：跨端 openMode 一致性——单按钮态随订阅同步。
+      const prevOpenModeBackground = (settings && settings.openTabMode) === "background";
       // P0-2（2026-12-01）：跨端星标一致性——对比主页常用网址集合是否变化。
       const prevFavUrls = favoriteUrls();
       settings = changes.settings.newValue || {};
@@ -3484,6 +3639,10 @@ export async function bootShell(root) {
       if (!!(settings && settings.openOnly) !== prevOpenOnly) {
         syncOpenOnlyButtons();
         void refreshOpen();
+      }
+      // P0-2（2026-12-02 审计）：其他端切换前后台打开 → 本端按钮态同步。
+      if (((settings && settings.openTabMode) === "background") !== prevOpenModeBackground) {
+        syncOpenModeButtons();
       }
       // P0-2（2026-12-01）：其他端收藏/移出 → 本端星标状态同步（重渲染取新集合）。
       const nextFavUrls = favoriteUrls();

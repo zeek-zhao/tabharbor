@@ -501,6 +501,28 @@ export function normalizeWeather(raw) {
   };
 }
 
+// P0-4（2026-12-02 审计）：定位诊断文案纯函数——按原因拆分（no-api/denied/unavailable/timeout/unknown），
+// 每类都给「可执行的恢复步骤」与手动城市回退；不写脏坐标、不自动重试的口径在调用方保证。
+export function geoDiagnosticMessage({ reason = "unknown", code } = {}) {
+  const r =
+    reason && reason !== "unknown"
+      ? reason
+      : code === 1
+        ? "denied"
+        : code === 2
+          ? "unavailable"
+          : code === 3
+            ? "timeout"
+            : "unknown";
+  if (r === "no-api") return "当前环境不支持定位（浏览器未提供定位 API），可改用手动城市。";
+  if (r === "denied")
+    return "定位被拒绝：位置权限已被浏览器拒绝，可在浏览器地址栏权限设置中重新允许；请检查系统定位服务是否开启；也可改用手动城市。";
+  if (r === "unavailable")
+    return "无法获取位置：请检查设备系统定位服务是否开启、浏览器是否允许定位；也可改用手动城市。";
+  if (r === "timeout") return "定位超时，请重试或输入城市。";
+  return "定位失败，请重试或改用手动城市。";
+}
+
 // 外链音乐供应商白名单（用协议常量 P 拼接，源码不出现字面远程 URL，遵守 C12）。
 export const MUSIC_PROVIDERS = [
   { id: "soundcloud", name: "SoundCloud", host: `${P}w.soundcloud.com` },
@@ -541,6 +563,109 @@ export const MUSIC_PROVIDER_TEST_CASES = [
   { provider: "custom", url: `${P}player.example.org/embed/track`, expected: "embed" },
   { provider: "custom", url: "file:///music.mp3", expected: "error" },
 ];
+
+// P1-1（2026-12-02 审计，MCP 真机核验后）：外链平台能力标识——所有外链平台
+// 均不支持我方原生播放控件（上一曲/下一曲/列表/歌词/进度），UI 据此置灰而非隐藏，
+// Mini/Normal 视图切换与平台无关保持可用。
+export const MUSIC_PROVIDER_CAPABILITIES = [
+  {
+    provider: "soundcloud",
+    canUseNativeControls: false,
+    reason: "平台外链不支持我方控件，请使用平台播放器自身控件。",
+  },
+  {
+    provider: "spotify",
+    canUseNativeControls: false,
+    reason: "平台外链不支持我方控件，请使用平台播放器自身控件。",
+  },
+  {
+    provider: "archive",
+    canUseNativeControls: false,
+    reason: "平台外链不支持我方控件，请使用平台播放器自身控件。",
+  },
+  {
+    provider: "netease-outchain",
+    canUseNativeControls: false,
+    reason: "平台外链不支持我方控件，请使用平台播放器自身控件。",
+  },
+  {
+    provider: "custom",
+    canUseNativeControls: false,
+    reason: "平台外链不支持我方控件，请使用平台播放器自身控件。",
+  },
+];
+
+// P1-2（2026-12-02 审计）：按平台分组的候选链接。selfTest=true 表示「本机自测候选」：
+// 仅在开发机上用 MCP 真机核验过可嵌入/可渲染，不构成对单曲播放版权/地区可用性的承诺，
+// 与随包内置样本（CC0 渐变壁纸/MDN CC0 测试音频）不同，不会默认写入用户配置。
+// 非网易云/Archive 平台不提供候选 URL（不编造未核验直链）。
+export const MUSIC_PROVIDER_CANDIDATES = [
+  {
+    provider: "netease-outchain",
+    kind: "track",
+    selfTest: true,
+    label: "网易云单曲外链（本机自测）",
+    url: `${P}music.163.com/outchain/player?type=2&id=27867073&auto=0&height=66`,
+  },
+  {
+    provider: "netease-outchain",
+    kind: "playlist",
+    selfTest: true,
+    label: "网易云歌单外链（本机自测，加载约 10 秒以上）",
+    url: `${P}music.163.com/outchain/player?type=4&id=971200264&auto=0&height=430`,
+  },
+  {
+    provider: "archive",
+    kind: "embed",
+    selfTest: false,
+    label: "Internet Archive 嵌入页（自行核对许可）",
+    url: `${P}archive.org/embed/audio`,
+  },
+  {
+    provider: "soundcloud",
+    kind: "note",
+    selfTest: false,
+    label: "请自行粘贴平台播放器页链接",
+    url: "",
+  },
+  {
+    provider: "spotify",
+    kind: "note",
+    selfTest: false,
+    label: "请自行粘贴平台嵌入页链接",
+    url: "",
+  },
+  {
+    provider: "custom",
+    kind: "note",
+    selfTest: false,
+    label: "请自行粘贴可嵌入直链或嵌入页",
+    url: "",
+  },
+];
+
+// P1-3（2026-12-02 审计）：曲目地址规范化——file/blob/data 为会话或本地协议，
+// 不能作为持久曲目地址入库（本地音频走文件选择器 → 会话 object URL，绝不落库）；
+// 绝对路径受浏览器安全模型限制，网页不能直接读取，提示改用文件选择器。
+// 返回 { ok, url?, reason? }；ok=true 时 url 为修剪后的规范地址。
+export function normalizeMusicTrackUrl(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return { ok: false, reason: "地址为空，请粘贴 http/https 音频或嵌入页链接。" };
+  if (/^(file|blob|data):/i.test(trimmed))
+    return {
+      ok: false,
+      reason:
+        "file/blob/data 地址为会话或本地协议，不能作为持久曲目地址保存；本地音频请用「选择本地音频」文件选择器。",
+    };
+  if (/^https?:\/\//i.test(trimmed)) return { ok: true, url: trimmed };
+  if (/^\//.test(trimmed) || /^[a-zA-Z]:[\\/]/.test(trimmed))
+    return {
+      ok: false,
+      reason:
+        "浏览器安全模型不允许网页直接读取本地路径，请改用「选择本地音频」文件选择器，或粘贴 http/https 链接。",
+    };
+  return { ok: false, reason: "仅支持 http/https 链接，请检查地址是否完整。" };
+}
 
 /** Classify a submitted link without network access; directory pages are never treated as streams. */
 export function classifyMusicInput(raw, provider = "stream") {
@@ -718,7 +843,8 @@ export function parseMusicEmbed(sourceUrl, providerHint) {
   // type/id/height。真机核验结论：旧格式 /outchain/type=2?id=… 已 302→404 失效，
   // 现行可嵌入格式为 /outchain/player?type=<t>&id=<id>&auto=0&height=<h>；旧格式
   // 链接（type 在路径段）归一化为 player 格式。缺 id 拒绝；auto 一律归 0（不自动
-  // 播放）；高度白名单 32/66/90/166/300，非法值回落 66。
+  // 播放）；高度白名单 32/66/90/166/300/430，非法值回落 66（430 = 歌单嵌入常用值，
+  // 2026-12-02 P1-1 真机核验 type=4 歌单加载 10 秒以上，见 plan §3.2）。
   if (providerHint === "netease-outchain" || host.endsWith("music.163.com")) {
     const q = u.searchParams;
     const pathType = (u.pathname.match(/outchain\/(?:player\?|)type=(\d+)/) || [])[1] || "";
@@ -726,7 +852,8 @@ export function parseMusicEmbed(sourceUrl, providerHint) {
     const id = q.get("id");
     if (!id) return null;
     const rawHeight = q.get("height") || "";
-    const height = ["32", "66", "90", "166", "300"].includes(rawHeight) ? rawHeight : "66";
+    // P1-1（2026-12-02 审计）：歌单外链常用高度 430（MCP 真机核验 type=4 歌单嵌入）。
+    const height = ["32", "66", "90", "166", "300", "430"].includes(rawHeight) ? rawHeight : "66";
     const embed =
       `${P}music.163.com/outchain/player?type=${encodeURIComponent(type)}` +
       `&id=${encodeURIComponent(id)}&auto=0&height=${height}`;

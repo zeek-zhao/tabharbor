@@ -697,12 +697,12 @@ async function renderWeatherPermission() {
 }
 
 function geoErrorMessage(code) {
-  if (code === 1)
-    return "定位被拒绝：位置权限已被浏览器拒绝，可在浏览器地址栏权限设置中重新允许；当前可改用手动城市。";
-  if (code === 2)
-    return "无法获取位置：请检查设备系统定位服务是否开启、浏览器是否允许定位；也可改用手动城市。";
-  if (code === 3) return "定位超时，请重试或输入城市。";
-  return "定位失败，请重试或输入城市。";
+  // P0-4（2026-12-02 审计）：文案统一由核心纯函数 geoDiagnosticMessage 按原因拆分生成
+  //（denied/unavailable/timeout/unknown 五类，均含恢复步骤与手动城市回退）。
+  return hp.geoDiagnosticMessage({
+    reason: code === 1 ? "denied" : code === 2 ? "unavailable" : code === 3 ? "timeout" : "unknown",
+    code,
+  });
 }
 
 async function requestLocation() {
@@ -733,45 +733,71 @@ async function requestLocation() {
     if (errEl) errEl.hidden = true;
   };
   if (!navigator.geolocation) {
-    // 不可用：提示改用手动城市（不写脏坐标、不改动上次成功配置）。
+    // 不可用：按 no-api 原因给独立文案（不写脏坐标、不改动上次成功配置）。
     setBusy(false);
-    showErr("当前环境不支持定位，请改用手动城市。");
+    showErr(hp.geoDiagnosticMessage({ reason: "no-api" }));
     return;
   }
   setBusy(true);
+  // P0-4（2026-12-02 审计）：定位诊断——记录 API 存在性、权限状态与错误 code；
+  // 仅收集用于诊断呈现，不写入任何持久化状态，权限查询失败也如实标注 unavailable。
+  const geoDiag = { hasApi: true, permission: "unknown", code: 0 };
+  try {
+    navigator.permissions &&
+      navigator.permissions
+        .query({ name: "geolocation" })
+        .then((st) => {
+          geoDiag.permission = st && st.state;
+        })
+        .catch(() => {
+          geoDiag.permission = "unavailable";
+        });
+  } catch {
+    geoDiag.permission = "unavailable";
+  }
+  const onGeoError = (error) => {
+    // 失败保留上一次成功配置，不写脏坐标；不自动重试（只有用户点「重试」才再次定位）。
+    setBusy(false);
+    // P0-4：记录错误 code，文案按原因拆分（拒绝/不可用/超时/未知）。
+    geoDiag.code = error && error.code;
+    showErr(geoErrorMessage(geoDiag.code));
+    // 2026-11-29 复核 D3：拒绝/失败后刷新权限状态行，让恢复步骤与真实权限状态一致。
+    void renderWeatherPermission();
+  };
+  const onGeoPos = async (pos) => {
+    setBusy(false);
+    clearErr();
+    cfg.weather = hp.normalizeWeather({
+      ...(cfg.weather || {}),
+      enabled: true,
+      mode: "location",
+      city: "",
+      latitude: pos.coords.latitude,
+      longitude: pos.coords.longitude,
+    });
+    await store.saveSettings({ homepage: cfg }, chromeApi);
+    // 2026-11-29 阶段 D：保存后回写重载的 homepage，避免 refreshWeather 用陈旧配置。
+    settings = await store.loadAll(chromeApi).then((a) => a.settings || settings);
+    cfg = (settings && settings.homepage) || cfg;
+    renderWeatherControls();
+    // 先给成功反馈（网络慢/挂起时提示不会长期停在「正在获取当前位置…」）。
+    if (hint) hint.textContent = "已获取当前位置，天气已更新。";
+    await refreshWeather();
+    if (hint && errEl && !errEl.hidden)
+      hint.textContent = "已获取当前位置，但天气获取失败，可点击重试。";
+  };
   // 仅用户显式点击后才调用定位，且只取一次（不 watchPosition）；手势同步调用链内发起。
-  navigator.geolocation.getCurrentPosition(
-    async (pos) => {
-      setBusy(false);
-      clearErr();
-      cfg.weather = hp.normalizeWeather({
-        ...(cfg.weather || {}),
-        enabled: true,
-        mode: "location",
-        city: "",
-        latitude: pos.coords.latitude,
-        longitude: pos.coords.longitude,
-      });
-      await store.saveSettings({ homepage: cfg }, chromeApi);
-      // 2026-11-29 阶段 D：保存后回写重载的 homepage，避免 refreshWeather 用陈旧配置。
-      settings = await store.loadAll(chromeApi).then((a) => a.settings || settings);
-      cfg = (settings && settings.homepage) || cfg;
-      renderWeatherControls();
-      // 先给成功反馈（网络慢/挂起时提示不会长期停在「正在获取当前位置…」）。
-      if (hint) hint.textContent = "已获取当前位置，天气已更新。";
-      await refreshWeather();
-      if (hint && errEl && !errEl.hidden)
-        hint.textContent = "已获取当前位置，但天气获取失败，可点击重试。";
-    },
-    (error) => {
-      // 失败保留上一次成功配置，不写脏坐标；不自动重试（只有用户点「重试」才再次定位）。
-      setBusy(false);
-      showErr(geoErrorMessage(error && error.code));
-      // 2026-11-29 复核 D3：拒绝/失败后刷新权限状态行，让恢复步骤与真实权限状态一致。
-      void renderWeatherPermission();
-    },
-    { enableHighAccuracy: false, timeout: 8000, maximumAge: 0 }
-  );
+  try {
+    navigator.geolocation.getCurrentPosition(onGeoPos, onGeoError, {
+      enableHighAccuracy: false,
+      timeout: 8000,
+      maximumAge: 0,
+    });
+  } catch (err) {
+    // 非标准异常（个别环境同步抛错）统一走诊断文案，不再笼统归因为环境故障。
+    setBusy(false);
+    showErr(hp.geoDiagnosticMessage({ reason: "unknown", code: err && err.code }));
+  }
 }
 
 // ===== 2026-11-26 外链音乐（阶段 1）：iframe 卡片，默认不自动播放 =====
@@ -824,12 +850,38 @@ function renderMusic() {
   // （提示 + 添加入口），不再整体隐藏（旧逻辑导致第一条本地曲目正常 UI 路径不可达）。
   card.hidden = !music.enabled;
   // 2026-11-28 三轮复核 P1-2 / 四轮复核 P1-1：四态显隐收敛——
-  // external-only：隐藏本地控件区 + 播放列表管理入口（chips/新建/重命名/删除）；
-  // local-only：隐藏「外链兜底打开」；empty：只显示空状态添加入口；mixed：全部显示。
+  // P1-1（2026-12-02 审计，MCP 真机核验后）：仅外链模式不再整体隐藏本地控件区，
+  // 改为 ext-locked 置灰我方播放控件（平台外链不支持我方控件，Mini/Normal 仍可用）；
+  // local-only：隐藏「外链兜底打开」；empty：只显示空状态添加入口；mixed：全部可用。
   const musicMode =
     hasLocal && embedUrl ? "mixed" : hasLocal ? "local" : embedUrl ? "external" : "empty";
   const playerWrap = $("#homeMusicPlayer");
-  if (playerWrap) playerWrap.hidden = musicMode === "external" || musicMode === "empty";
+  if (playerWrap) {
+    playerWrap.hidden = musicMode === "empty";
+    // ext-locked：仅外链模式置灰我方控件（真实 disabled，不渲染可点但无效的伪可用按钮）。
+    const extLocked = musicMode === "external";
+    playerWrap.classList.toggle("ext-locked", extLocked);
+    const lockNote = $("#homeMusicExtLockNote");
+    if (lockNote) lockNote.hidden = !extLocked;
+    for (const sel of [
+      "#homeMusicPrev",
+      "#homeMusicNext",
+      "#homeMusicSeek",
+      "#homeMusicListToggle",
+      "#homeMusicLyricsToggle",
+    ]) {
+      const el = playerWrap.querySelector(sel);
+      if (!el) continue;
+      // ext-locked 置灰 = 真实 disabled（不可聚焦、不响应点击），不做伪可用样式。
+      if (extLocked) el.disabled = true;
+      else el.disabled = false;
+    }
+    // Mini/Normal 视图切换与平台无关，外链模式下保持可用。
+    const miniBtn = playerWrap.querySelector("#homeMusicMini");
+    if (miniBtn) miniBtn.disabled = false;
+    const normalBtn = playerWrap.querySelector("#homeMusicNormal");
+    if (normalBtn) normalBtn.disabled = false;
+  }
   const plSection = $("#homeMusicPlaylists");
   if (plSection) plSection.hidden = musicMode === "external" || musicMode === "empty";
   const openExternalBtn = $("#homeMusicOpen");
@@ -861,7 +913,8 @@ function renderMusic() {
   iframe.style.height = `${music.external.height || 166}px`;
   iframe.style.border = "0";
   iframe.style.borderRadius = "10px";
-  // 超时/加载失败：隐藏 iframe，显示"在新标签打开"兜底（8 秒无 load 事件视为失败）。
+  // P1-1（2026-12-02 审计）：超时放宽到 20 秒——MCP 真机核验网易云歌单外链
+  // 异步加载可达 10 秒以上，8 秒会误报失败；load 事件到达即清失败计时器。
   let settled = false;
   const fail = () => {
     if (settled) return;
@@ -869,7 +922,7 @@ function renderMusic() {
     iframe.remove();
     if (fallback) fallback.classList.remove("hidden");
   };
-  const timer = window.setTimeout(fail, 8000);
+  const timer = window.setTimeout(fail, 20000);
   iframe.addEventListener("load", () => {
     settled = true;
     window.clearTimeout(timer);
@@ -1133,7 +1186,58 @@ function renderMusicControls() {
   }
   const hint = $("#musicHint");
   if (hint) hint.textContent = music.external.embedUrl ? "已解析嵌入链接。" : "";
+  // P1-2（2026-12-02 审计）：来源平台切换后候选区立即重绘为当前平台候选
+  //（绑定一次；候选区与平台下拉同源，不在切换时整面板重绘）。
+  if (provider && !provider.dataset.changeBound) {
+    provider.dataset.changeBound = "1";
+    provider.addEventListener("change", () => renderProviderCandidates());
+  }
+  renderProviderCandidates();
 }
+
+// P1-2（2026-12-02 审计）：按平台分组的候选区渲染。selfTest 候选 = 本机自测
+//（MCP 真机核验可嵌入/可渲染），与随包内置样本（CC0）不同，不会默认写入配置；
+// 其他平台不预置直链（不编造未核验 URL），只给填写指引。
+function renderProviderCandidates() {
+  const wrap = $("#musicProviderCandidates");
+  if (!wrap) return;
+  const provider = $("#musicProvider");
+  const pid = provider ? provider.value : "soundcloud";
+  const rows = (hp.MUSIC_PROVIDER_CANDIDATES || []).filter((c) => c.provider === pid);
+  const head =
+    '<div class="cap">本机自测候选（仅开发机 MCP 真机核验过嵌入渲染，不等于单曲可播；与随包内置样本不同，需自行核对许可）</div>';
+  wrap.innerHTML =
+    head +
+    (rows.length
+      ? rows
+          .map(
+            (c) =>
+              `<div class="home-music-candidate" data-provider-candidate="${escapeHtml(c.provider)}:${escapeHtml(c.kind)}">
+        <span class="n">${escapeHtml(c.label)}</span>
+        ${
+          c.url
+            ? `<button class="home-mini" data-provider-candidate-fill="${escapeHtml(c.provider)}|${escapeHtml(c.url)}" type="button">一键填入并解析</button>`
+            : '<span class="l">无预置直链（不编造未核验地址）</span>'
+        }
+      </div>`
+          )
+          .join("")
+      : "");
+}
+
+// P1-2：平台候选「一键填入并解析」委托——同步来源平台下拉与链接输入框，
+// 提示核对许可后再点「解析并应用」；与旧候选（data-candidate-fill）互不干扰。
+$("#homeCfgMask")?.addEventListener("click", (e) => {
+  const pfill = e.target.closest("[data-provider-candidate-fill]");
+  if (!pfill) return;
+  const [pid, url] = String(pfill.dataset.providerCandidateFill || "").split("|");
+  if (!url) return;
+  const provider = $("#musicProvider");
+  const source = $("#musicSource");
+  if (provider) provider.value = pid || "custom";
+  if (source) source.value = url;
+  say("已填入候选链接（本机自测候选）；请核对许可后再点「解析并应用」");
+});
 
 // 2026-11-28 四轮复核 P2-4：列表 id 带随机段（与曲目 id 口径一致），避免同毫秒新建碰撞。
 function musicCreateListId() {
@@ -1241,7 +1345,14 @@ async function saveMusicTrackForm(event) {
   const form = $("#musicTrackForm");
   if (!form?.reportValidity()) return;
   const raw = Object.fromEntries(new FormData(form).entries());
-  const url = hp.normalizeMusicUrl(raw.url);
+  // P1-3（2026-12-02 审计）：曲目地址先经 normalizeMusicTrackUrl 边界校验——
+  // file/blob/data 伪协议与本地绝对路径一律拒绝且不入库（本地音频走文件选择器会话地址）。
+  const trackUrlCheck = hp.normalizeMusicTrackUrl(raw.url);
+  if (!trackUrlCheck.ok) {
+    say(trackUrlCheck.reason + " 未保存");
+    return;
+  }
+  const url = hp.normalizeMusicUrl(trackUrlCheck.url);
   const sourceUrl = raw.sourceUrl ? hp.normalizeMusicUrl(raw.sourceUrl) : "";
   const licenseUrl = raw.licenseUrl ? hp.normalizeMusicUrl(raw.licenseUrl) : "";
   const cover = raw.cover ? hp.normalizeMusicUrl(raw.cover) : "";

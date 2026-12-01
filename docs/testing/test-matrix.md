@@ -1,9 +1,9 @@
 # TabHarbor 测试矩阵（test-matrix）
 
 > 重建于 2026-11-24，2026-11-27 AI 任务轮复核，2026-11-29/30 增量补记。
-> 当前 feature 文件声明 **447 个场景**；场景大纲按示例展开后 `npm test` 执行 **450 个场景实例**（本表 347 为 2026-11-27 基线快照；39–47 与增量以 `features/` 与实际 runner 输出为准），另有 Gherkin runner 大纲单测 + 真机 Chromium E2E + 六项门禁。
+> 当前 feature 文件声明 **467 个场景**；场景大纲按示例展开后 `npm test` 执行 **470 个场景实例**（本表 347 为 2026-11-27 基线快照；39–47 与增量以 `features/` 与实际 runner 输出为准），另有 Gherkin runner 大纲单测 + 真机 Chromium E2E + 六项门禁。
 
-## 1. BDD 场景分布（当前 447 个 feature 场景声明；下表 347 为 2026-11-27 基线快照，v0.3.0 发布时为 249；大纲展开后本轮执行 450 个场景实例；`npm test` = runner 单测 + bdd-runner + 样例校验）
+## 1. BDD 场景分布（当前 467 个 feature 场景声明；下表 347 为 2026-11-27 基线快照，v0.3.0 发布时为 249；大纲展开后本轮执行 470 个场景实例；`npm test` = runner 单测 + bdd-runner + 样例校验）
 
 | feature | 场景数 | 覆盖域 |
 | --- | --- | --- |
@@ -50,6 +50,9 @@
 | 48_2026_12_01_decisions_filter | 10 | TH-PLAN-2026-12-01-03 M1+M2：跨窗口定位（active 全量查询/自身页排除/聚焦普通窗口优先）、内部页采集契约（chrome:///file:///他扩展页/pendingUrl/纯内部窗口配对、isCollectibleTab 别名）、openOnly 快捷栏开关（aria-pressed/持久化/三端同步/过滤视图不改模型）、星标收藏（固定 other/去重/移出不删叶/双委托接线）、新标签页接管状态与意图偏好（manifest 只读/需重载） |
 | 49_2026_12_01_settings_sidebar | 4 | TH-PLAN-2026-12-01-03 M3：通用导入块竖线整改（plain-block，备份卡片内部块保留）、添加常用网址单表单（siteAddDialog、normalizeSite、缺协议补 https 经 SITE_URL_PROTOCOL、非法拒绝）、侧栏解除 420px 上限（min-width:0 收缩链、winmode 手柄不变）、ResizeObserver 宽度分档（<320 窄/320–479 常规/≥480 宽，档位类在 documentElement，无 RO 环境安全跳过） |
 | 50_2026_12_01_m4_netease_d5 | 6 | TH-PLAN-2026-12-01-03 M4：网易云 outchain 解析（player/旧格式归一化/缺 id 拒绝/auto 强制 0/高度白名单回落 66）、音频与外链 iframe 互斥（播放本地移除外链/嵌入暂停本地/暂停恢复/连播不恢复）、外链失败统一文案「链接失效，无法加载」+ 新标签打开兜底（D5） |
+| 51_2026_12_02_filter_toolbar_highlight | 8 | TH-PLAN-2026-12-02-01 P0-1/P0-2/P0-3：openOnly 空集空视图与透传修复、visibleModel 统一组合口径（先搜索后 openOnly，四处渲染路径收口）、键盘导航/相邻删除可见视图闭环、快捷栏 btnOpenMode 单按钮前后台循环（aria-pressed/持久化/设置面板同源）、btnResync 手动刷新（有变更落库/无变更提示）、定位祖链展开+强高亮 2 秒自动清除（reduced-motion 降级）、定位失败不加高亮 |
+| 52_2026_12_02_weather_newtab | 5 | TH-PLAN-2026-12-02-01 P0-4/P0-5：geoDiagnosticMessage 五类诊断文案（无 API/权限拒绝/服务不可用/超时/未知）、permissions.query 预检+err.code+同步抛错兜底、定位成功写坐标失败保上次配置+手动城市常驻、新标签指引卡三态+不可检测兜底+隐身与企业策略说明、三步指引+四按钮+重新检测辅助提示 |
+| 53_2026_12_02_music_platform | 7 | TH-PLAN-2026-12-02-01 P1-1/P1-2/P1-3：外链模式我方控件置灰不隐藏（ext-locked+说明+Mini/Normal 可用）、MUSIC_PROVIDER_CAPABILITIES canUseNativeControls、歌单 430 高度+load 清计时器+20s 超时、候选按平台分组（netease 单曲+歌单 selfTest 标注/其他平台不编造/本机自测说明）、provider change 重绘+一键填入+核对提示、file/blob/data 伪协议与本地绝对路径拒绝、会话地址不持久化提示 |
 | 18_merge_audit | 6 | 菜单收敛/PiP 宿主化/打开态/定位静态契约 |
 | 03_storage | 6 | 存储读写、实时广播 |
 | 10_samples | 3 | 样例数据合法性、指南当前状态断言 |
@@ -172,3 +175,11 @@ CI（`.github/workflows/ci.yml`）：`test` job（语法/红线/合规/格式/�
 - `50_2026_12_01_m4_netease_d5` 6 场景（本批 +6）：outchain player 链接解析强制 auto=0；旧格式 `/outchain/type=N?id=` 归一化为 `/outchain/player?type=N&auto=0`；缺 id 拒绝；高度白名单 32/66/90/166/300 回落 66；音频/外链 iframe 互斥四契约（播放本地移除外链容器、嵌入前暂停本地、用户暂停恢复外链、连播不恢复）；D5 外链失败统一文案「链接失效，无法加载」+ `#homeMusicFallbackOpen` 沿用 `dataset.url` 源地址。
 - 产品实现：`src/core/homepage.js`（parseMusicEmbed 网易云分支 + MUSIC_PROVIDER_TEST_CASES 真实可嵌入样例）、`src/home/home.js`（stopExternalEmbed/scheduleExternalResume + renderMusic 本地播放守卫 + musicPlayAt 清外链）、`src/home/home.html/css`（统一文案兜底区）。
 - 证据：`npm test` 450/450（本批 +6）；门禁全绿；真机 E2E PASS；**MCP 真机核验（实现前）**：旧 outchain 格式 302→404 失效（curl/顶层导航/扩展页与中性页 iframe 一致），现行 `outchain/player?type=<t>&id=<id>&auto=0&height=<h>` 200 且跨域 iframe 完整渲染（`referrerpolicy="no-referrer"` 下复验）；样本曲目 id 自网易云发现页实抓。歌曲级播放权利未逐曲验证。
+
+### 2026-12-02 增量：TH-PLAN-2026-12-02-01 全量批次（过滤闭环 / 快捷栏 / 定位高亮 / 天气诊断 / 新标签指引 / 网易云平台化）
+
+- `51_2026_12_02_filter_toolbar_highlight` 8 场景（本批 +8）：openOnly 空集空视图（透传缺陷修复）；`visibleModel` 先搜索后 openOnly 统一口径，四处渲染路径收口；键盘导航/相邻删除只走可见视图；快捷栏 `btnOpenMode` 单按钮前后台循环（aria-pressed/持久化/三端同步/设置面板同源）；`btnResync` 手动刷新四契约（有变更落库/无变更提示/失败提示/不改动 tabId 绑定）；定位祖链展开+`.locate-highlight` 2 秒自动清除+reduced-motion 降级；定位失败不加高亮、普通单击不触发。
+- `52_2026_12_02_weather_newtab` 5 场景（本批 +5）：`geoDiagnosticMessage` 五类文案；`permissions.query({name:"geolocation"})` 预检 + err.code + 同步抛错兜底；定位成功写坐标、失败保上次配置、手动城市常驻；新标签指引卡三态 + 「不可检测（无法读取 manifest）」兜底 + 隐身窗口与企业策略说明；三步指引 + 四按钮（扩展管理页/扩展主页/测试新标签/重新检测）。
+- `53_2026_12_02_music_platform` 7 场景（本批 +7）：外链模式我方控件置灰不隐藏（ext-locked + `#homeMusicExtLockNote`，Mini/Normal 可用）；`MUSIC_PROVIDER_CAPABILITIES`（canUseNativeControls=false + 原因）；歌单外链 height 430 白名单 + load 清计时器 + 失败超时 20s；候选按平台分组（netease 单曲+歌单 selfTest 标注、其他平台无预置直链不编造、本机自测与随包内置样本分离说明）；provider change 重绘 + 一键填入 + 核对许可提示；`normalizeMusicTrackUrl` 拒绝 file/blob/data 与本地绝对路径；会话地址不持久化提示。
+- 产品实现：`src/core/edit-op.js`（openOnlyFilter 空集修复 + visibleModel）、`src/ui/shell.js`（visibleModel 收口/orderedLeafIds 可见视图/flashLocateHighlight/manualResync/syncOpenModeButtons/open-mode+refresh-sync 分支）、`src/core/homepage.js`（geoDiagnosticMessage/高度白名单+430/MUSIC_PROVIDER_CAPABILITIES/MUSIC_PROVIDER_CANDIDATES/normalizeMusicTrackUrl）、`src/home/home.js+html`（ext-locked 置灰/平台候选区/iframe 20s 超时/表单边界校验）、`src/sidebar|window/*.html`（btnOpenMode/btnResync/指引卡/开关行）、`src/assets/m2.css`（.locate-highlight + prefers-reduced-motion）。
+- 证据：`npm test` 470/470（本批 +20）；门禁全绿；真机 E2E PASS；**真机宽度分档矩阵复验（MCP 浏览器，`set viewport` 实测）**：window/sidebar 双宿主 × 280/360/480/640/720px → 窄/常规/宽/宽/宽 档位正确、各档零横向溢出（截图 matrix-280-narrow.png / matrix-720-wide.png）。待真机复核：网易云单曲逐首播放权（VIP/区域限制）、系统定位权限拒绝链路、manifest 声明后的新标签接管重载验证。

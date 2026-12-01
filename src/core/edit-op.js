@@ -61,10 +61,12 @@ export function searchFilter(m, q) {
 // D4（2026-12-01 固化任务）：「只看已打开」过滤视图（纯函数，展示层）。
 // openIds = 当前打开叶子集合（align.computeOpenIds 按 tabId 派生）。开启时隐藏关闭叶子；
 // 窗口/分组保留「含打开后代」者（祖链回溯），空容器隐藏。
-// 过滤只改展示：不删除模型节点、不清 tabId 绑定；搜索应先过本过滤再匹配（过滤后视图）。
+// 过滤只改展示：不删除模型节点、不清 tabId 绑定；调用方应先套搜索过滤再过本过滤（过滤后视图）。
+// P0-1（2026-12-02 审计）：空集 = 「无任何打开标签」，视图应为空，而非透传全量模型——
+// 否则「只看已打开」在全部关闭时展示整棵树，过滤语义自相矛盾。
 export function openOnlyFilter(m, openIds) {
   const open = openIds instanceof Set ? openIds : new Set(openIds || []);
-  if (!open.size) return { windows: m.windows, groups: m.groups, tabs: m.tabs };
+  if (!open.size) return { windows: [], groups: [], tabs: [] };
   const byId = new Map();
   for (const k of ["windows", "groups", "tabs"]) for (const n of m[k]) byId.set(n.id, n);
   const keep = new Set();
@@ -82,6 +84,14 @@ export function openOnlyFilter(m, openIds) {
     groups: m.groups.filter((n) => keep.has(n.id)),
     tabs: m.tabs.filter((n) => keep.has(n.id)),
   };
+}
+
+// P0-1（2026-12-02 审计）：可见视图组合唯一入口——先套搜索过滤，再套「只看已打开」。
+// 全部渲染/导航/统计路径统一经此取视图，禁止各处散装组合（口径漂移即过滤闭环破裂）。
+export function visibleModel(m, { searchQ = "", openIds = new Set(), openOnly = false } = {}) {
+  let view = searchQ ? searchFilter(m, searchQ) : m;
+  if (openOnly) view = openOnlyFilter(view, openIds);
+  return view;
 }
 
 // FR-013：折叠集合（派生态，不入库）——单击分组名切换

@@ -471,3 +471,20 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | D5 | 外链失败统一文案 | 失败兜底区统一展示「链接失效，无法加载」+「在新标签打开」按钮（沿用 fallbackUrl || embedUrl）；8 秒 load 超时判失败逻辑不变 | 已实现（BDD） |
 
 证据：`npm test` 450/450（444→450，`features/50_2026_12_01_m4_netease_d5.feature` +6）；门禁 constraints/compliance/committer/contrast/format:check/`git diff --check` 全绿；真机 E2E PASS；MCP 真机核验记录见 `docs/testing/test-matrix.md` M4 增量小节与本计划 §执行记录 M4。
+
+## 31. 2026-12-02 下一阶段全量批次：过滤闭环 / 快捷栏补全 / 定位高亮 / 天气诊断 / 新标签指引 / 网易云平台化（TH-PLAN-2026-12-02-01，基于 `967c6b9`）
+
+| 编号 | 项 | 落地内容 | 状态 |
+| --- | --- | --- | --- |
+| P0-1 | openOnly 过滤闭环 | `openOnlyFilter` 空集返回空视图（修复透传缺陷）；`visibleModel(m,{searchQ,openIds,openOnly})` 统一「先搜索后 openOnly」组合口径，四处渲染路径（局部展开/主渲染/搜索局部展开/存储重建）全部收口；`orderedLeafIds()` 键盘导航与相邻删除只走可见视图 | 已实现（BDD） |
+| P0-2 | 快捷栏开窗方式 + 手动刷新 | `btnOpenMode` 单按钮前台/后台循环（aria-pressed 反映后台态，设置面板 `openModeToggle` 同源）；`btnResync` 手动刷新（queryRealWindows→syncBrowserSnapshot，有变更落库并区分提示） | 已实现（BDD） |
+| P0-3 | 定位高亮 | 定位命中：祖链展开 → scrollIntoView → `.locate-highlight` 强高亮 2 秒自动清除（m2.css 呼吸动画 + `prefers-reduced-motion` 静态降级）；定位失败不加高亮、普通单击不触发 | 已实现（BDD） |
+| P0-4 | 天气定位诊断 | `geoDiagnosticMessage({reason})` 五类文案（无 API/权限拒绝/服务不可用/超时/未知）；`requestLocation` 增加 `permissions.query({name:"geolocation"})` 预检、err.code 与同步抛错兜底；文案保留冻结口径 | 已实现（BDD） |
+| P0-5 | 新标签指引卡 | 设置面板「新标签页接管指引（三步）」plain-block + 隐身窗口/企业策略限制说明；四按钮（扩展管理页/扩展主页/测试新标签/重新检测）；`getManifest` guarded 读取，失败显示「不可检测（无法读取 manifest）」 | 已实现（BDD） |
+| P1-1 | 网易云适配（ext-locked） | MCP 真机先核验：type=4 歌单外链可渲染（height 430 入白名单）、详情接口无 CORS → 外链模式我方 prev/next/seek/list/lyrics 置灰 + `#homeMusicExtLockNote` 说明，Mini/Normal 可用；iframe 失败超时 8s→20s 且 load 事件清计时器 | 已实现（BDD + 真机 MCP 核验嵌入渲染） |
+| P1-2 | 平台候选分组 | `MUSIC_PROVIDER_CANDIDATES`：netease 单曲+歌单（selfTest 标注）、archive 嵌入；soundcloud/spotify/custom 无预置直链（不编造未核验地址）；`#musicProviderCandidates` 随平台切换重绘 + 一键填入并提示核对许可 | 已实现（BDD） |
+| P1-3 | 本地音乐边界 | `normalizeMusicTrackUrl()`：file/blob/data 会话协议拒绝、本地绝对路径拒绝（浏览器安全模型）、http/https 通过；`saveMusicTrackForm` 入库前先过边界校验 | 已实现（BDD） |
+| P1-4 | 宽度矩阵复核 | 真机 MCP：window+sidebar 双宿主 280/360/480/640/720px → w-narrow/w-normal/w-wide 分档正确、零横向溢出 | 已验证（真机截图） |
+| P1-5 | 性能/死代码 | `visibleModel` 收敛 4 处重复组合逻辑；存储变更增量重建短路守卫沿用；本批次无遗留死代码 | 已复核 |
+
+证据：`npm test` 470/470（450→470，features 51 +8 / 52 +5 / 53 +7）；`npm run test:e2e` PASS；constraints 0；compliance 0；committer 唯一；contrast PASS；format:check PASS；`git diff --check` 干净；宽度矩阵截图见 `docs/testing/test-matrix.md` 本节。待真机复核：网易云单曲逐首播放权（VIP/区域）、系统定位权限拒绝链路、manifest 声明后的新标签接管重载验证。

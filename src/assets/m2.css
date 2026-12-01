@@ -1055,3 +1055,29 @@ body {
 /* H1（2026-11-24）：移除并列状态圆点——打开/关闭状态只由 favicon 的 .on/.off 表达
    （.on 彩色高亮=已打开；.off 灰度/低透明=未打开；通用兜底图标 .on 用主色、.off 用次色）。
    详见下方 .leaf .fav.on / .leaf .fav.off / .leaf .fav-generic.on|off。 */
+
+/* P0-3（2026-12-02 审计）：定位强高亮——定位命中行短暂高亮（2 秒自动清除），
+   与选中态叠加时仍可见；动画用 outline 呼吸而非布局属性，避免抖动。 */
+.locate-highlight > .node-row,
+.leaf.locate-highlight > .node-row {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  animation: locate-flash 0.9s ease-in-out 2;
+  border-radius: 8px;
+}
+@keyframes locate-flash {
+  0%,
+  100% {
+    background: transparent;
+  }
+  50% {
+    background: var(--accent-bg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .locate-highlight > .node-row,
+  .leaf.locate-highlight > .node-row {
+    animation: none;
+    background: var(--accent-bg);
+  }
+}

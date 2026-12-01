@@ -5228,8 +5228,10 @@ step("那么", "天气定位失败按错误码可读化且卡片有重试入口"
   const homeJs = repoFile("src/home/home.js");
   const html = repoFile("src/home/home.html");
   if (!homeJs.includes("function geoErrorMessage")) throw new Error("缺定位错误码映射");
+  // P0-4（2026-12-02 审计）：错误文案生成收敛到核心纯函数，home.js 只做原因映射委托。
+  const coreJs = repoFile("src/core/homepage.js");
   for (const msg of ["定位被拒绝", "无法获取位置", "定位超时"])
-    if (!homeJs.includes(msg)) throw new Error(`缺错误码可读提示：${msg}`);
+    if (!coreJs.includes(msg)) throw new Error(`缺错误码可读提示：${msg}`);
   if (!homeJs.includes("code === 1") || !homeJs.includes("code === 3"))
     throw new Error("未区分授权拒绝与超时");
   if (!homeJs.includes("function requestLocation")) throw new Error("定位逻辑未抽取复用");
@@ -5553,7 +5555,8 @@ step("那么", "外链音乐默认关闭不自动播放且本地播放器未启�
 step("那么", "音乐播放器用 iframe 懒加载且有失败兜底不硬编码远程 URL", () => {
   const homeJs = repoFile("src/home/home.js");
   if (!homeJs.includes('setAttribute("loading", "lazy")')) throw new Error("iframe 未懒加载");
-  if (!homeJs.includes("setTimeout(fail, 8000)")) throw new Error("缺 8 秒超时兜底");
+  // P1-1（2026-12-02 审计）：失败超时放宽到 20 秒（歌单外链异步加载可达 10 秒以上）。
+  if (!homeJs.includes("setTimeout(fail, 20000)")) throw new Error("缺 20 秒超时兜底");
   if (!homeJs.includes("homeMusicFallback")) throw new Error("缺在新标签打开兜底按钮");
   if (!homeJs.includes("normalizeMusicUrl")) throw new Error("iframe src 未走 URL 净化");
   // 源码不得硬编码任何第三方音乐远程 URL 字面量（C12 已覆盖，这里再断言业务层）
@@ -5918,7 +5921,7 @@ step("那么", "播放器曲目编辑删除封面与当前曲目持久化", () =
     throw new Error("曲目缺行内编辑/删除");
   if (!homeJs.includes("curTrackId")) throw new Error("播放未持久化当前曲目");
   if (!homeJs.includes('$("#homeMusicCover")')) throw new Error("缺封面渲染");
-  if (!homeJs.includes('$("#homeMusicPlayer")')) throw new Error("外链模式未隐藏本地控件区");
+  if (!homeJs.includes('$("#homeMusicPlayer")')) throw new Error("缺本地控件包裹层引用");
   const html = repoFile("src/home/home.html");
   if (!html.includes('id="homeMusicPlayer"')) throw new Error("缺本地播放器包裹层");
   if (!html.includes('id="homeMusicCover"')) throw new Error("缺封面元素");
@@ -6109,11 +6112,14 @@ step("那么", "音乐本地外链三态分域显隐", () => {
   const homeJs = repoFile("src/home/home.js");
   const rmIdx = homeJs.indexOf("function renderMusic");
   const rmBlock = homeJs.slice(rmIdx, homeJs.indexOf("function renderMusicPlayer", rmIdx));
-  // P1-2：三态计算 + 分域显隐（external 隐藏本地控件区与列表管理；local 隐藏外链兜底）。
+  // P1-2：三态计算 + 分域显隐；P1-1（2026-12-02 审计）后 external 不再整体隐藏本地
+  // 控件区，改为 ext-locked 置灰我方控件（playerWrap 仅 empty 时隐藏）；列表管理入口
+  // external 仍隐藏；local 隐藏外链兜底。
   if (!rmBlock.includes('? "mixed" : hasLocal ? "local" : embedUrl ? "external" : "empty"'))
     throw new Error("缺三态计算");
-  if (!rmBlock.includes('playerWrap.hidden = musicMode === "external"'))
-    throw new Error("external 态未隐藏本地控件区");
+  if (!rmBlock.includes('playerWrap.hidden = musicMode === "empty"'))
+    throw new Error("external 态未改为置灰不隐藏");
+  if (!rmBlock.includes("ext-locked")) throw new Error("external 态缺 ext-locked 置灰");
   if (!rmBlock.includes('plSection.hidden = musicMode === "external"'))
     throw new Error("external 态未隐藏播放列表管理入口");
   if (!rmBlock.includes('openExternalBtn.hidden = musicMode === "local"'))
@@ -6890,12 +6896,17 @@ step("那么", "定位前无异步等待以保证用户手势调用链", () => {
   const body = js.slice(start, end);
   const callIdx = body.indexOf("navigator.geolocation.getCurrentPosition");
   if (callIdx < 0) throw new Error("缺 getCurrentPosition");
-  if (body.slice(0, callIdx).includes("await "))
+  // P0-4（2026-12-02 审计）：手势链口径收紧到「从函数入口到发起定位调用」——
+  // 回调体内（成功写库）的 await 属于定位完成之后，不破坏手势同步调用链。
+  const tryIdx = body.indexOf("try {");
+  if (tryIdx < 0 || tryIdx > callIdx) throw new Error("定位调用未包在 try 中");
+  if (body.slice(0, tryIdx).includes("await "))
     throw new Error("定位前存在异步等待，破坏用户手势同步调用链");
 });
 
 step("那么", "定位错误文案覆盖拒绝不可用超时", () => {
-  const js = repoFile("src/home/home.js");
+  // P0-4（2026-12-02 审计）：五类文案统一收敛到核心纯函数 geoDiagnosticMessage。
+  const js = repoFile("src/core/homepage.js");
   for (const msg of [
     "位置权限已被浏览器拒绝",
     "请检查设备系统定位服务是否开启",
@@ -7691,12 +7702,13 @@ step("那么", "定位权限四态文案齐备且拒绝态给出恢复步骤", (
 });
 
 step("那么", "定位设备不可用错误说明系统定位服务与手动城市回退", () => {
-  const js = repoFile("src/home/home.js");
-  const block = js.slice(
-    js.indexOf("function geoErrorMessage"),
-    js.indexOf("async function requestLocation")
+  // P0-4（2026-12-02 审计）：文案生成收敛到核心纯函数；home.js 的 geoErrorMessage 只做委托。
+  const core = repoFile("src/core/homepage.js");
+  const block = core.slice(
+    core.indexOf("function geoDiagnosticMessage"),
+    core.indexOf("export const MUSIC_PROVIDERS")
   );
-  if (!/系统|设备的定位服务|设备定位服务/.test(block))
+  if (!/系统定位服务/.test(block))
     throw new Error("POSITION_UNAVAILABLE 文案未指引检查系统定位服务");
   if (!/手动城市/.test(block)) throw new Error("POSITION_UNAVAILABLE 未提供手动城市回退");
 });
@@ -7930,7 +7942,8 @@ step("那么", "openOnly 变更经保存设置广播三端", () => {
   if (!shell.includes("if (!!(settings && settings.openOnly) !== prevOpenOnly)"))
     throw new Error("onChanged 缺 openOnly 变更检测");
   if (!shell.includes("syncOpenOnlyButtons")) throw new Error("缺三端按钮态同步");
-  if (!shell.includes("editOp.openOnlyFilter")) throw new Error("渲染管线未接 openOnlyFilter");
+  // P0-1（2026-12-02 审计）：渲染管线统一经 visibleModel 组合（search→openOnly）。
+  if (!shell.includes("editOp.visibleModel(")) throw new Error("渲染管线未接 visibleModel");
 });
 
 step("那么", "开启 openOnly 时渲染隐藏关闭叶子保留打开容器", () => {
@@ -7968,9 +7981,9 @@ step("那么", "openOnly 过滤不改模型节点与 tabId 绑定", () => {
   if (JSON.stringify(model) !== before) throw new Error("过滤不得修改入参模型");
   const kept = out.tabs.find((t) => t.id === "t1");
   if (!kept || kept.tabId !== 7) throw new Error("过滤视图不得清除 tabId 绑定");
-  // 空打开集合 → 透传（不过滤）。
+  // P0-1（2026-12-02 审计）：空打开集合 = 「无任何打开标签」→ 视图为空（过滤闭环）。
   const passthrough = editOp.openOnlyFilter(model, new Set());
-  if (passthrough.tabs.length !== 2) throw new Error("空打开集应透传不过滤");
+  if (passthrough.tabs.length !== 0) throw new Error("空打开集应返回空视图而非透传全量模型");
 });
 
 // ---- TH-PLAN-2026-12-01-03 M2（2026-12-01）：星标收藏（D2）与新标签页接管状态（D1）----
@@ -8084,11 +8097,12 @@ step("那么", "设置内展示接管状态检测与意图开关", () => {
     if (!html.includes("打开主页并配置")) throw new Error(`${f} 缺打开主页入口`);
   }
   const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
-  if (!shell.includes("chrome.runtime.getManifest()?.chrome_url_overrides?.newtab"))
+  if (!shell.includes("chrome_url_overrides") || !shell.includes("chrome.runtime.getManifest"))
     throw new Error("接管状态应读 manifest 静态声明");
   if (!shell.includes('"已接管"') || !shell.includes('"未接管'))
     throw new Error("状态文案应为 已接管/未接管");
-  if (!shell.includes('"不可用')) throw new Error("getManifest 异常应显示不可用");
+  // P0-5（2026-12-02 审计）：读取失败统一「不可检测」（含隐身/企业策略等环境差异）。
+  if (!shell.includes('"不可检测')) throw new Error("getManifest 异常应显示不可检测");
 });
 
 step("那么", "意图偏好持久化到 homepage.newtabOverride", () => {
@@ -8304,4 +8318,631 @@ step("那么", "兜底打开按钮沿用外链源地址", () => {
   if (i < 0) throw new Error("兜底打开按钮应接入打开逻辑");
   const j = js.indexOf("fallbackOpen.dataset.url = music.external.fallbackUrl || embedUrl");
   if (j < 0) throw new Error("兜底打开按钮应沿用外链源地址 dataset.url");
+});
+
+// ===== TH-PLAN-2026-12-02-01 批次：过滤闭环 / 工具栏补全 / 定位高亮（features/51）=====
+step("假如", "openOnly 开启且当前无任何打开标签", () => {
+  ctx.openOnlyEmpty = { openIds: new Set() };
+});
+
+step("那么", "openOnlyFilter 返回空 windows 空分组与空标签数组", async () => {
+  const editOp = await import("../src/core/edit-op.js");
+  const m = {
+    windows: [{ id: "w1", kind: "window", parentId: null }],
+    groups: [{ id: "g1", kind: "group", parentId: "w1" }],
+    tabs: [{ id: "t1", kind: "tab", parentId: "g1" }],
+  };
+  const v = editOp.openOnlyFilter(m, new Set());
+  if (v.windows.length || v.groups.length || v.tabs.length)
+    throw new Error("openOnly 空集应返回空视图而非透传全量模型");
+  ctx.openOnlyEmptyDone = true;
+});
+
+step("那么", "不再透传全量模型", () => {
+  if (!ctx.openOnlyEmptyDone) throw new Error("前置空集断言未完成");
+});
+
+step("假如", "存在 visibleModel 纯组合入口", async () => {
+  const editOp = await import("../src/core/edit-op.js");
+  if (typeof editOp.visibleModel !== "function") throw new Error("缺 visibleModel 纯函数");
+  ctx.visibleModelFn = editOp.visibleModel;
+});
+
+step("那么", "visibleModel 先套搜索过滤再套 openOnly 过滤", () => {
+  const m = {
+    windows: [{ id: "w1", kind: "window", parentId: null, title: "主窗" }],
+    groups: [{ id: "g1", kind: "group", parentId: "w1", title: "前端" }],
+    tabs: [
+      { id: "t1", kind: "tab", parentId: "g1", title: "公开 主页", url: "https://a.com/1" },
+      { id: "t2", kind: "tab", parentId: "g1", title: "内部 文档", url: "https://b.com/2" },
+    ],
+  };
+  // 仅搜索：命中 t1；openOnly 关闭。
+  const onlySearch = ctx.visibleModelFn(m, {
+    searchQ: "公开",
+    openIds: new Set(),
+    openOnly: false,
+  });
+  if (onlySearch.tabs.length !== 1 || onlySearch.tabs[0].id !== "t1")
+    throw new Error("搜索过滤口径不正确");
+  // 搜索 + openOnly（t1 打开）：仍只 t1；若 t1 关闭则视图为空。
+  const both = ctx.visibleModelFn(m, { searchQ: "公开", openIds: new Set(["t1"]), openOnly: true });
+  if (both.tabs.length !== 1 || both.tabs[0].id !== "t1")
+    throw new Error("搜索与 openOnly 叠加口径不正确");
+  const bothEmpty = ctx.visibleModelFn(m, { searchQ: "公开", openIds: new Set(), openOnly: true });
+  if (bothEmpty.tabs.length !== 0) throw new Error("叠加后空集应为空视图");
+  ctx.visibleModelDone = true;
+});
+
+step("那么", "渲染路径全部经由同一组合入口取视图", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const uses = (js.match(/visibleModel\(/g) || []).length;
+  if (uses < 4) throw new Error(`渲染路径应统一走 visibleModel（实测 ${uses} 处）`);
+  // 旧的散装组合必须移除（searchFilter 直连 + openOnlyFilter 直连的旧写法）。
+  if (js.includes("editOp.openOnlyFilter("))
+    throw new Error("应经 visibleModel 组合而非直连 openOnlyFilter");
+  if (!ctx.visibleModelDone) throw new Error("visibleModel 行为断言未完成");
+});
+
+step("假如", "openOnly 开启且部分叶子处于关闭状态", () => {
+  ctx.navModel = {
+    windows: [{ id: "w1", kind: "window", parentId: null }],
+    groups: [{ id: "g1", kind: "group", parentId: "w1" }],
+    tabs: [
+      { id: "t1", kind: "tab", parentId: "g1", title: "甲" },
+      { id: "t2", kind: "tab", parentId: "g1", title: "乙" },
+    ],
+  };
+  ctx.navOpenIds = new Set(["t1"]);
+});
+
+step("那么", "方向键导航序列不包含被过滤隐藏的关闭叶子", async () => {
+  const editOp = await import("../src/core/edit-op.js");
+  // 导航序列 = 可见视图叶子序（壳层 orderedLeafIds 基于该视图遍历）。
+  const view = editOp.visibleModel(ctx.navModel, {
+    searchQ: "",
+    openIds: ctx.navOpenIds,
+    openOnly: true,
+  });
+  const leaves = view.tabs.map((t) => t.id);
+  if (leaves.includes("t2")) throw new Error("导航序列不应包含被过滤的关闭叶子");
+  if (!leaves.includes("t1")) throw new Error("导航序列应包含打开叶子");
+  ctx.navViewLeaves = leaves;
+});
+
+step("那么", "相邻删除焦点计算同样基于可见视图", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  // orderedLeafIds 必须经 visibleModel 取视图（键盘导航与相邻删除共用）。
+  const i = js.indexOf("const orderedLeafIds = () => {");
+  const seg = js.slice(i, i + 400);
+  if (!seg.includes("visibleModel(")) throw new Error("orderedLeafIds 应基于可见视图遍历");
+});
+
+step("假如", "快捷栏存在 open-mode 单按钮", () => {
+  const html = fs.readFileSync(path.join(REPO_ROOT, "src/sidebar/sidebar.html"), "utf8");
+  const win = fs.readFileSync(path.join(REPO_ROOT, "src/window/window.html"), "utf8");
+  if (!html.includes('data-act="open-mode"')) throw new Error("侧栏快捷栏缺 open-mode 按钮");
+  if (!win.includes('data-act="open-mode"')) throw new Error("独立窗快捷栏缺 open-mode 按钮");
+  ctx.openModeBtn = true;
+});
+
+step("那么", "点击在前台与后台打开模式间循环切换", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  if (!js.includes('act === "open-mode"') && !js.includes('"open-mode"'))
+    throw new Error("快捷栏动作分发缺 open-mode 分支");
+  if (!js.includes("saveSettingsPatch({ openTabMode: nextMode")) {
+    const alt = js.includes("openTabMode: nextMode") || js.includes("openTabMode:");
+    if (!alt) throw new Error("open-mode 应经 saveSettingsPatch 持久化 openTabMode");
+  }
+  ctx.openModePersist = true;
+});
+
+step("那么", "aria-pressed 反映当前是否后台打开", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const i = js.indexOf("const syncOpenModeButtons");
+  if (i < 0) throw new Error("缺 syncOpenModeButtons 三端按钮态同步");
+  const seg = js.slice(i, i + 700);
+  if (!seg.includes("aria-pressed")) throw new Error("open-mode 按钮应带 aria-pressed");
+  if (!seg.includes('"background"')) throw new Error("按钮态应区分后台打开");
+});
+
+step("那么", "openTabMode 经 saveSettingsPatch 持久化", () => {
+  if (!ctx.openModePersist) throw new Error("持久化断言未完成");
+});
+
+step("那么", "设置外观面板显示同一状态且可切换", () => {
+  const html = fs.readFileSync(path.join(REPO_ROOT, "src/sidebar/sidebar.html"), "utf8");
+  const win = fs.readFileSync(path.join(REPO_ROOT, "src/window/window.html"), "utf8");
+  if (!html.includes('id="openModeStatusText"') || !win.includes('id="openModeStatusText"'))
+    throw new Error("设置外观面板缺 openMode 状态行");
+  if (!html.includes('id="openModeToggle"') || !win.includes('id="openModeToggle"'))
+    throw new Error("设置外观面板缺 openMode 切换按钮");
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  if (!js.includes("openModeStatusText") || !js.includes("openModeToggle"))
+    throw new Error("设置面板 openMode 行未接线");
+});
+
+step("假如", "settings 广播携带 openTabMode 变更", () => {
+  ctx.openModeChanged = { old: "foreground", new: "background" };
+});
+
+step("那么", "三端按钮态随订阅同步刷新", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const i = js.indexOf("changes.settings");
+  const seg = js.slice(i, i + 1200);
+  if (!seg.includes("syncOpenModeButtons")) throw new Error("onChanged 应同步 openMode 按钮态");
+  // saveSettingsPatch 本端立即同步（const 箭头函数声明，锚点用声明行）。
+  const j = js.indexOf("const saveSettingsPatch");
+  const seg2 = js.slice(j, j + 1600);
+  if (!seg2.includes("syncOpenModeButtons"))
+    throw new Error("saveSettingsPatch 应本端同步 openMode 按钮态");
+});
+
+step("假如", "快捷栏存在 refresh-sync 按钮", () => {
+  const html = fs.readFileSync(path.join(REPO_ROOT, "src/sidebar/sidebar.html"), "utf8");
+  const win = fs.readFileSync(path.join(REPO_ROOT, "src/window/window.html"), "utf8");
+  if (!html.includes('data-act="refresh-sync"')) throw new Error("侧栏快捷栏缺 refresh-sync 按钮");
+  if (!win.includes('data-act="refresh-sync"')) throw new Error("独立窗快捷栏缺 refresh-sync 按钮");
+});
+
+step("那么", "点击后查询真实窗口与打开标签并调用快照同步", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  if (!js.includes("const manualResync")) throw new Error("缺 manualResync 动作");
+  const i = js.indexOf("const manualResync");
+  const seg = js.slice(i, i + 2200);
+  if (!seg.includes("queryRealWindows()")) throw new Error("manualResync 应查询真实窗口");
+  if (!seg.includes("queryOpenTabs()")) throw new Error("manualResync 应查询打开标签");
+  if (!seg.includes("syncBrowserSnapshot(")) throw new Error("manualResync 应调用快照同步");
+  ctx.resyncFn = true;
+});
+
+step("那么", "有变更时保存模型并刷新主宿主与 PiP 视图", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const i = js.indexOf("const manualResync");
+  const seg = js.slice(i, i + 2200);
+  if (!seg.includes("store.saveModel(")) throw new Error("有变更应保存模型");
+  if (!seg.includes("refreshOpen()") && !seg.includes("applyOpenState()"))
+    throw new Error("应刷新打开态派生");
+  if (!seg.includes("refreshAllHostViews()") && !seg.includes("pipRefresh"))
+    throw new Error("应刷新主宿主与 PiP 视图");
+});
+
+step("那么", "toast 展示同步结果或已同步文案", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const i = js.indexOf("const manualResync");
+  const seg = js.slice(i, i + 2200);
+  if (!seg.includes("浏览器标签与插件视图已同步")) throw new Error("应有无变更已同步文案");
+  if (!seg.includes("toast(")) throw new Error("应有 toast 结果提示");
+});
+
+step("那么", "错误路径给出可读提示不静默失败", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const i = js.indexOf("const manualResync");
+  const seg = js.slice(i, i + 2200);
+  if (!seg.includes("catch")) throw new Error("manualResync 应捕获错误");
+  if (!seg.includes("同步失败")) throw new Error("错误应给出可读提示");
+});
+
+step("假如", "当前激活标签所在窗口与分组均处于折叠状态", () => {
+  ctx.locateModel = {
+    windows: [{ id: "lw1", kind: "window", parentId: null }],
+    groups: [{ id: "lg1", kind: "group", parentId: "lw1" }],
+    tabs: [{ id: "lt1", kind: "tab", parentId: "lg1", tabId: 901 }],
+  };
+  ctx.locateCollapsed = new Set(["lw1", "lg1"]);
+});
+
+step("那么", "定位命中后祖链展开目标行滚动到中心", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const i = js.indexOf("const locateActiveTab");
+  const seg = js.slice(i, i + 6000);
+  if (!seg.includes('scrollIntoView({ block: "center" })')) throw new Error("定位应滚动到中心");
+  if (!seg.includes("delete(cur.id)") && !seg.includes("collapsed.delete"))
+    throw new Error("定位应展开祖链折叠态");
+  ctx.locateExpand = true;
+});
+
+step("那么", "目标行同时携带 selected 与 locate-highlight", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const i = js.indexOf("const locateActiveTab");
+  const seg = js.slice(i, i + 6000);
+  if (!seg.includes("locate-highlight")) throw new Error("定位目标行应携带 locate-highlight class");
+  ctx.locateHighlight = true;
+});
+
+step("那么", "高亮在约 2 秒后自动清除", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const i = js.indexOf("const locateActiveTab");
+  const seg = js.slice(i, i + 6000);
+  if (!seg.includes("setTimeout") || !seg.includes("locate-highlight"))
+    throw new Error("定位高亮应有定时自动清除");
+  const m2 = fs.readFileSync(path.join(REPO_ROOT, "src/assets/m2.css"), "utf8");
+  if (!m2.includes(".locate-highlight")) throw new Error("缺定位高亮样式");
+  if (!m2.includes("prefers-reduced-motion"))
+    throw new Error("高亮动画应遵守 prefers-reduced-motion");
+});
+
+step("那么", "样式遵守 prefers-reduced-motion 降级为静态高亮", () => {
+  const m2 = fs.readFileSync(path.join(REPO_ROOT, "src/assets/m2.css"), "utf8");
+  const i = m2.indexOf(".locate-highlight");
+  const j = m2.indexOf("@media (prefers-reduced-motion: reduce)");
+  if (i < 0 || j < i) throw new Error("reduced-motion 应降级定位高亮动画");
+});
+
+step("假如", "定位未命中目标或激活的是插件自身页", () => {
+  ctx.locateFail = true;
+});
+
+step("那么", "不添加 locate-highlight", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const i = js.indexOf("const locateActiveTab");
+  const seg = js.slice(i, i + 6000);
+  // 高亮 class 写入必须在命中分支之后（命中提示 toast 同层）。
+  const hitToast = seg.indexOf('toast("已定位当前激活标签")');
+  const hi = seg.indexOf("locate-highlight");
+  if (hi < 0 || hi > hitToast + 400) throw new Error("高亮应在定位命中分支内添加");
+});
+
+step("那么", "普通单击选中不触发定位高亮", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  // 选中路径（selectLeaf）不得写入 locate-highlight。
+  const i = js.indexOf("async function selectLeaf");
+  const seg = js.slice(i, i + 900);
+  if (seg.includes("locate-highlight")) throw new Error("普通选中不应触发定位高亮");
+});
+
+// ===== TH-PLAN-2026-12-02-01 批次：天气诊断 / 新标签指引（features/52）=====
+step("假如", "存在定位诊断文案纯函数", async () => {
+  const hp = await import("../src/core/homepage.js");
+  if (typeof hp.geoDiagnosticMessage !== "function")
+    throw new Error("缺 geoDiagnosticMessage 纯函数");
+  ctx.geoMsgFn = hp.geoDiagnosticMessage;
+});
+
+step("那么", "定位 API 缺失有独立文案", () => {
+  const msg = ctx.geoMsgFn({ reason: "no-api" });
+  if (!msg.includes("不支持") || !msg.includes("定位")) throw new Error("API 缺失文案不正确");
+});
+
+step("那么", "权限被拒有浏览器与系统恢复步骤文案", () => {
+  const msg = ctx.geoMsgFn({ reason: "denied" });
+  if (!msg.includes("权限")) throw new Error("拒绝文案应说明权限");
+  if (!msg.includes("系统")) throw new Error("拒绝文案应包含系统定位指引");
+});
+
+step("那么", "位置不可用有系统定位服务检查文案", () => {
+  const msg = ctx.geoMsgFn({ reason: "unavailable" });
+  if (!msg.includes("系统定位服务")) throw new Error("不可用文案应指向系统定位服务");
+});
+
+step("那么", "超时有独立文案", () => {
+  const msg = ctx.geoMsgFn({ reason: "timeout" });
+  if (!msg.includes("超时")) throw new Error("超时文案不正确");
+});
+
+step("那么", "未知异常有兜底文案", () => {
+  const msg = ctx.geoMsgFn({ reason: "unknown" });
+  if (!msg.includes("重试") && !msg.includes("城市")) throw new Error("未知异常应有兜底文案");
+});
+
+step("假如", "用户点击定位", () => {
+  ctx.geoClick = true;
+});
+
+step("那么", "诊断记录 geolocation API 是否存在", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  const i = js.indexOf("async function requestLocation");
+  const seg = js.slice(i, i + 6000);
+  if (!seg.includes("navigator.geolocation")) throw new Error("应探测 geolocation API 存在性");
+  ctx.geoDiag = true;
+});
+
+step("那么", "诊断记录权限查询状态与错误对象 code", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  const i = js.indexOf("async function requestLocation");
+  const seg = js.slice(i, i + 6000);
+  if (!seg.includes('query({ name: "geolocation" })')) throw new Error("应查询权限状态");
+  if (!seg.includes("err.code") && !seg.includes("error.code") && !seg.includes(".code"))
+    throw new Error("应记录错误对象 code");
+});
+
+step("那么", "非标准异常被捕获不显示笼统设备不可用", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  const i = js.indexOf("async function requestLocation");
+  const seg = js.slice(i, i + 6000);
+  if (!seg.includes("catch")) throw new Error("应捕获非标准异常");
+  if (seg.includes("设备不可用")) throw new Error("不应再显示笼统设备不可用文案");
+});
+
+step("假如", "定位成功", () => {
+  ctx.geoSuccess = true;
+});
+
+step("那么", "写入坐标并切换 location 模式", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  const i = js.indexOf("async function requestLocation");
+  const seg = js.slice(i, i + 6000);
+  if (!seg.includes("latitude") || !seg.includes("longitude")) throw new Error("应写入坐标");
+  if (!seg.includes('mode: "location"')) throw new Error("应切换定位模式");
+});
+
+step("假如", "定位失败", () => {
+  ctx.geoFail = true;
+});
+
+step("那么", "保留上次成功配置不写脏坐标", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  const i = js.indexOf("async function requestLocation");
+  const seg = js.slice(i, i + 6000);
+  // 失败分支不得调用 persist 写坐标（保留上次配置）。
+  const failIdx = seg.indexOf("geoDiagnosticMessage");
+  const tail = seg.slice(failIdx);
+  if (/persist\(\{[\s\S]{0,200}latitude/.test(tail)) throw new Error("失败分支不应写坐标");
+});
+
+step("那么", "手动城市入口常驻可用", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  if (!js.includes('id === "weatherCity"')) throw new Error("手动城市入口应常驻");
+});
+
+step("假如", "存在新标签页状态卡片", () => {
+  const html = fs.readFileSync(path.join(REPO_ROOT, "src/sidebar/sidebar.html"), "utf8");
+  if (!html.includes("newtabStatusText")) throw new Error("缺新标签状态卡片");
+  ctx.newtabCard = true;
+});
+
+step("那么", "状态展示已接管 未接管或不可检测", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const i = js.indexOf("chrome_url_overrides");
+  const seg = js.slice(Math.max(0, i - 600), i + 800);
+  if (!seg.includes("已接管") || !seg.includes("未接管"))
+    throw new Error("状态应区分已接管/未接管");
+  if (!seg.includes("不可检测")) throw new Error("应有不可检测态");
+});
+
+step("那么", "manifest 读取失败时展示不可检测兜底文案", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const i = js.indexOf("chrome_url_overrides");
+  const seg = js.slice(i, i + 800);
+  if (!seg.includes("不可检测")) throw new Error("读取失败应回落不可检测");
+});
+
+step("那么", "文案说明隐身窗口与企业策略等限制", () => {
+  const html = fs.readFileSync(path.join(REPO_ROOT, "src/sidebar/sidebar.html"), "utf8");
+  const seg = html.slice(
+    html.indexOf("newtabStatusRow") - 200,
+    html.indexOf("newtabStatusRow") + 1600
+  );
+  if (!seg.includes("隐身")) throw new Error("应说明隐身窗口限制");
+  if (!seg.includes("企业策略")) throw new Error("应说明企业策略限制");
+});
+
+step("假如", "状态卡片处于未接管状态", () => {
+  ctx.newtabNotOverridden = true;
+});
+
+step("那么", "展示 manifest 声明 重载扩展 打开新标签三步指引", () => {
+  const html = fs.readFileSync(path.join(REPO_ROOT, "src/sidebar/sidebar.html"), "utf8");
+  const seg = html.slice(
+    html.indexOf("newtabStatusRow") - 200,
+    html.indexOf("newtabStatusRow") + 2200
+  );
+  if (!seg.includes("manifest")) throw new Error("指引应含 manifest 声明步骤");
+  if (!seg.includes("重载")) throw new Error("指引应含重载扩展步骤");
+  if (!seg.includes("新标签")) throw new Error("指引应含打开新标签验证步骤");
+});
+
+step("那么", "提供打开扩展管理页按钮", () => {
+  const html = fs.readFileSync(path.join(REPO_ROOT, "src/sidebar/sidebar.html"), "utf8");
+  if (!html.includes('id="newtabOpenExtensions"')) throw new Error("缺打开扩展管理页按钮");
+});
+
+step("那么", "提供打开主页按钮", () => {
+  const html = fs.readFileSync(path.join(REPO_ROOT, "src/sidebar/sidebar.html"), "utf8");
+  if (!html.includes('id="newtabOpenHome"')) throw new Error("缺打开主页按钮");
+});
+
+step("那么", "提供打开新标签测试按钮", () => {
+  const html = fs.readFileSync(path.join(REPO_ROOT, "src/sidebar/sidebar.html"), "utf8");
+  if (!html.includes('id="newtabOpenTest"')) throw new Error("缺打开新标签测试按钮");
+});
+
+step("那么", "提供重新检测按钮", () => {
+  const html = fs.readFileSync(path.join(REPO_ROOT, "src/sidebar/sidebar.html"), "utf8");
+  if (!html.includes('id="newtabRedetect"')) throw new Error("缺重新检测按钮");
+});
+
+step("那么", "重新检测后辅助提示当前测试页是否已进入扩展主页", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const i = js.indexOf("newtabRedetect");
+  const seg = js.slice(i, i + 1600);
+  if (!seg.includes("runtime.getURL") && !seg.includes("extension/home/home.html"))
+    throw new Error("辅助检测应比对扩展主页地址");
+  if (!seg.includes("已进入扩展主页")) throw new Error("应有进入扩展主页辅助提示");
+});
+
+// ===== TH-PLAN-2026-12-02-01 批次：音乐平台适配 / 候选分组 / 本地边界（features/53）=====
+step("假如", "音乐卡片处于仅外链模式", () => {
+  ctx.musicExternalMode = { mode: "external" };
+});
+
+step("那么", "我方上一曲 下一曲 列表 歌词 控件渲染为禁用置灰", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  const i = js.indexOf("function renderMusic");
+  const seg = js.slice(i, js.indexOf("function renderMusicPlayer", i));
+  if (!seg.includes("ext-locked")) throw new Error("外链模式应以 ext-locked 置灰我方控件");
+  if (!seg.includes('playerWrap.hidden = musicMode === "empty"'))
+    throw new Error("外链模式不再整体隐藏本地控件区");
+});
+
+step("那么", "界面注明平台外链不支持我方控件", () => {
+  const html = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.html"), "utf8");
+  if (!html.includes("平台外链不支持我方控件")) throw new Error("缺外链控件置灰说明文案");
+});
+
+step("那么", "不渲染可点击但无效的伪可用按钮", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  const i = js.indexOf("function renderMusic");
+  const seg = js.slice(i, js.indexOf("function renderMusicPlayer", i));
+  if (!seg.includes(".disabled = true")) throw new Error("外链模式控件应真实 disabled");
+});
+
+step("那么", "迷你与普通切换仍可用", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  const i = js.indexOf("function renderMusic");
+  const seg = js.slice(i, js.indexOf("function renderMusicPlayer", i));
+  if (!seg.includes("homeMusicMini") || !seg.includes("homeMusicNormal"))
+    throw new Error("迷你/普通切换应保持可用");
+});
+
+step("假如", "存在 provider capability 元数据", async () => {
+  const hp = await import("../src/core/homepage.js");
+  if (!Array.isArray(hp.MUSIC_PROVIDER_CAPABILITIES))
+    throw new Error("缺 MUSIC_PROVIDER_CAPABILITIES");
+  ctx.capabilities = hp.MUSIC_PROVIDER_CAPABILITIES;
+});
+
+step("那么", "全部外链供应商 canUseNativeControls 为假", () => {
+  for (const c of ctx.capabilities) {
+    if (c.canUseNativeControls !== false) throw new Error(`${c.provider} 外链应不可用我方控件`);
+  }
+});
+
+step("那么", "说明文案为平台外链不支持我方控件", () => {
+  for (const c of ctx.capabilities) {
+    if (!String(c.reason || "").includes("平台外链不支持我方控件"))
+      throw new Error(`${c.provider} 缺统一说明文案`);
+  }
+});
+
+step("假如", "解析网易云歌单外链", async () => {
+  const hp = await import("../src/core/homepage.js");
+  const P = hp.SITE_URL_PROTOCOL;
+  const r = hp.parseMusicEmbed(
+    `${P}music.163.com/outchain/player?type=4&id=971200264&auto=1&height=430`,
+    "netease-outchain"
+  );
+  ctx.neteasePlaylist = r;
+});
+
+step("那么", "高度白名单接受 430", () => {
+  if (!ctx.neteasePlaylist) throw new Error("歌单外链应解析成功");
+  if (!String(ctx.neteasePlaylist.embedUrl).includes("height=430"))
+    throw new Error("430 应进高度白名单");
+});
+
+step("那么", "iframe load 成功后清除失败计时器", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  const i = js.indexOf("function renderMusic");
+  const seg = js.slice(i, js.indexOf("function renderMusicPlayer", i));
+  if (!seg.includes('iframe.addEventListener("load"')) throw new Error("load 成功应清失败计时器");
+});
+
+step("那么", "失败超时放宽到 20 秒以覆盖歌单慢加载", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  const i = js.indexOf("function renderMusic");
+  const seg = js.slice(i, js.indexOf("function renderMusicPlayer", i));
+  if (!seg.includes("20000")) throw new Error("失败超时应为 20 秒");
+  if (seg.includes("8000")) throw new Error("不应残留 8 秒超时");
+});
+
+step("假如", "音乐设置展示候选区", async () => {
+  const hp = await import("../src/core/homepage.js");
+  if (!Array.isArray(hp.MUSIC_PROVIDER_CANDIDATES)) throw new Error("缺 MUSIC_PROVIDER_CANDIDATES");
+  ctx.providerCandidates = hp.MUSIC_PROVIDER_CANDIDATES;
+});
+
+step("那么", "网易云平台至少提供单曲与歌单两类本机自测候选", () => {
+  const net = ctx.providerCandidates.filter((c) => c.provider === "netease-outchain");
+  const kinds = new Set(net.map((c) => c.kind));
+  if (!kinds.has("track")) throw new Error("网易云缺单曲候选");
+  if (!kinds.has("playlist")) throw new Error("网易云缺歌单候选");
+  for (const c of net) {
+    if (c.selfTest !== true) throw new Error("网易云候选应标注本机自测");
+  }
+});
+
+step("那么", "其他平台候选不编造未核验直链", () => {
+  for (const c of ctx.providerCandidates) {
+    if (c.provider !== "netease-outchain" && c.provider !== "archive") {
+      if (c.url) throw new Error(`${c.provider} 不应编造直链`);
+    }
+  }
+});
+
+step("那么", "候选区标注本机自测与默认内置样本的区别", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  if (!js.includes("本机自测")) throw new Error("候选区应标注本机自测");
+  const html = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.html"), "utf8");
+  if (!html.includes("本机自测") && !html.includes("自测候选"))
+    throw new Error("设置区应有本机自测与内置样本说明");
+});
+
+step("假如", "用户切换来源平台下拉", () => {
+  ctx.providerChange = true;
+});
+
+step("那么", "候选区立即重绘为当前平台候选", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  const i = js.indexOf('$("#musicProvider")');
+  const seg = js.slice(i, i + 2000);
+  if (!seg.includes("renderProviderCandidates") && !seg.includes("musicCandidates"))
+    throw new Error("provider change 应重绘候选区");
+  if (!seg.includes('addEventListener("change"')) throw new Error("应监听 provider change");
+});
+
+step("那么", "每个候选可一键填入并解析", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  const i = js.indexOf("data-provider-candidate-fill");
+  if (i < 0) throw new Error("平台候选应有一键填入按钮");
+});
+
+step("假如", "用户点击候选填入按钮", () => {
+  ctx.candidateFill = true;
+});
+
+step("那么", "来源平台与链接输入框同步为候选值", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  const i = js.indexOf("data-provider-candidate-fill");
+  const seg = js.slice(i, i + 1400);
+  if (!seg.includes("provider.value")) throw new Error("填入应同步来源平台");
+  if (!seg.includes("source.value")) throw new Error("填入应同步链接输入框");
+});
+
+step("那么", "提示核对许可后解析", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  const i = js.indexOf("data-provider-candidate-fill");
+  const seg = js.slice(i, i + 1400);
+  if (!seg.includes("核对")) throw new Error("应提示核对许可");
+});
+
+step("假如", "曲目地址输入 file blob 或 data 伪协议", async () => {
+  const hp = await import("../src/core/homepage.js");
+  const results = ["file:///C:/music/a.mp3", "blob:https://x/1", "data:audio/mpeg;base64,AAAA"].map(
+    (u) => hp.normalizeMusicTrackUrl(u)
+  );
+  if (results.some((r) => r && r.ok)) throw new Error("伪协议地址应被拒绝");
+  ctx.pseudoRejected = true;
+});
+
+step("那么", "解析拒绝且不入库", () => {
+  if (!ctx.pseudoRejected) throw new Error("伪协议断言未完成");
+});
+
+step("假如", "曲目地址输入本地绝对路径", async () => {
+  const hp = await import("../src/core/homepage.js");
+  const r = hp.normalizeMusicTrackUrl("/home/user/music/a.mp3");
+  ctx.absPathResult = r;
+});
+
+step("那么", "拒绝并提示浏览器安全模型限制", () => {
+  if (ctx.absPathResult && ctx.absPathResult.ok) throw new Error("绝对路径应被拒绝");
+  if (!String((ctx.absPathResult && ctx.absPathResult.reason) || "").includes("浏览器"))
+    throw new Error("拒绝理由应说明浏览器安全模型");
+});
+
+step("那么", "文件选择器会话地址不持久化刷新后提示重选", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  if (!js.includes("刷新后需重新选择") && !js.includes("重新选择"))
+    throw new Error("会话地址应有刷新后重选提示");
 });

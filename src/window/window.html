@@ -157,6 +157,47 @@
             <circle cx="12" cy="12" r="3" />
           </svg>
         </button>
+        <button
+          id="btnOpenMode"
+          class="tbtn"
+          data-label="前后台打开"
+          data-act="open-mode"
+          aria-pressed="false"
+          title="后台打开：关（点击切到后台）"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="14"
+            height="14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M7 17 17 7M17 7H9m8 0v8" />
+          </svg>
+        </button>
+        <button
+          id="btnResync"
+          class="tbtn"
+          data-label="刷新同步"
+          data-act="refresh-sync"
+          title="手动刷新：与浏览器窗口/标签重新同步"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="14"
+            height="14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6" />
+          </svg>
+        </button>
         <button id="btnTrash" class="tbtn" data-label="回收站" data-act="trash" title="回收站">
           <svg
             viewBox="0 0 24 24"
@@ -367,6 +408,29 @@
                 <div class="t">新标签页接管状态</div>
                 <div class="d" id="newtabStatusText">检测中…</div>
               </div>
+            </div>
+            <div class="plain-block">
+              <div class="t">新标签页接管指引（三步）</div>
+              <div class="d">
+                ① 在 manifest.json 声明 chrome_url_overrides.newtab 指向
+                home/home.html；② 在扩展管理页点击「重新加载」重载扩展；③
+                打开新标签页验证是否接管。注意：隐身窗口与企业策略可能限制新标签页接管或扩展页面显示，状态会如实呈现，不静默降级。
+              </div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px">
+                <button class="btn" id="newtabOpenExtensions" type="button">
+                  打开扩展管理页
+                </button>
+                <button class="btn" id="newtabOpenHome" type="button">打开插件主页</button>
+                <button class="btn" id="newtabOpenTest" type="button">打开新标签页测试</button>
+                <button class="btn" id="newtabRedetect" type="button">重新检测</button>
+              </div>
+            </div>
+            <div class="switch-row">
+              <div>
+                <div class="t">网页打开方式</div>
+                <div class="d" id="openModeStatusText">前台打开（网页获得焦点）</div>
+              </div>
+              <button class="switch" id="openModeToggle" type="button"></button>
             </div>
             <div class="switch-row">
               <div>

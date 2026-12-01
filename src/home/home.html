@@ -185,6 +185,14 @@
             <div id="homeMusicPlaylists" class="home-music-playlists"></div>
             <!-- 2026-11-28 复核 G6：本地播放器区块整体包裹——仅外链模式（无本地曲目）时隐藏。 -->
             <div id="homeMusicPlayer" class="home-music-player">
+              <div
+                id="homeMusicExtLockNote"
+                class="home-music-lock-note"
+                hidden
+                role="status"
+              >
+                平台外链不支持我方控件：上一曲/下一曲/列表/歌词/进度已置灰，请使用外链播放器自身控件；迷你/普通视图切换仍可用。
+              </div>
               <div class="home-music-now">
                 <div class="home-music-meta">
                   <img id="homeMusicCover" class="home-music-cover" hidden alt="封面" />
@@ -488,6 +496,12 @@
             <div class="home-music-candidates">
               <span class="home-sites-title">公开候选音源（含来源与许可）</span>
               <div id="musicCandidates" class="home-music-candidate-list"></div>
+            </div>
+            <!-- P1-2（2026-12-02 审计）：按来源平台分组的候选区；本机自测候选仅开发机
+                 MCP 真机核验过嵌入渲染，与随包内置样本（CC0）不同，不默认写入配置。 -->
+            <div class="home-music-suggestions">
+              <span class="home-sites-title">平台候选（本机自测/填写指引）</span>
+              <div id="musicProviderCandidates" class="home-music-candidate-list"></div>
             </div>
             <!-- 2026-11-28 浏览器实测任务：公开可测试候选音源（不预置版权保护曲目）。 -->
             <div class="home-music-suggestions">

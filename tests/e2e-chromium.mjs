@@ -112,9 +112,10 @@ try {
   );
   // U1（2026-11-24 UI 审计）：顶部全局「新建分组」按钮已移除，新建分组改由行内加号/右键菜单承担
   // TH-PLAN-2026-12-01-03 D4（2026-12-01）：快捷栏增补「只看已打开」开关（links 与 trash 之间）。
+  // TH-PLAN-2026-12-02-01 P0-2（2026-12-02）：open-only 之后增补「前后台打开」单按钮与「刷新同步」。
   assert.equal(
     acts,
-    "locate,toggle-all,links,open-only,trash,history,fullscreen,theme,pip",
+    "locate,toggle-all,links,open-only,open-mode,refresh-sync,trash,history,fullscreen,theme,pip",
     `快捷栏顺序异常: ${acts}`
   );
   // D4：openOnly 开关初始态 = aria-pressed:false（默认关闭，跨会话持久由 BDD 契约覆盖）。
