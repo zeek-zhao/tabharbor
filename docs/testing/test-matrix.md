@@ -1,9 +1,9 @@
 # TabHarbor 测试矩阵（test-matrix）
 
 > 重建于 2026-11-24，2026-11-27 AI 任务轮复核，2026-11-29/30 增量补记。
-> 当前 feature 文件声明 **437 个场景**；场景大纲按示例展开后 `npm test` 执行 **440 个场景实例**（本表 347 为 2026-11-27 基线快照；39–47 与增量以 `features/` 与实际 runner 输出为准），另有 Gherkin runner 大纲单测 + 真机 Chromium E2E + 六项门禁。
+> 当前 feature 文件声明 **441 个场景**；场景大纲按示例展开后 `npm test` 执行 **444 个场景实例**（本表 347 为 2026-11-27 基线快照；39–47 与增量以 `features/` 与实际 runner 输出为准），另有 Gherkin runner 大纲单测 + 真机 Chromium E2E + 六项门禁。
 
-## 1. BDD 场景分布（当前 437 个 feature 场景声明；下表 347 为 2026-11-27 基线快照，v0.3.0 发布时为 249；大纲展开后本轮执行 440 个场景实例；`npm test` = runner 单测 + bdd-runner + 样例校验）
+## 1. BDD 场景分布（当前 441 个 feature 场景声明；下表 347 为 2026-11-27 基线快照，v0.3.0 发布时为 249；大纲展开后本轮执行 444 个场景实例；`npm test` = runner 单测 + bdd-runner + 样例校验）
 
 | feature | 场景数 | 覆盖域 |
 | --- | --- | --- |
@@ -48,6 +48,7 @@
 | 46_2026_11_29_review_9ce854a | 13 | 仓储并发与校验、多宿主搜索防抖、本地音频边界、天气权限/低精度选项、音乐分类、便签与导入导出回归 |
 | 47_2026_12_01_expand_chunk | 3 | 大子树分块展开纯函数契约：子树叶子计数、层级组合序列与整树渲染一致、折叠子分组空占位 |
 | 48_2026_12_01_decisions_filter | 10 | TH-PLAN-2026-12-01-03 M1+M2：跨窗口定位（active 全量查询/自身页排除/聚焦普通窗口优先）、内部页采集契约（chrome:///file:///他扩展页/pendingUrl/纯内部窗口配对、isCollectibleTab 别名）、openOnly 快捷栏开关（aria-pressed/持久化/三端同步/过滤视图不改模型）、星标收藏（固定 other/去重/移出不删叶/双委托接线）、新标签页接管状态与意图偏好（manifest 只读/需重载） |
+| 49_2026_12_01_settings_sidebar | 4 | TH-PLAN-2026-12-01-03 M3：通用导入块竖线整改（plain-block，备份卡片内部块保留）、添加常用网址单表单（siteAddDialog、normalizeSite、缺协议补 https 经 SITE_URL_PROTOCOL、非法拒绝）、侧栏解除 420px 上限（min-width:0 收缩链、winmode 手柄不变）、ResizeObserver 宽度分档（<320 窄/320–479 常规/≥480 宽，档位类在 documentElement，无 RO 环境安全跳过） |
 | 18_merge_audit | 6 | 菜单收敛/PiP 宿主化/打开态/定位静态契约 |
 | 03_storage | 6 | 存储读写、实时广播 |
 | 10_samples | 3 | 样例数据合法性、指南当前状态断言 |
@@ -158,3 +159,9 @@ CI（`.github/workflows/ci.yml`）：`test` job（语法/红线/合规/格式/�
 - 备份三分类（本地明文/加密、Gist 恢复、HTML、三宿主 UI）由 21 feature 覆盖；真实文件选择器与跨设备导入待真机复核。
 - GitHub 真实线上备份（专用最小权限 Token）未演练：全部 mock，正式版发布前完成。
 - 样例数据 URL 全部为 `example.com` 占位；测试全程不写真实 GitHub。
+
+### 2026-12-01 增量：固化决策 M3（设置表单规范 / 侧边栏响应式 D6）
+
+- `49_2026_12_01_settings_sidebar` 4 场景（本批 +4）：通用导入块 `plain-block`（无竖线）且备份卡片内部块保留 `sub-block` 竖线；添加常用网址单表单 `siteAddDialog`（一次提交名称+网址、复用 `normalizeSite`、缺协议经 `SITE_URL_PROTOCOL` 常量补 `https://`、`new URL()` 校验非法拒绝、不再用连续 prompt）；`.side` 解除 420px 上限 + `min-width: 0` 收缩链 + winmode 手柄契约不变；`ResizeObserver` 观察侧栏宽度写 `w-narrow`/`w-normal`/`w-wide` 三档（阈值 320/480，档位类在 `documentElement`，`typeof ResizeObserver` 降级守护）。
+- 产品实现：`src/assets/m2.css`（420px 解除/收缩链/plain-block/分档样式）、`src/sidebar|window/*.html`（通用导入块整改）、`src/home/home.html+js`（siteAddDialog 单表单）、`src/core/homepage.js`（导出 SITE_URL_PROTOCOL）、`src/ui/shell.js`（bindWidthBuckets）。
+- 证据：`npm test` 444/444（本批 +4）；门禁全绿；真机 E2E PASS；**真机宽度分档矩阵（MCP 浏览器）**：window/sidebar 两宿主 × 280/360/480/640px → 窄/常规/宽/宽 档位正确、各档无横向溢出；真机发现并修复「设置面板为 #side 外 .modal 覆盖层，档位类需写在 documentElement」（280 档 8 条描述收起/360 档可见已复验）。后台标签 rAF/RO 节流为浏览器行为，核验需 `tab keep live`。

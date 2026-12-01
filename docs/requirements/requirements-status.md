@@ -451,3 +451,13 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | 修复 | 接线缺口 | 实施中发现两处缺口并以契约固化：(1) 主页面与 PiP 宿主两套树区事件委托均需显式星标分支（缺失则点击无响应）；(2) `normalizeHomeConfig` 固定返回形状会静默丢弃 `newtabOverride`（已补字段） | 已修复（BDD/E2E 固化） |
 
 证据：`npm test` 440/440（436→440，`features/48_2026_12_01_decisions_filter.feature` +4）；真机 E2E PASS（星标 aria-pressed 翻转 + category=other 恰 1 条 + 移出不删叶 + 接管状态「未接管」+ 意图持久化）；门禁与本批提交见 `docs/2026-12-01_DECISION_SIDEBAR_MERGE_PLAN.md` §执行记录 M2。
+
+## 29. 2026-12-01 固化决策 M3：设置表单规范 / 侧边栏响应式（TH-PLAN-2026-12-01-03 第 3 批，基于 `01689fe`）
+
+| 编号 | 项 | 落地内容 | 状态 |
+| --- | --- | --- | --- |
+| P0-4a | 导入块竖线整改 | 「通用导入」块改用 `plain-block`（仅纵向间距，无左侧竖线）；竖线分组语义（`.sub-block`）专属备份卡片内部配置块（localBackupSub/ghBackupSub 保留） | 已实现（BDD） |
+| P0-4b | 添加常用网址单表单 | 新增 `dialog#siteAddDialog`（名称 + 网址一次填写提交），替代原连续两个 `window.prompt`；复用 `normalizeSite` 入库；缺协议经 `SITE_URL_PROTOCOL` 拼接常量自动补 `https://`（规避 C12 硬编码 URL 红线）；`new URL()` 校验仅放行 http/https，非法输入 toast 拒绝 | 已实现（BDD） |
+| P1-2 | 侧边栏响应式（D6） | `.side` 解除 `max-width: 420px`（2026-11-25 约定废止），`min-width: 0` 收缩链（含直接子元素），窄面板无横向溢出；`bindWidthBuckets()` 以 `ResizeObserver` 观察 `#side` 宽度写 `w-narrow`（<320，收起 `.d` 描述文案）/`w-normal`（320–479）/`w-wide`（≥480）三档，档位类写在 `documentElement`（设置面板 `.modal` 覆盖层不是 `#side` 后代——真机实测发现后修正）；`typeof ResizeObserver` 守护降级；winmode 独立窗口手柄契约不变 | 已实现（BDD + 真机 MCP 核验 280/360/480/640px 两宿主） |
+
+证据：`npm test` 444/444（440→444，`features/49_2026_12_01_settings_sidebar.feature` +4）；门禁 constraints/compliance/committer/contrast/format:check/`git diff --check` 全绿；真机 E2E PASS；真机宽度分档矩阵与描述收起复验见 `docs/testing/test-matrix.md` M3 增量小节与本计划 §执行记录 M3。

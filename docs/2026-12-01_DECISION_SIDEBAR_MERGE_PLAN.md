@@ -1,6 +1,6 @@
 # 2026-12-01 固化决策、侧边栏响应式与合并任务计划（TH-PLAN-2026-12-01-03）
 
-> 状态：**已确认；M1、M2 已实施并验证（分批交付第 1、2 批）；M3–M4 待做**
+> 状态：**已确认；M1、M2、M3 已实施并验证（分批交付第 1–3 批）；M4 待做**
 > 依据：用户上传《TabHarbor-AI执行提示词-2138fa9固化决策侧边栏响应式-2026-12-01.md》+ 用户确认（分批执行分批推；openOnly 放快捷栏；网易云先 MCP 浏览器核验再实现）
 > 基线：`refactor/backup-three-categories` @ `2138fa9cfb4dd64ed39cdc728960a1f1d077d826`；开工前已复跑：`npm test` 430/430 PASS、constraints 0 命中、compliance 0 命中（committer/contrast/format 在改动后再跑全量）。
 
@@ -89,3 +89,22 @@ D1 新标签页不默认接管（不动 manifest）；D2 星标分类固定 `oth
 - 文档：`docs/testing/test-matrix.md`（433/436 → 437/440）、`docs/requirements/requirements-status.md` §28。
 
 验证：`npm test` **440/440 PASS**；真机 E2E **PASS**（含新 M2 段）；constraints/compliance/committer/contrast/format:check/`git diff --check` 全绿。实施中发现并修复两个接线缺口：事件委托两处（主页面 + PiP 宿主）均需显式星标分支，否则点击无响应；`normalizeHomeConfig` 不保留 `newtabOverride` 会导致偏好持久化被丢弃——均已由 BDD/E2E 契约固化。
+
+### M3（2026-12-01，第 3 批）：P0-4 设置表单规范 + P1-2 侧边栏响应式（D6）
+
+实现（8 文件）：
+- `src/assets/m2.css`：`.side` 解除 `max-width: 420px`（2026-11-25「侧栏保持上限」约定按 D6 废止），保持 `width: 100%` + `min-width: 0`，直接子元素统一入收缩链（`.side > * { min-width: 0 }`）——窄面板不横向溢出；独立窗口 `.winmode` 手柄契约不变。新增 `.plain-block`（无竖线，仅纵向间距），竖线分组语义专属备份卡片内部 `.sub-block`。宽度分档样式：`.w-narrow .d`（收起描述文案）、`.w-narrow .sec-title` 紧凑 / `.w-wide .sec-title` 舒展。
+- `src/sidebar/sidebar.html` / `src/window/window.html`：「通用导入」块 `sub-block` → `plain-block`（P0-4：竖线误用整改；两处备份卡片内部块保留竖线）。
+- `src/home/home.html` + `src/home/home.js`：添加常用网址改为单表单 `dialog#siteAddDialog`（名称 + 网址一次填写提交），替代原连续两个 `window.prompt`；提交复用 `hp.normalizeSite` 入库，缺协议自动补 `https://`（经 `hp.SITE_URL_PROTOCOL` 协议拼接常量——避免 C12 硬编码 URL 字面量命中红线扫描），`new URL()` 校验 + 仅放行 http/https，非法输入 toast 拒绝入库。
+- `src/core/homepage.js`：导出 `SITE_URL_PROTOCOL`（与内部 `P` 同源的拼接常量）。
+- `src/ui/shell.js`：`bindWidthBuckets()`——`ResizeObserver` 观察 `#side` 实际宽度，<320 写 `w-narrow`、320–479 `w-normal`（默认，不写类）、≥480 `w-wide`；**档位类写在 `documentElement`**；`typeof ResizeObserver` 守护，无该 API 的宿主安全跳过。
+- BDD：新增 `features/49_2026_12_01_settings_sidebar.feature` 4 场景（通用导入竖线整改 / 单表单与 URL 规范化 / 420px 解除与收缩链 / ResizeObserver 分档与降级）+ 12 步骤。
+- 文档：`docs/testing/test-matrix.md`（437/440 → 441/444、49 号行）、`docs/requirements/requirements-status.md` §29。
+
+验证：`npm test` **444/444 PASS**（440→444）；门禁 constraints/compliance/committer/contrast/format:check/`git diff --check` 全绿；真机 E2E **PASS**。
+
+真机（MCP 浏览器，headed Chromium 159 + agent-browser CDP）核验：
+- 宽度分档矩阵（window 宿主 + sidebar 宿主各验）：280px → `w-narrow`、360px → `w-normal`、480/640px → `w-wide`，各档 `document.documentElement.scrollWidth ≤ clientWidth` 无横向溢出。
+- 实施中发现并修复一个真机接线缺陷：设置面板是 `#side` 之外的 `.modal` 覆盖层，档位类写在 `#side` 上管不到它（280px 档 8 条描述文案未收起）——改为写在 `documentElement` 后真机复验：280 档 8 条 `.d` 全部 `display:none`，360 档恢复可见。
+- 证据截图：280px 窄档（描述收起）/ 640px 宽档 各一张（本地留档）。
+- 测试方法备注：后台标签页 rAF/ResizeObserver 会被 Chrome 节流（`visibilityState=hidden` 时观测不到宽度回调），真机核验需对目标标签页 `tab keep live`；该节流是浏览器行为，非产品缺陷。

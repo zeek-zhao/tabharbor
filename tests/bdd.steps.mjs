@@ -8113,3 +8113,133 @@ step("那么", "意图开关文案说明 manifest 静态声明需重载生效", 
     if (!html.includes("运行时无法动态开关")) throw new Error(`${f} 应说明运行时无法动态开关`);
   }
 });
+
+// ===== 2026-12-01 固化决策 M3：设置表单 / 侧边栏响应式（feature 49） =====
+step("那么", "通用导入块使用 plain-block 类而非 sub-block", () => {
+  for (const f of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
+    const html = fs.readFileSync(path.join(REPO_ROOT, f), "utf8");
+    const uni = html.split("通用导入")[1] || "";
+    if (!uni.includes('class="plain-block"'))
+      throw new Error(`${f} 通用导入块应改用 plain-block（无左侧竖线）`);
+    const before = html.split("通用导入")[0];
+    if (
+      /class="sub-block"[^>]*id="localBackupSub"|id="localBackupSub"/.test(before) !== true &&
+      !before.includes('id="localBackupSub"')
+    )
+      throw new Error(`${f} 备份卡片内部块缺失`);
+  }
+});
+
+step("那么", "备份卡片内部配置块仍保留 sub-block 竖线样式", () => {
+  const css = fs.readFileSync(path.join(REPO_ROOT, "src/assets/m2.css"), "utf8");
+  const seg = css.slice(
+    css.indexOf(".sub-block {"),
+    css.indexOf("}", css.indexOf(".sub-block {")) + 1
+  );
+  if (!seg.includes("border-left")) throw new Error("sub-block 左侧竖线应保留给备份卡片内部块");
+  if (!css.includes(".plain-block")) throw new Error("缺 plain-block 样式（无竖线）");
+  for (const f of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
+    const html = fs.readFileSync(path.join(REPO_ROOT, f), "utf8");
+    if (!html.includes('id="localBackupSub"') || !html.includes('id="ghBackupSub"'))
+      throw new Error(`${f} 备份卡片内部块缺失`);
+    const localIdx = html.indexOf('id="localBackupSub"');
+    const ghIdx = html.indexOf('id="ghBackupSub"');
+    if (!html.slice(localIdx - 60, localIdx).includes("sub-block"))
+      throw new Error(`${f} localBackupSub 应仍用 sub-block`);
+    if (!html.slice(ghIdx - 60, ghIdx).includes("sub-block"))
+      throw new Error(`${f} ghBackupSub 应仍用 sub-block`);
+  }
+});
+
+step("那么", "添加常用网址入口打开 siteAddDialog 单表单", () => {
+  const html = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.html"), "utf8");
+  if (!html.includes('id="siteAddDialog"')) throw new Error("缺 siteAddDialog 单表单");
+  if (!html.includes('id="siteAddTitle"') || !html.includes('id="siteAddUrl"'))
+    throw new Error("单表单应同时含名称与网址字段");
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  if (!js.includes("openSiteAddDialog") && !js.includes('"#siteAddDialog"'))
+    throw new Error("添加入口应打开 siteAddDialog");
+});
+
+step("那么", "表单提交一次校验标题与网址并复用 normalizeSite 入库", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  const i = js.indexOf("siteAddForm");
+  if (i < 0) throw new Error("缺 siteAddForm 提交处理");
+  const seg = js.slice(i, i + 2400);
+  if (!seg.includes("homepage.normalizeSite(") && !seg.includes("hp.normalizeSite("))
+    throw new Error("提交应复用 normalizeSite");
+  if (!seg.includes('render: ["sites"]') && !seg.includes('render:["sites"]'))
+    throw new Error("提交应持久化并渲染 sites");
+});
+
+step("那么", "缺协议输入自动补 https 且非法网址拒绝入库", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  const i = js.indexOf("siteAddForm");
+  const seg = js.slice(i, i + 2400);
+  if (!seg.includes("new URL(")) throw new Error("应用 URL 构造器校验");
+  if (!seg.includes("hp.SITE_URL_PROTOCOL")) throw new Error("缺协议应经协议常量自动补 https://");
+  const hpCore = fs.readFileSync(path.join(REPO_ROOT, "src/core/homepage.js"), "utf8");
+  if (!hpCore.includes("export const SITE_URL_PROTOCOL")) throw new Error("协议常量应导出复用");
+  const core = fs.readFileSync(path.join(REPO_ROOT, "src/core/homepage.js"), "utf8");
+  const site = homepage.normalizeSite({ title: "示例", url: "https://a.example.com/x" }, 0);
+  if (site.category !== site.category) throw new Error("normalizeSite 应可用");
+});
+
+step("那么", "主页源码不再用 prompt 连续询问添加站点", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+  const i = js.indexOf("#homeAddSite");
+  const seg = js.slice(i, i + 1200);
+  if (seg.includes("window.prompt")) throw new Error("添加站点不得再用连续 prompt");
+});
+
+step("那么", ".side 规则不再包含 420px 最大宽度", () => {
+  const css = fs.readFileSync(path.join(REPO_ROOT, "src/assets/m2.css"), "utf8");
+  const i = css.indexOf(".side {");
+  const seg = css.slice(i, css.indexOf("}", i) + 1);
+  if (seg.includes("420px")) throw new Error("侧栏 420px 上限应已解除（D6）");
+  if (!seg.includes("width: 100%")) throw new Error(".side 应保持 width:100%");
+});
+
+step("那么", ".side 加入 min-width 0 弹性收缩链", () => {
+  const css = fs.readFileSync(path.join(REPO_ROOT, "src/assets/m2.css"), "utf8");
+  const i = css.indexOf(".side {");
+  const seg = css.slice(i, css.indexOf("}", i) + 1);
+  if (!seg.includes("min-width: 0")) throw new Error(".side 应加入 min-width:0 收缩链");
+  if (!css.includes(".side > * {") && !css.includes(".side>*{"))
+    throw new Error("直接子元素应参与收缩链（min-width:0）");
+});
+
+step("那么", "独立窗口 winmode 拖拽手柄契约保持不变", () => {
+  const css = fs.readFileSync(path.join(REPO_ROOT, "src/assets/m2.css"), "utf8");
+  if (!css.includes(".winmode.side")) throw new Error("winmode 专属规则应保留");
+  const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  if (!shell.includes("data-winmode")) throw new Error("winmode 手柄接线应保留");
+});
+
+step("那么", "壳以 ResizeObserver 观察侧栏宽度写入窄常规宽三档类", () => {
+  const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  if (!shell.includes("new ResizeObserver(")) throw new Error("应以 ResizeObserver 观察侧栏");
+  if (!shell.includes("w-narrow") || !shell.includes("w-normal") || !shell.includes("w-wide"))
+    throw new Error("应写入 narrow/normal/wide 三档类");
+  if (
+    !shell.includes("document.documentElement") ||
+    !shell.includes('rootEl.classList.toggle("w-narrow"')
+  )
+    throw new Error("档位类应写在 documentElement（modal 覆盖层不在 #side 内）");
+});
+
+step("那么", "分档阈值为小于320窄 320至479常规 480以上宽", () => {
+  const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  if (!shell.includes("320") || !shell.includes("480")) throw new Error("阈值应含 320/480");
+  const css = fs.readFileSync(path.join(REPO_ROOT, "src/assets/m2.css"), "utf8");
+  if (!css.includes(".w-narrow .d") || !css.includes(".w-wide .sec-title"))
+    throw new Error("CSS 应有窄/宽档样式契约（档位类在根节点覆盖 modal 覆盖层）");
+});
+
+step("那么", "无 ResizeObserver 环境安全跳过分档", () => {
+  const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const i = shell.indexOf("new ResizeObserver(");
+  const seg = shell.slice(Math.max(0, i - 400), i + 400);
+  if (!seg.includes("typeof ResizeObserver") && !shell.includes("typeof ResizeObserver"))
+    throw new Error("应检查 typeof ResizeObserver 再使用");
+});

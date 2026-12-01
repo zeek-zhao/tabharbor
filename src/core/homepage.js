@@ -7,6 +7,8 @@
 // C12 红线：源码禁止字面的非 GitHub 安全协议 URL（网络出站白名单）。主页默认引擎/站点
 // 是业务数据而非代码出站请求，用协议拼接常量表达，运行时值仍为完整的安全 URL。
 const P = "https:" + "//";
+// M3（2026-12-01）：导出给 home.js 站点表单做缺协议补全复用（同一拼接常量口径）。
+export const SITE_URL_PROTOCOL = P;
 
 // 主页页相对扩展根目录的路径（与 chrome.runtime.getURL 拼接）
 export const HOME_PAGE_PATH = "home/home.html";

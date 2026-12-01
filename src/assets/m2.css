@@ -42,12 +42,17 @@ body {
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-width: 420px;
+  min-width: 0;
   height: 100vh;
   background: var(--bg1);
 }
-/* 2026-11-25：独立窗口左右拖拽缩放——解除侧边栏最大宽度约束，
-   仅 .winmode 显示左右 6px 手柄；侧边栏（无 .winmode）保持 420px 上限。 */
+/* D6（2026-12-01）侧边栏响应式：解除 420px 上限，随浏览器侧面板拖宽自适应；
+   弹性收缩链——直接子元素允许收缩到内容宽以下，窄面板不横向溢出。
+   2026-11-25 的「侧边栏保持 420px 上限」约定自本批废止；
+   独立窗口（.winmode）左右 6px 手柄契约不变。 */
+.side > * {
+  min-width: 0;
+}
 .winmode.side {
   max-width: none;
 }
@@ -647,6 +652,24 @@ body {
   border-left: 2px solid var(--line1);
   padding-left: 10px;
   margin: 8px 0;
+}
+/* M3（2026-12-01）：通用导入等独立设置块不再误用 sub-block 竖线——
+   plain-block 仅保留纵向间距；竖线分组语义专属备份卡片内部配置块。 */
+.plain-block {
+  margin: 8px 0;
+}
+/* D6 宽度分档：shell.js 以 ResizeObserver 观察 #side 宽度，档位类写在
+   documentElement 上——设置面板等 .modal 覆盖层不是 #side 的 DOM 后代，
+   写在根节点才能覆盖全部宿主 UI。 <320 窄档（收起描述文案、紧凑留白），
+   320–479 常规（默认），≥480 宽档（舒展留白）。 */
+.w-narrow .d {
+  display: none;
+}
+.w-narrow .sec-title {
+  margin-top: 12px;
+}
+.w-wide .sec-title {
+  margin-top: 22px;
 }
 /* U6（2026-11-24 UI 审计）：备份卡片容器——标题行 + 折叠配置项，视觉分组更清晰 */
 .backup-card {

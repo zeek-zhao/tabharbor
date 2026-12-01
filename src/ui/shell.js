@@ -3152,6 +3152,31 @@ export async function bootShell(root) {
   bindBackupControls(mainHost);
   bindTrashControls(mainHost);
 
+  // ---- D6（2026-12-01）侧边栏响应式宽度分档 ----
+  // ResizeObserver 观察 #side 实际宽度：<320 写 w-narrow（收起描述文案、紧凑留白），
+  // 320–479 常规（默认样式，不写档位类），≥480 写 w-wide（舒展留白）。
+  // 档位类写在 documentElement——设置面板等 .modal 覆盖层不是 #side 的 DOM
+  // 后代（真机实测发现），写在根节点才能覆盖全部宿主 UI。
+  // 无 ResizeObserver 的宿主（老内核/测试 mock）安全跳过。
+  const bindWidthBuckets = (hostEl) => {
+    if (!hostEl || typeof ResizeObserver === "undefined") return;
+    const rootEl = document.documentElement;
+    const applyBucket = (w) => {
+      rootEl.classList.toggle("w-narrow", w < 320);
+      rootEl.classList.toggle("w-normal", w >= 320 && w < 480);
+      rootEl.classList.toggle("w-wide", w >= 480);
+    };
+    applyBucket(hostEl.clientWidth || hostEl.getBoundingClientRect().width || 0);
+    try {
+      new ResizeObserver((entries) => {
+        for (const en of entries) applyBucket(Math.round(en.contentRect.width));
+      }).observe(hostEl);
+    } catch {
+      /* 观察失败保持初始档位即可 */
+    }
+  };
+  bindWidthBuckets(root.querySelector("#side"));
+
   // ---- 独立窗口左右拖拽缩放（2026-11-25）----
   // 仅 .winmode 独立窗口渲染左右 6px 手柄；侧边栏/PiP 不显示。
   // 拖拽期间调 windows.update({ width }) 实时改宽，松手持久化到 lastBounds.standaloneWidth。

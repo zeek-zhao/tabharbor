@@ -543,6 +543,26 @@
       </div>
     </div>
 
+    <dialog id="siteAddDialog" class="site-add-dialog" aria-labelledby="siteAddDialogTitle">
+      <form id="siteAddForm" method="dialog">
+        <h2 id="siteAddDialogTitle">添加常用网址</h2>
+        <label>名称 <input id="siteAddTitle" name="title" required maxlength="60" placeholder="如 项目文档" /></label>
+        <label
+          >网址
+          <input
+            id="siteAddUrl"
+            name="url"
+            required
+            maxlength="2048"
+            inputmode="url"
+            placeholder="支持不带协议，自动补 https"
+        /></label>
+        <div class="modal-actions">
+          <button id="siteAddCancel" class="btn" type="button">取消</button>
+          <button id="siteAddSave" class="btn primary" type="submit">添加</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="musicTrackDialog" class="music-track-dialog" aria-labelledby="musicTrackDialogTitle">
       <form id="musicTrackForm" method="dialog">
         <h2 id="musicTrackDialogTitle">添加曲目</h2>

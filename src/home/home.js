@@ -1992,19 +1992,39 @@ function bind() {
     say("已恢复默认主页配置");
   });
 
-  // 添加常用网址（用简单的浏览器 prompt，避免再套一层自定义弹窗）
+  // M3（2026-12-01）：添加常用网址改为单表单 dialog#siteAddDialog——
+  // 名称与网址一次填写提交，替代原连续两个 window.prompt（任务书 P0-4）。
   $("#homeAddSite")?.addEventListener("click", () => {
-    const title = window.prompt("网址名称");
-    if (!title) return;
-    const url = window.prompt("网址（以浏览器协议开头，如 github.com）");
-    if (!url) return;
-    const site = hp.normalizeSite(
-      { title: title.trim(), url: url.trim() },
-      (cfg.sites || []).length
-    );
+    const dlg = $("#siteAddDialog");
+    if (!dlg) return;
+    const form = $("#siteAddForm");
+    if (form) form.reset();
+    dlg.showModal();
+  });
+  $("#siteAddCancel")?.addEventListener("click", () => $("#siteAddDialog")?.close?.());
+  $("#siteAddForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const title = String($("#siteAddTitle")?.value || "").trim();
+    const rawUrl = String($("#siteAddUrl")?.value || "").trim();
+    if (!title || !rawUrl) return;
+    let url = rawUrl;
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) url = `${hp.SITE_URL_PROTOCOL}${url}`;
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch {
+      say("网址格式不正确，请检查后重试");
+      return;
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      say("仅支持 http/https 网址");
+      return;
+    }
+    const site = hp.normalizeSite({ title, url: parsed.href }, (cfg.sites || []).length);
     cfg.sites = [...(cfg.sites || []), site];
     void persist({ render: ["sites"] });
     renderSiteEditList();
+    $("#siteAddDialog")?.close?.();
     say("已添加常用网址");
   });
 
