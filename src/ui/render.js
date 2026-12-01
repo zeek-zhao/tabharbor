@@ -21,6 +21,12 @@ const TRASH =
 // M2/B8（2026-11-24 菜单审计）：行尾「重命名」铅笔按钮，容器与标签共用；复用 openEditModal。
 const PENCIL =
   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M3 17.2V21h3.8L17.9 9.9l-3.8-3.8L3 17.2zM20.7 7.1a1 1 0 0 0 0-1.4l-2.4-2.4a1 1 0 0 0-1.4 0l-1.8 1.8 3.8 3.8 1.8-1.8z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+// TH-PLAN-2026-12-01-03 P0-2（2026-12-01）：标签行星标收藏——空心星未收藏，.on 实心高亮已收藏；
+// 收藏进插件主页常用网址（分类固定 other），不调用 chrome.bookmarks/history。
+const STAR =
+  '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.8L12 3.6z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+// 星标比对口径（D2）：规范化 URL = 去首尾空白后精确比对（与壳层收藏逻辑一致）。
+const normUrl = (u) => String(u || "").trim();
 // U2（2026-11-24 UI 审计）：行内两个加号——「添加标签」用页面+加号（page-plus），
 // 「添加分组」用文件夹+加号（folder-plus）；两者语义不同、图标有区别，均 14px 紧凑 SVG。
 // 2026-11-29 阶段 E3：删除无调用的 PLUS 别名，只保留语义明确的 PAGE_PLUS / FOLDER_PLUS。
@@ -249,6 +255,11 @@ function leafRow(t, opts) {
   const copyBtn = `<button class="copy-x" data-act="copy" title="复制标签" aria-label="复制标签">${CP}</button>`;
   // 2026-11-27 P0：行尾垃圾桶——删除到回收站（右键删除入口移除，Delete 快捷键保留）。
   const trashBtn = `<button class="trash-x" data-act="trash" title="删除到回收站" aria-label="删除到回收站">${TRASH}</button>`;
+  // P0-2（2026-12-01）：星标收藏——有 URL 才可收藏（待导航叶子禁用）；已收藏实心高亮。
+  const starOn = !!(t.url && opts.favoriteUrls && opts.favoriteUrls.has(normUrl(t.url)));
+  const starBtn = t.url
+    ? `<button class="star-x${starOn ? " on" : ""}" data-act="favorite-toggle" title="${starOn ? "取消收藏" : "收藏到主页常用网址"}" aria-label="收藏到主页常用网址" aria-pressed="${starOn ? "true" : "false"}">${STAR}</button>`
+    : `<button class="star-x" data-act="favorite-toggle" disabled title="待导航标签暂无链接，不可收藏" aria-label="收藏到主页常用网址（不可用）" aria-pressed="false">${STAR}</button>`;
   const closeBtn = open
     ? `<button class="close-x" data-act="close" title="关闭网页" aria-label="关闭网页">${XI}</button>`
     : "";
@@ -264,7 +275,8 @@ function leafRow(t, opts) {
     (internal ? `${internal[1].replace(/-/g, "")} 页面` : "未命名标签");
   // 叶子操作包入 .row-ops 右对齐；关闭态无关闭按钮。
   // 2026-11-27 P0：垃圾桶放最右，为删除到回收站唯一行内入口。
-  return `<div class="leaf${open ? " open" : ""}${sel}${dim}" data-id="${t.id}" data-kind="leaf" draggable="true">${prefix}<span class="title">${escapeHtml(showTitle)}</span>${link}${note}<span class="row-ops">${closeBtn}${copyBtn}${renameBtn}${trashBtn}</span></div>`;
+  // P0-2（2026-12-01）：星标放最左（状态切换优先于操作）。
+  return `<div class="leaf${open ? " open" : ""}${sel}${dim}" data-id="${t.id}" data-kind="leaf" draggable="true">${prefix}<span class="title">${escapeHtml(showTitle)}</span>${link}${note}<span class="row-ops">${starBtn}${closeBtn}${copyBtn}${renameBtn}${trashBtn}</span></div>`;
 }
 
 // FR-008：短链接——去协议头，超长截断

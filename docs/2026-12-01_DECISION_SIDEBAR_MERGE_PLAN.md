@@ -1,6 +1,6 @@
 # 2026-12-01 固化决策、侧边栏响应式与合并任务计划（TH-PLAN-2026-12-01-03）
 
-> 状态：**已确认；M1 已实施并验证（分批交付第 1 批）；M2–M4 待做**
+> 状态：**已确认；M1、M2 已实施并验证（分批交付第 1、2 批）；M3–M4 待做**
 > 依据：用户上传《TabHarbor-AI执行提示词-2138fa9固化决策侧边栏响应式-2026-12-01.md》+ 用户确认（分批执行分批推；openOnly 放快捷栏；网易云先 MCP 浏览器核验再实现）
 > 基线：`refactor/backup-three-categories` @ `2138fa9cfb4dd64ed39cdc728960a1f1d077d826`；开工前已复跑：`npm test` 430/430 PASS、constraints 0 命中、compliance 0 命中（committer/contrast/format 在改动后再跑全量）。
 
@@ -76,3 +76,16 @@ D1 新标签页不默认接管（不动 manifest）；D2 星标分类固定 `oth
 - 文档：`docs/testing/test-matrix.md`（427/430 → 433/436、48 号行、增量小节）、`docs/requirements/requirements-status.md` §27。
 
 验证：`npm test` **436/436 PASS**（430→436）；门禁与提交见下。
+
+### M2（2026-12-01，第 2 批）：P0-2 星标收藏（D2） + P0-3 新标签页接管状态/意图（D1）
+
+实现（8 文件）：
+- `src/ui/render.js`：叶子行新增星标按钮（STAR 线性图标）——空心未收藏 / `.on` 实心高亮已收藏（`opts.favoriteUrls` 派生），`data-act="favorite-toggle"` + `aria-pressed`；无 URL 待导航叶子禁用并提示「待导航标签暂无链接，不可收藏」；按钮置于 `.row-ops` 最左（star→close→copy→rename→trash）。`normUrl` 比对口径 = trim 后精确匹配。
+- `src/ui/shell.js`：`favoriteUrls()` 派生集合（主页常用网址规范化 URL），注入全部四条渲染路径（整树 `render()` / 宿主 `renderView()` / 局部展开 `updateCollapsedNode` / 增量重建）；`favorite-toggle` 动作分支（复用 `homepage.normalizeSite`，分类固定 `other`，trim 比对去重——命中即 splice 移出、未命中才 push 入库；经 `saveSettingsPatch` 持久化；不触碰浏览器书签/历史 API）；主页面与 PiP 宿主两套事件委托均接入星标分支；onChanged 设置分支检测常用网址集合变化 → `refreshOpen()` 三端星标同步。P0-3：`syncSettingRows` 计算接管状态（`chrome.runtime.getManifest()?.chrome_url_overrides?.newtab` → 已接管/未接管/不可用）+ 意图开关态；`#newtabOverrideSwitch` 点击持久化 `homepage.newtabOverride`（意图记录，okText 说明需 manifest 声明 + 重载生效）。
+- `src/core/homepage.js`：`normalizeHomeConfig` 返回值补 `newtabOverride`（缺省 false）——否则规范化会静默丢弃该偏好。
+- `src/sidebar/sidebar.html` / `src/window/window.html`：设置「外观 / 扩展内部主页」区新增接管状态行（`#newtabStatusText`）与意图开关（`#newtabOverrideSwitch`），文案明确「manifest 静态声明、运行时无法动态开关、仅意图记录、需重载生效」；既有「打开主页并配置」入口保留。
+- `src/assets/m2.css`：`.star-x` 并入统一行内按钮选择器（含 `:focus-visible` / `:disabled`），`.star-x.on` 填充高亮。
+- BDD：`features/48` 新增 4 场景 9 步骤（星标按钮契约/禁用态、normalizeSite 固定 other、去重与移出不删叶子、派生集合与三端同步、接管状态检测、意图持久化、manifest 文案）；`tests/e2e-chromium.mjs` 新增真机段（星标点击 → aria-pressed 翻转 + 存储 category=other、二次点击移出且叶子保留、接管状态未接管 + 意图开关持久化）。
+- 文档：`docs/testing/test-matrix.md`（433/436 → 437/440）、`docs/requirements/requirements-status.md` §28。
+
+验证：`npm test` **440/440 PASS**；真机 E2E **PASS**（含新 M2 段）；constraints/compliance/committer/contrast/format:check/`git diff --check` 全绿。实施中发现并修复两个接线缺口：事件委托两处（主页面 + PiP 宿主）均需显式星标分支，否则点击无响应；`normalizeHomeConfig` 不保留 `newtabOverride` 会导致偏好持久化被丢弃——均已由 BDD/E2E 契约固化。

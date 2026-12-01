@@ -441,3 +441,13 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | 快捷栏 | 图标序变更 | `features/02_shell.feature` FR-005/FR-006 两场景更新：locate,toggle-all,links,**open-only**,trash,history,fullscreen,theme(,pip) | 已更新 |
 
 证据：`npm test` 436/436（430→436，`features/48_2026_12_01_decisions_filter.feature` +6）；门禁与本批提交记录见 `docs/2026-12-01_DECISION_SIDEBAR_MERGE_PLAN.md` §执行记录。
+
+## 28. 2026-12-01 固化决策 M2：星标收藏 / 新标签页接管状态与意图（TH-PLAN-2026-12-01-03 第 2 批，基于 `d9db3ce`）
+
+| 编号 | 项 | 落地内容 | 状态 |
+| --- | --- | --- | --- |
+| D2 | 星标收藏 | 叶子行星标按钮（空心未收藏 / `.on` 实心高亮已收藏，`aria-pressed`）；`favorite-toggle` 动作按 trim 规范化 URL 比对 `settings.homepage.sites`：未收藏 → `homepage.normalizeSite({title, url, category:"other"})` 入库（分类固定 `other`，不推断），已收藏 → 仅移出收藏、模型叶子保留；同 URL 去重；无 URL 待导航叶子禁用并提示「待导航标签暂无链接，不可收藏」；不调用 chrome.bookmarks/history；`favoriteUrls()` 派生集合注入四条渲染路径，onChanged 常用网址集合变化跨端同步 | 已实现（BDD + 真机 E2E） |
+| D1 | 新标签页接管状态/意图 | 设置「外观/扩展内部主页」区新增状态行：`chrome.runtime.getManifest()?.chrome_url_overrides?.newtab` → 已接管/未接管（manifest 未声明）/不可用；`#newtabOverrideSwitch` 仅持久化 `homepage.newtabOverride` 意图偏好（`normalizeHomeConfig` 保留字段、默认 false = 不默认开启）；文案明确 MV3 manifest 静态声明、运行时无法动态开关、需 manifest 声明 + 重载扩展生效；既有「打开主页并配置」入口保留；本轮不改 manifest | 已实现（BDD + 真机 E2E 状态=未接管） |
+| 修复 | 接线缺口 | 实施中发现两处缺口并以契约固化：(1) 主页面与 PiP 宿主两套树区事件委托均需显式星标分支（缺失则点击无响应）；(2) `normalizeHomeConfig` 固定返回形状会静默丢弃 `newtabOverride`（已补字段） | 已修复（BDD/E2E 固化） |
+
+证据：`npm test` 440/440（436→440，`features/48_2026_12_01_decisions_filter.feature` +4）；真机 E2E PASS（星标 aria-pressed 翻转 + category=other 恰 1 条 + 移出不删叶 + 接管状态「未接管」+ 意图持久化）；门禁与本批提交见 `docs/2026-12-01_DECISION_SIDEBAR_MERGE_PLAN.md` §执行记录 M2。

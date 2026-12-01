@@ -1096,6 +1096,9 @@ export function normalizeHomeConfig(raw) {
     noteItems: normalizeNoteItems(migratedNotes.noteItems),
     music: normalizeMusic(src.music),
     weather: normalizeWeather(src.weather),
+    // P0-3（2026-12-01 D1）：新标签页接管意图偏好——仅意图记录（MV3 manifest 静态声明，
+    // 运行时无法动态开关），持久化以便接管落地后按意图自动启用。
+    newtabOverride: src.newtabOverride === true,
     // 2026-11-28 浏览器实测任务：导入导出覆盖 keymap（面板设置随主页配置导出/回写，
     // 具体合法化由 keymap.normalizeKeymap 在写回设置时完成）。
     keymap: src.keymap && typeof src.keymap === "object" ? { ...src.keymap } : undefined,

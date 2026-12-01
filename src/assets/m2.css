@@ -342,6 +342,7 @@ body {
 .close-x,
 .rename-x,
 .trash-x,
+.star-x,
 .add-tab-x,
 .add-group-x,
 .container-open-x,
@@ -360,6 +361,7 @@ body {
 .close-x:focus-visible,
 .rename-x:focus-visible,
 .trash-x:focus-visible,
+.star-x:focus-visible,
 .add-tab-x:focus-visible,
 .add-group-x:focus-visible,
 .container-open-x:focus-visible,
@@ -371,6 +373,7 @@ body {
 .close-x:disabled,
 .rename-x:disabled,
 .trash-x:disabled,
+.star-x:disabled,
 .add-tab-x:disabled,
 .add-group-x:disabled,
 .container-open-x:disabled,
@@ -385,6 +388,17 @@ body {
 .container-open-x:hover:not(:disabled),
 .container-close-x:hover:not(:disabled) {
   background: var(--bg3);
+  color: var(--accent);
+}
+/* P0-2（2026-12-01）：星标收藏——hover 高亮；已收藏实心（填充描边色）+ 高亮色。 */
+.star-x:hover:not(:disabled) {
+  background: var(--bg3);
+  color: var(--accent);
+}
+.star-x.on svg {
+  fill: currentColor;
+}
+.star-x.on {
   color: var(--accent);
 }
 /* 2026-11-24 行内按钮审计：关闭按钮常显（仅已打开叶子渲染），hover 用警告色，无悬停门控 */

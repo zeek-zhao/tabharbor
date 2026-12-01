@@ -319,6 +319,23 @@
                 <div class="d">设置搜索引擎、管理常用网址；新建标签默认打开此主页</div>
               </div>
             </div>
+            <div class="switch-row" id="newtabStatusRow">
+              <div>
+                <div class="t">新标签页接管状态</div>
+                <div class="d" id="newtabStatusText">检测中…</div>
+              </div>
+            </div>
+            <div class="switch-row">
+              <div>
+                <div class="t">我希望接管新标签页（意图记录）</div>
+                <div class="d">
+                  Chrome MV3 的 chrome_url_overrides.newtab 为 manifest
+                  静态声明，运行时无法动态开关；此偏好仅作意图记录，实际生效需在
+                  manifest 声明并重载扩展。
+                </div>
+              </div>
+              <button class="switch" id="newtabOverrideSwitch" type="button"></button>
+            </div>
           </div>
           <div class="cat-panel" data-panel="keymap" hidden>
             <div class="sec-title">面板快捷键（可录制）</div>

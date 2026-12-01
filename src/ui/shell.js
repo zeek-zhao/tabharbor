@@ -515,6 +515,7 @@ export async function bootShell(root) {
         collapsed: view.collapsed,
         index,
         openCounts: buildOpenCounts(index, viewOpenIds),
+        favoriteUrls: favoriteUrls(),
       };
       const depth = childrenDepth(children, hostBody);
       if (subtreeLeafCount(index, nodeId) <= EXPAND_CHUNK_THRESHOLD) {
@@ -528,6 +529,13 @@ export async function bootShell(root) {
     if (hostBody === body) perfCounters.domNodes = body.querySelectorAll("*").length;
     return true;
   };
+  // TH-PLAN-2026-12-01-03 P0-2（D2）：星标收藏集合——主页常用网址规范化 URL（trim 后精确比对）。
+  const favoriteUrls = () =>
+    new Set(
+      ((settings.homepage && settings.homepage.sites) || []).map((s) =>
+        String((s && s.url) || "").trim()
+      )
+    );
   const render = async () => {
     // D4（2026-12-01 固化任务）：「只看已打开」过滤视图。搜索遵循过滤后视图：先过滤再匹配。
     let view = searchQ ? editOp.searchFilter(m, searchQ) : m;
@@ -543,6 +551,7 @@ export async function bootShell(root) {
             selectedId,
             collapsed,
             index,
+            favoriteUrls: favoriteUrls(),
           })
         : renderEmpty();
     });
@@ -757,6 +766,16 @@ export async function bootShell(root) {
 
   // ---- #30 树区事件委托：单击折叠 / 选中 / 复制 / 关闭，双击打开 ----
   body.addEventListener("click", async (e) => {
+    // P0-2（2026-12-01）：星标收藏/移出——仅作用于叶子行按钮（主页面委托）。
+    const starBtn = e.target.closest(".leaf .star-x");
+    if (starBtn) {
+      e.stopPropagation();
+      if (starBtn.disabled) return;
+      const holder = starBtn.closest(".leaf");
+      if (holder?.dataset.id)
+        await runMenuAct("favorite-toggle", holder.dataset.id, "leaf", mainHost);
+      return;
+    }
     const copyBtn = e.target.closest(".copy-x");
     if (copyBtn) {
       e.stopPropagation();
@@ -1886,6 +1905,38 @@ export async function bootShell(root) {
         } catch (err) {
           say("复制失败：" + err.message);
         }
+      } else if (act === "favorite-toggle") {
+        // TH-PLAN-2026-12-01-03 P0-2（D2）：星标收藏——收藏进插件主页常用网址，分类固定 other，
+        // 不触碰浏览器书签/历史 API；再次点击仅移出收藏，模型叶子保留；同 URL 去重。
+        const leaf = findNode(m, id);
+        if (!leaf || leaf.kind !== "tab") return;
+        const url = String(leaf.url || "").trim();
+        if (!url) {
+          toast("待导航标签暂无链接，不可收藏");
+          return;
+        }
+        const homeCfg = { ...(settings.homepage || {}) };
+        const sites = [...(homeCfg.sites || [])];
+        const at = sites.findIndex((s) => String((s && s.url) || "").trim() === url);
+        if (at >= 0) {
+          sites.splice(at, 1);
+          await saveSettingsPatch(
+            { ...settings, homepage: { ...homeCfg, sites } },
+            "已移出主页常用网址"
+          );
+        } else {
+          sites.push(
+            homepage.normalizeSite(
+              { title: String(leaf.title || "").trim() || url, url, category: "other" },
+              sites.length
+            )
+          );
+          await saveSettingsPatch(
+            { ...settings, homepage: { ...homeCfg, sites } },
+            "已收藏到主页常用网址"
+          );
+        }
+        await refreshOpen();
       } else if (act === "new-tab" || act === "add-tab") {
         await addTabToContainer(id);
       }
@@ -2054,6 +2105,19 @@ export async function bootShell(root) {
     });
     const lastPos = r.querySelector("#lastPosSwitch");
     if (lastPos) lastPos.classList.toggle("on", settings.restoreLast !== false);
+    // P0-3（D1）：新标签页接管状态 = manifest 静态声明（运行时只读）+ 意图偏好开关态。
+    const statusText = r.querySelector("#newtabStatusText");
+    if (statusText) {
+      try {
+        const declared = chrome.runtime.getManifest()?.chrome_url_overrides?.newtab;
+        statusText.textContent = declared ? "已接管" : "未接管（manifest 未声明）";
+      } catch {
+        statusText.textContent = "不可用（无法读取 manifest）";
+      }
+    }
+    const ntabSwitch = r.querySelector("#newtabOverrideSwitch");
+    if (ntabSwitch)
+      ntabSwitch.classList.toggle("on", !!(settings.homepage && settings.homepage.newtabOverride));
   };
   const saveSettingsPatch = async (patch, okText) => {
     settings = await store.saveSettings(patch);
@@ -2160,6 +2224,15 @@ export async function bootShell(root) {
       void saveSettingsPatch(
         { restoreLast: next },
         next ? "已启用：在上次位置打开窗口" : "已关闭：每次居中打开窗口"
+      );
+    });
+    // P0-3（D1）：新标签页接管意图偏好——仅记录意图，不改 manifest（运行时无法动态接管）。
+    r.querySelector("#newtabOverrideSwitch")?.addEventListener("click", () => {
+      const prev = !!(settings.homepage && settings.homepage.newtabOverride);
+      const next = !prev;
+      void saveSettingsPatch(
+        { homepage: { ...(settings.homepage || {}), newtabOverride: next } },
+        next ? "已记录接管意图（需 manifest 声明并重载扩展后生效）" : "已取消接管意图"
       );
     });
     // M8/Q3：私有 Gist 开关（switch-row，即时保存）
@@ -2270,6 +2343,7 @@ export async function bootShell(root) {
             linkShow: !!settings.linkShow,
             selectedId: view.selectedId,
             collapsed: view.collapsed,
+            favoriteUrls: favoriteUrls(),
           })
         : renderEmpty();
       body.classList.toggle("show-link", !!settings.linkShow);
@@ -2393,6 +2467,16 @@ export async function bootShell(root) {
       if (tri) {
         const node = tri.closest(".node");
         if (node) toggleLocal(node.dataset.id);
+        return;
+      }
+      // P0-2（2026-12-01）：星标收藏/移出——仅作用于叶子行按钮。
+      const starX = e.target.closest(".leaf .star-x");
+      if (starX) {
+        e.stopPropagation();
+        if (starX.disabled) return;
+        const holder = starX.closest(".leaf");
+        if (holder?.dataset.id)
+          await runMenuAct("favorite-toggle", holder.dataset.id, "leaf", host);
         return;
       }
       const copyX = e.target.closest(".copy-x");
@@ -3348,6 +3432,7 @@ export async function bootShell(root) {
             collapsed,
             index,
             openCounts: buildOpenCounts(index, openIds),
+            favoriteUrls: favoriteUrls(),
           };
           for (const { pid, el } of targets) {
             el.innerHTML = renderChildrenInner(m, pid, opts, childrenDepth(el));
@@ -3361,6 +3446,8 @@ export async function bootShell(root) {
     }
     if (changes.settings) {
       const prevOpenOnly = !!(settings && settings.openOnly);
+      // P0-2（2026-12-01）：跨端星标一致性——对比主页常用网址集合是否变化。
+      const prevFavUrls = favoriteUrls();
       settings = changes.settings.newValue || {};
       m.settings = settings;
       applyTheme(document, themeOf(settings));
@@ -3371,6 +3458,14 @@ export async function bootShell(root) {
       // D4（2026-12-01 固化任务）：其他端切换「只看已打开」→ 本端按钮态 + 视图同步。
       if (!!(settings && settings.openOnly) !== prevOpenOnly) {
         syncOpenOnlyButtons();
+        void refreshOpen();
+      }
+      // P0-2（2026-12-01）：其他端收藏/移出 → 本端星标状态同步（重渲染取新集合）。
+      const nextFavUrls = favoriteUrls();
+      if (
+        prevFavUrls.size !== nextFavUrls.size ||
+        [...prevFavUrls].some((u) => !nextFavUrls.has(u))
+      ) {
         void refreshOpen();
       }
     }

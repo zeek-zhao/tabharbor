@@ -1,9 +1,9 @@
 # TabHarbor 测试矩阵（test-matrix）
 
 > 重建于 2026-11-24，2026-11-27 AI 任务轮复核，2026-11-29/30 增量补记。
-> 当前 feature 文件声明 **433 个场景**；场景大纲按示例展开后 `npm test` 执行 **436 个场景实例**（本表 347 为 2026-11-27 基线快照；39–47 与增量以 `features/` 与实际 runner 输出为准），另有 Gherkin runner 大纲单测 + 真机 Chromium E2E + 六项门禁。
+> 当前 feature 文件声明 **437 个场景**；场景大纲按示例展开后 `npm test` 执行 **440 个场景实例**（本表 347 为 2026-11-27 基线快照；39–47 与增量以 `features/` 与实际 runner 输出为准），另有 Gherkin runner 大纲单测 + 真机 Chromium E2E + 六项门禁。
 
-## 1. BDD 场景分布（当前 433 个 feature 场景声明；下表 347 为 2026-11-27 基线快照，v0.3.0 发布时为 249；大纲展开后本轮执行 436 个场景实例；`npm test` = runner 单测 + bdd-runner + 样例校验）
+## 1. BDD 场景分布（当前 437 个 feature 场景声明；下表 347 为 2026-11-27 基线快照，v0.3.0 发布时为 249；大纲展开后本轮执行 440 个场景实例；`npm test` = runner 单测 + bdd-runner + 样例校验）
 
 | feature | 场景数 | 覆盖域 |
 | --- | --- | --- |
@@ -47,7 +47,7 @@
 | 45_2026_11_29_trash_keymap_repository | 14 | 回收站一键清空（纯函数+两步确认）、设置四分类与快捷键双表同源、仓储门面读写/规范化/订阅、定位状态机与冻结文案、性能样本与别名清理 |
 | 46_2026_11_29_review_9ce854a | 13 | 仓储并发与校验、多宿主搜索防抖、本地音频边界、天气权限/低精度选项、音乐分类、便签与导入导出回归 |
 | 47_2026_12_01_expand_chunk | 3 | 大子树分块展开纯函数契约：子树叶子计数、层级组合序列与整树渲染一致、折叠子分组空占位 |
-| 48_2026_12_01_decisions_filter | 6 | TH-PLAN-2026-12-01-03 M1：跨窗口定位（active 全量查询/自身页排除/聚焦普通窗口优先）、内部页采集契约（chrome:///file:///他扩展页/pendingUrl/纯内部窗口配对、isCollectibleTab 别名）、openOnly 快捷栏开关（aria-pressed/持久化/三端同步/过滤视图不改模型） |
+| 48_2026_12_01_decisions_filter | 10 | TH-PLAN-2026-12-01-03 M1+M2：跨窗口定位（active 全量查询/自身页排除/聚焦普通窗口优先）、内部页采集契约（chrome:///file:///他扩展页/pendingUrl/纯内部窗口配对、isCollectibleTab 别名）、openOnly 快捷栏开关（aria-pressed/持久化/三端同步/过滤视图不改模型）、星标收藏（固定 other/去重/移出不删叶/双委托接线）、新标签页接管状态与意图偏好（manifest 只读/需重载） |
 | 18_merge_audit | 6 | 菜单收敛/PiP 宿主化/打开态/定位静态契约 |
 | 03_storage | 6 | 存储读写、实时广播 |
 | 10_samples | 3 | 样例数据合法性、指南当前状态断言 |
@@ -85,6 +85,12 @@
 - 产品实现：`src/ui/shell.js` `locateActiveTab` 跨窗口重写（`windows.getAll` focused/type 链式回退，替代计划草案中的 getLastFocused，语义等价：聚焦普通窗口 → 任意聚焦 → 首个非自身候选）；`render()/renderView()/updateCollapsedNode` 三条渲染路径统一接入 `editOp.openOnlyFilter`（搜索遵循过滤后视图：先过滤再匹配），统计栏跟随过滤视图；storage 变更在 openOnly 态走整树刷新避免增量重建穿透过滤。
 - 证据：`npm test` 436/436（本批 +6）；后续门禁见计划文档执行记录。
 
+### 2026-12-01 增量：固化决策 M2（星标收藏 D2 / 新标签页接管状态 D1）
+
+- `48_2026_12_01_decisions_filter` 增至 10 场景（本批 +4）：星标按钮契约（空心/实心 `.on`、`aria-pressed`、`data-act="favorite-toggle"`）+ 无 URL 待导航叶子禁用提示；收藏动作复用 `homepage.normalizeSite` 且分类固定 `other`、trim 比对去重（命中 splice / 未命中 push）、不触碰浏览器书签/历史 API、主页面 + PiP 宿主两套事件委托接线；移出收藏只动 `settings.homepage.sites` 不删模型叶子；星标状态由常用网址 URL 集合派生并注入四条渲染路径、onChanged 集合变化跨端同步；接管状态读 `chrome.runtime.getManifest()?.chrome_url_overrides?.newtab`（已接管/未接管/不可用）+ 意图偏好 `homepage.newtabOverride` 持久化（`normalizeHomeConfig` 保留字段，默认 false = D1 不默认开启）+ 文案明确 manifest 静态声明需重载。
+- 产品实现：`src/ui/render.js` 叶子行星标按钮（row-ops 最左）；`src/ui/shell.js` `favoriteUrls()` 派生 + `favorite-toggle` 分支 + 双委托接线 + onChanged 同步 + 接管状态/意图开关接线；`src/core/homepage.js` `normalizeHomeConfig` 补 `newtabOverride`；`src/sidebar|window/sidebar.html|window.html` 外观区接管状态行 + 意图开关；`src/assets/m2.css` `.star-x` 统一按钮态 + `.on` 填充高亮。
+- 证据：`npm test` 440/440（本批 +4）；真机 E2E PASS（新段：星标点击 aria-pressed 翻转 + 存储 category=other、二次点击移出且叶子保留、接管状态「未接管」+ 意图开关持久化）；实施修复两个接线缺口（双委托星标分支、normalize 保留偏好字段），均已契约固化。
+
 ## 2. E2E（`npm run test:e2e`，Playwright + Chromium headless=new，加载 MV3 扩展）
 
 | 段 | 覆盖 |
@@ -99,6 +105,7 @@
 | 合并审计 PiP 宿主化 | PiP 内设置分类/备份卡片/主题广播/回收站/重命名 |
 | 14/7 | 历史跳转 + PiP 置顶同构树 |
 | 大子树分块展开（2026-12-01） | 400 叶合并模型：完成契约/中途折叠取消/兄弟窗口身份（真实 Chromium） |
+| 星标收藏/接管状态（2026-12-01 M2） | 星标点击 aria-pressed 翻转 + 存储 category=other 恰 1 条；二次点击移出且叶子保留；设置面板接管状态「未接管」+ 意图开关持久化 `homepage.newtabOverride` |
 | 5/7（快捷键表 15 项） | 快捷键表随「后台打开/显式聚焦」更新为 15 项，与上手指南弹窗一致（任务 1） |
 | N1/N3/F2/F4–F6/P0-B/D2/D4/D5/D12/D11/D18/D14 | 窗口互转四连、favicon、windowId 持久化、类型判定、折叠悬展、升窗、HTML 导入、打开态防串绑 |
 

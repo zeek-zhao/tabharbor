@@ -7972,3 +7972,144 @@ step("那么", "openOnly 过滤不改模型节点与 tabId 绑定", () => {
   const passthrough = editOp.openOnlyFilter(model, new Set());
   if (passthrough.tabs.length !== 2) throw new Error("空打开集应透传不过滤");
 });
+
+// ---- TH-PLAN-2026-12-01-03 M2（2026-12-01）：星标收藏（D2）与新标签页接管状态（D1）----
+
+step("那么", "叶子行星标按钮空心默认且带 aria-pressed", () => {
+  const model = {
+    windows: [{ id: "w", kind: "window", title: "W" }],
+    groups: [{ id: "g1", kind: "group", parentId: "w", title: "G" }],
+    tabs: [
+      { id: "t1", kind: "tab", parentId: "g1", title: "A", url: "https://a.example.com/" },
+      { id: "t2", kind: "tab", parentId: "g1", title: "B", url: "https://b.example.com/" },
+    ],
+  };
+  const favUrls = new Set(["https://a.example.com/"]);
+  const html = render.renderTree(model, { openIds: new Set(), favoriteUrls: favUrls });
+  // 已收藏实心：.star-x.on + aria-pressed="true"；未收藏空心：无 .on + aria-pressed="false"。
+  const t1 = html.slice(html.indexOf('data-id="t1"'), html.indexOf('data-id="t2"'));
+  const t2 = html.slice(html.indexOf('data-id="t2"'));
+  if (!t1.includes('class="star-x on"') || !t1.includes('aria-pressed="true"'))
+    throw new Error("已收藏叶子应为实心星 + aria-pressed=true");
+  if (!t2.includes('class="star-x"') || t2.includes('class="star-x on"'))
+    throw new Error("未收藏叶子应为空心星");
+  if (!t2.includes('aria-pressed="false"')) throw new Error("未收藏叶子应有 aria-pressed=false");
+  if (!t2.includes('data-act="favorite-toggle"')) throw new Error("星标动作应为 favorite-toggle");
+});
+
+step("那么", "无地址待导航叶子星标禁用并提示不可收藏", () => {
+  const model = {
+    windows: [{ id: "w", kind: "window", title: "W" }],
+    groups: [{ id: "g1", kind: "group", parentId: "w", title: "G" }],
+    tabs: [{ id: "t1", kind: "tab", parentId: "g1", title: "待导航" }],
+  };
+  const html = render.renderTree(model, { openIds: new Set(), favoriteUrls: new Set() });
+  const seg = html.slice(html.indexOf('data-id="t1"'));
+  const star = seg.slice(seg.indexOf('class="star-x"'));
+  if (!star.includes("disabled")) throw new Error("无地址叶子星标应禁用");
+  if (!star.includes("待导航标签暂无链接，不可收藏")) throw new Error("禁用星标应有不可收藏提示");
+});
+
+step("那么", "收藏动作复用 normalizeSite 且分类固定 other", () => {
+  // 壳层接线契约：动作分支复用 normalizeSite、category 固定 "other"、trim 比对去重。
+  const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const branch = shell.slice(shell.indexOf('act === "favorite-toggle"'));
+  const end = branch.indexOf('act === "new-tab"');
+  const seg = branch.slice(0, end);
+  if (!seg.includes("homepage.normalizeSite(")) throw new Error("收藏应复用 normalizeSite");
+  if (!seg.includes('category: "other"')) throw new Error("收藏分类必须固定 other");
+  if (/chrome\.bookmarks\./.test(seg)) throw new Error("收藏不得调用 chrome.bookmarks");
+  if (/chrome\.history\./.test(seg)) throw new Error("收藏不得调用 chrome.history");
+  // 主页面与 PiP 宿主两套事件委托都必须接星标分支。
+  const starWiring = shell.split(".leaf .star-x").length - 1;
+  if (starWiring < 2) throw new Error(`星标点击委托应覆盖主页面+宿主两处，实际 ${starWiring}`);
+  const site = homepage.normalizeSite(
+    { title: "文档", url: "https://a.example.com/", category: "other" },
+    0
+  );
+  if (site.category !== "other") throw new Error("normalizeSite 应保留 other 分类");
+  if (!site.id || !site.createdAt) throw new Error("normalizeSite 应补齐 id/createdAt");
+});
+
+step("那么", "重复 URL 收藏为移出且不重复入库", () => {
+  const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const branch = shell.slice(shell.indexOf('act === "favorite-toggle"'));
+  const seg = branch.slice(0, branch.indexOf('act === "new-tab"'));
+  // trim 规范化比对 + 命中即 splice（移出），未命中才 push（去重）。
+  if (!seg.includes('String((s && s.url) || "").trim() === url'))
+    throw new Error("收藏比对必须 trim 规范化");
+  if (!seg.includes("sites.splice(at, 1)")) throw new Error("重复收藏应为移出");
+  if (!seg.includes("sites.push(")) throw new Error("新收藏应入库");
+  // 派生集合同样 trim 规范化。
+  if (!shell.includes("favoriteUrls = () =>")) throw new Error("缺 favoriteUrls 派生集合");
+});
+
+step("那么", "移出收藏不删除标签树叶子", () => {
+  const model = {
+    windows: [{ id: "w", kind: "window", title: "W" }],
+    groups: [{ id: "g1", kind: "group", parentId: "w", title: "G" }],
+    tabs: [{ id: "t1", kind: "tab", parentId: "g1", title: "A", url: "https://a.example.com/" }],
+  };
+  const before = JSON.stringify(model);
+  // 纯渲染契约：星标仅表达状态，不携带删除语义；渲染不改模型。
+  render.renderTree(model, {
+    openIds: new Set(),
+    favoriteUrls: new Set(["https://a.example.com/"]),
+  });
+  if (JSON.stringify(model) !== before) throw new Error("渲染不得修改模型叶子");
+  // 壳层分支不得出现 trash/remove 语义（移出收藏只动 settings.homepage.sites）。
+  const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const seg = shell.slice(shell.indexOf('act === "favorite-toggle"'));
+  const body = seg.slice(0, seg.indexOf('act === "new-tab"'));
+  if (/(trashOp|removeToTrash|tabsOp\.remove)/.test(body))
+    throw new Error("移出收藏不得删除模型叶子");
+});
+
+step("那么", "星标状态由主页常用网址 URL 集合派生", () => {
+  const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  // 四条渲染路径（整树/宿主视图/局部展开/增量重建）都注入 favoriteUrls。
+  const count = shell.split("favoriteUrls: favoriteUrls()").length - 1;
+  if (count < 4) throw new Error(`渲染路径注入 favoriteUrls 应 ≥4 处，实际 ${count}`);
+  // 跨端同步：onChanged 分支检测常用网址集合变化并重渲染。
+  const hook = shell.slice(shell.indexOf("changes.settings"));
+  if (!hook.includes("prevFavUrls") || !hook.includes("void refreshOpen()"))
+    throw new Error("onChanged 应检测星标集合变化并同步视图");
+});
+
+step("那么", "设置内展示接管状态检测与意图开关", () => {
+  for (const f of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
+    const html = fs.readFileSync(path.join(REPO_ROOT, f), "utf8");
+    if (!html.includes('id="newtabStatusText"')) throw new Error(`${f} 缺接管状态文本`);
+    if (!html.includes('id="newtabOverrideSwitch"')) throw new Error(`${f} 缺意图开关`);
+    if (!html.includes("打开主页并配置")) throw new Error(`${f} 缺打开主页入口`);
+  }
+  const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  if (!shell.includes("chrome.runtime.getManifest()?.chrome_url_overrides?.newtab"))
+    throw new Error("接管状态应读 manifest 静态声明");
+  if (!shell.includes('"已接管"') || !shell.includes('"未接管'))
+    throw new Error("状态文案应为 已接管/未接管");
+  if (!shell.includes('"不可用')) throw new Error("getManifest 异常应显示不可用");
+});
+
+step("那么", "意图偏好持久化到 homepage.newtabOverride", () => {
+  const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  if (!shell.includes("newtabOverride: next"))
+    throw new Error("开关应保存 homepage.newtabOverride");
+  const core = fs.readFileSync(path.join(REPO_ROOT, "src/core/homepage.js"), "utf8");
+  if (!core.includes("newtabOverride: src.newtabOverride === true"))
+    throw new Error("normalizeHomeConfig 必须保留 newtabOverride 字段否则持久化被丢弃");
+  const saved = homepage.normalizeHomeConfig({ newtabOverride: true });
+  if (saved.newtabOverride !== true) throw new Error("意图偏好应经规范化持久化");
+  const off = homepage.normalizeHomeConfig({});
+  if (off.newtabOverride !== false) throw new Error("默认意图应为 false（D1 不默认开启）");
+});
+
+step("那么", "意图开关文案说明 manifest 静态声明需重载生效", () => {
+  for (const f of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
+    const html = fs.readFileSync(path.join(REPO_ROOT, f), "utf8");
+    if (!html.includes("意图记录")) throw new Error(`${f} 文案应标明仅意图记录`);
+    if (!html.includes("manifest") || !html.includes("重载扩展"))
+      throw new Error(`${f} 应说明 manifest 静态声明 + 重载生效`);
+    if (!html.includes("运行时无法动态开关")) throw new Error(`${f} 应说明运行时无法动态开关`);
+  }
+});

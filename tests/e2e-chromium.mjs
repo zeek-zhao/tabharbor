@@ -1926,6 +1926,102 @@ try {
   assert.ok(await chunkSibling.evaluate((el) => el.isConnected), "完成展开后兄弟窗口身份丢失");
   console.log("E2E 大子树分块展开完成契约/中途折叠取消/兄弟身份通过");
 
+  // ---- 2026-12-01 M2（TH-PLAN-2026-12-01-03）：星标收藏 + 新标签页接管状态/意图 ----
+  await win.evaluate((data) => {
+    return chrome.storage.local.clear().then(() =>
+      chrome.storage.local.set({
+        windows: data.windows,
+        groups: data.groups,
+        tabs: data.tabs,
+        settings: data.settings,
+        trash: data.trash,
+      })
+    );
+  }, SAMPLE);
+  await win.waitForFunction(
+    () => !!document.querySelector('.node[data-id="w_work"] .leaf[data-id] .star-x'),
+    undefined,
+    { timeout: 10000 }
+  );
+  const starLeafId = await win.evaluate(() => {
+    const btn = document.querySelector(".leaf[data-id] .star-x:not([disabled])");
+    return btn ? btn.closest(".leaf").dataset.id : "";
+  });
+  assert.ok(starLeafId, "样例树中未找到可收藏叶子（含 URL 星标）");
+  await win.click(`.leaf[data-id="${starLeafId}"] .star-x`);
+  await win.waitForFunction(
+    (id) =>
+      document.querySelector(`.leaf[data-id="${id}"] .star-x`)?.getAttribute("aria-pressed") ===
+      "true",
+    starLeafId,
+    { timeout: 5000 }
+  );
+  const starLeafUrl = await win.evaluate(
+    (leafId) =>
+      chrome.storage.local.get("tabs").then(({ tabs }) => {
+        const t = (tabs || []).find((x) => x.id === leafId);
+        return String((t && t.url) || "").trim();
+      }),
+    starLeafId
+  );
+  assert.ok(starLeafUrl, "收藏叶子应有 URL");
+  const savedSite = await win.evaluate(
+    (url) =>
+      chrome.storage.local.get("settings").then(({ settings }) => {
+        const sites = (settings.homepage && settings.homepage.sites) || [];
+        return sites.filter((s) => String(s.url || "").trim() === url);
+      }),
+    starLeafUrl
+  );
+  assert.equal(savedSite.length, 1, "收藏应写入主页常用网址恰好 1 条");
+  assert.equal(savedSite[0].category, "other", "收藏分类必须固定 other（D2）");
+  await win.click(`.leaf[data-id="${starLeafId}"] .star-x`);
+  await win.waitForFunction(
+    (id) =>
+      document.querySelector(`.leaf[data-id="${id}"] .star-x`)?.getAttribute("aria-pressed") ===
+        "false" && !!document.querySelector(`.leaf[data-id="${id}"]`),
+    starLeafId,
+    { timeout: 5000 }
+  );
+  const afterUnfav = await win.evaluate(
+    (url) =>
+      chrome.storage.local.get("settings").then(({ settings }) => {
+        const sites = (settings.homepage && settings.homepage.sites) || [];
+        return sites.filter((s) => String(s.url || "").trim() === url).length;
+      }),
+    starLeafUrl
+  );
+  assert.equal(afterUnfav, 0, "再次点击应移出收藏");
+  const leafStill = await win.evaluate(
+    (id) => !!document.querySelector(`.leaf[data-id="${id}"]`),
+    starLeafId
+  );
+  assert.ok(leafStill, "移出收藏不得删除标签树叶子");
+  // P0-3：接管状态 = manifest 静态声明（未接管）+ 意图开关持久化。
+  await win.click("#btnSettings");
+  await win.waitForSelector("#modalSetting:not([hidden])");
+  const ntabStatus = await win.evaluate(
+    () => document.querySelector("#newtabStatusText")?.textContent || ""
+  );
+  assert.ok(ntabStatus.includes("未接管"), `接管状态应为未接管，实际「${ntabStatus}」`);
+  await win.click("#newtabOverrideSwitch");
+  await win.waitForFunction(
+    () => document.querySelector("#newtabOverrideSwitch")?.classList.contains("on") === true,
+    undefined,
+    { timeout: 5000 }
+  );
+  const ntabIntent = await win.evaluate(() =>
+    chrome.storage.local.get("settings").then(({ settings }) => {
+      const hp = settings.homepage || {};
+      return hp.newtabOverride === true;
+    })
+  );
+  assert.equal(ntabIntent, true, "意图偏好应持久化到 homepage.newtabOverride");
+  await win.click('#modalSetting .x[data-modal-close="modalSetting"]');
+  const modalClosed = await win.evaluate(() => document.querySelector("#modalSetting").hidden);
+  assert.ok(modalClosed, "设置弹窗未关闭");
+  console.log("E2E 星标收藏分类固定other/移出不删叶子/接管状态与意图偏好通过");
+
   console.log("E2E PASS — TabHarbor 真实 Chromium 冒烟全部通过");
 } finally {
   await context.close();
