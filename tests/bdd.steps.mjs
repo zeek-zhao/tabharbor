@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { step, stepMatch } from "../tools/bdd-runner.mjs";
 import * as model from "../src/core/model.js";
 import * as homepage from "../src/core/homepage.js";
+import * as locate from "../src/core/locate.js";
 import * as weather from "../src/core/weather.js";
 import * as onlineWp from "../src/core/wallpaper-online.js";
 import * as crypto from "../src/core/crypto.js";
@@ -3297,7 +3298,9 @@ step("那么", "定位逻辑按 active 查询并反查 tabId", () => {
   if (seg.includes("currentWindow: true"))
     throw new Error("定位仍限定当前窗口（跨窗口语义被破坏）");
   if (!seg.includes("windows.getAll")) throw new Error("定位未用窗口列表做聚焦优先选择");
-  if (!seg.includes('w.type ? w.type === "normal" : true'))
+  // 2026-12-02 复核：候选选择下沉 core/locate.js，普通窗口优先判定在纯函数内。
+  if (!seg.includes("locateOp.chooseLocateTarget")) throw new Error("定位未复用共享候选选择纯函数");
+  if (!repoFile("src/core/locate.js").includes('w.type ? w.type === "normal" : true'))
     throw new Error("定位缺普通窗口优先判定");
   if (!seg.includes("t.tabId === activeId")) throw new Error("未按 tabId 反查模型叶子");
   if (/t\.url ===|title ===/.test(seg))
@@ -3494,8 +3497,9 @@ step("那么", "定位前先同步浏览器快照再反查", () => {
   if (!seg.includes("syncBrowserSnapshot")) throw new Error("定位前未同步浏览器快照");
   if (!seg.includes("queryRealWindows") || !seg.includes("queryOpenTabs"))
     throw new Error("定位同步未复用真实窗口/标签查询");
-  if (!seg.includes("OWN_PAGE_RE") || !seg.includes("内部页"))
-    throw new Error("定位未给内部页明确提示");
+  // 2026-12-02 复核：自身工具页判定下沉 core/locate.js，提示口径改为「自身页」。
+  if (!seg.includes("chooseLocateTarget") || !seg.includes("自身页"))
+    throw new Error("定位未给自身工具页明确提示");
 });
 // R5：指南文案同步（静态）
 step("那么", "指南文案反映三分类与右下角反馈", () => {
@@ -3623,7 +3627,10 @@ step("那么", "定位对 TabHarbor 内部页给出明确提示", () => {
   const src = repoFile("src/ui/shell.js");
   const a = src.indexOf("const locateActiveTab = async");
   const seg = src.slice(a, a + 3200);
-  if (!seg.includes("OWN_PAGE_RE")) throw new Error("缺内部页检测正则");
+  // 2026-12-02 复核：检测正则归 core/locate.js（页面身份口径），shell 只做提示。
+  if (!seg.includes("chooseLocateTarget")) throw new Error("缺共享候选选择调用");
+  if (!repoFile("src/core/locate.js").includes("OWN_TOOL_PAGE_RE"))
+    throw new Error("缺自身工具页检测正则");
   // TH-PLAN-2026-12-01-03 P0-1：提示改为「先点击要定位的网页」行动指引（跨窗口语义）。
   if (!seg.includes("请先点击要定位的网页")) throw new Error("内部页提示文案缺失");
 });
@@ -7853,8 +7860,10 @@ step("那么", "定位查询跨窗口且排除自身页", () => {
   // 全量 active 查询：不带 currentWindow（独立窗/PiP 自身页不再误命中当前窗口）。
   if (!seg.includes("perfTabsQuery({ active: true })")) throw new Error("定位应做全量 active 查询");
   if (seg.includes("currentWindow: true")) throw new Error("定位查询不应出现 currentWindow 限定");
-  // 自身三页排除：OWN_PAGE_RE 过滤候选，避免把插件页当作定位目标。
-  if (!seg.includes("OWN_PAGE_RE.test")) throw new Error("定位候选未排除自身三页");
+  // 自身三页排除：2026-12-02 复核后由 core/locate.js 的页面身份判定完成。
+  if (!seg.includes("locateOp.chooseLocateTarget")) throw new Error("定位未走共享候选选择");
+  const locSrc = repoFile("src/core/locate.js");
+  if (!locSrc.includes("OWN_TOOL_PAGE_RE.test")) throw new Error("定位候选未排除自身三页");
 });
 
 step("那么", "定位候选优先聚焦普通窗口其次回退非自身标签", () => {
@@ -7862,10 +7871,11 @@ step("那么", "定位候选优先聚焦普通窗口其次回退非自身标签"
   const anchor = src.indexOf("const locateActiveTab = async");
   const seg = src.slice(anchor, anchor + 2600);
   // 候选选择链：聚焦普通窗口 → 任意聚焦窗口 → 首个非自身候选。
+  const locSeg = repoFile("src/core/locate.js");
   const order = [
-    seg.indexOf("candidates.find(focusedNormal)"),
-    seg.indexOf("candidates.find(focusedAny)"),
-    seg.indexOf("|| candidates[0]"),
+    locSeg.indexOf("activeCandidates.find(focusedNormal)"),
+    locSeg.indexOf("activeCandidates.find(focusedAny)"),
+    locSeg.indexOf("activeCandidates[0]"),
   ];
   if (order.some((i) => i < 0) || !(order[0] < order[1] && order[1] < order[2]))
     throw new Error("定位候选选择链缺失或顺序错误");
@@ -8602,7 +8612,8 @@ step("那么", "不添加 locate-highlight", () => {
   const seg = js.slice(i, i + 6000);
   // 命中分支：flashLocateHighlight(viewBody, el) 调用先于命中 toast；
   // 被过滤隐藏目标先拦截（early-return），不加高亮。
-  const hitToast = seg.indexOf('toast("已定位当前激活标签")');
+  // 2026-12-02 复核：命中提示改为按 reason 区分降级文案，字面量仍在三元分支内。
+  const hitToast = seg.indexOf('"已定位当前激活标签"');
   const hi = seg.indexOf("flashLocateHighlight(viewBody, el)");
   const hiddenToast = seg.indexOf("目标被当前过滤视图隐藏");
   if (hi < 0 || hi > hitToast) throw new Error("高亮应在定位命中分支内添加");
@@ -9949,7 +9960,11 @@ step("那么", "共享分发 home 动作调用 addTabToContainer", () => {
   if (i < 0) throw new Error("缺 home 动作分支");
   const seg = ctx.dispatchShell.slice(i, i + 700);
   if (!seg.includes("addTabToContainer(")) throw new Error("home 动作应把主页标签加入目标窗口");
-  if (!seg.includes("请先选中一个窗口、分组或标签")) throw new Error("未选中时应给出可读提示");
+  // O1（2026-12-02 复核）：无选中不再拦一句提示就返回，改为回退第一个模型窗口。
+  if (!seg.includes("addWindow(m, DEFAULT_WINDOW_TITLE"))
+    throw new Error("模型为空时应新建窗口节点再走离线建窗兜底");
+  if (seg.includes("请先选中一个窗口、分组或标签"))
+    throw new Error("无选中时不应再拦提示（口径已改为回退第一个窗口）");
 });
 
 // ---- 主页目标窗口解析（纯函数）----
@@ -9975,11 +9990,11 @@ step("那么", "选中窗口解析到自身", () => {
   if (!win || win.id !== "w-home") throw new Error("窗口应解析到自身");
 });
 
-step("那么", "未选中或节点已删除时返回空", () => {
-  if (homepage.resolveHomeTargetWindow(ctx.homeModel, null) !== null)
-    throw new Error("未选中应返回 null");
-  if (homepage.resolveHomeTargetWindow(ctx.homeModel, "gone") !== null)
-    throw new Error("节点已删除应返回 null");
+step("那么", "未选中或节点已删除时回退第一个模型窗口", () => {
+  const a = homepage.resolveHomeTargetWindow(ctx.homeModel, null);
+  if (!a || a.id !== "w-home") throw new Error("未选中应回退第一个模型窗口");
+  const b = homepage.resolveHomeTargetWindow(ctx.homeModel, "gone");
+  if (!b || b.id !== "w-home") throw new Error("节点已删除应回退第一个模型窗口");
 });
 
 // ---- C5：粘贴口径 ----
@@ -9994,4 +10009,182 @@ step("那么", "树区键盘处理不拦截粘贴组合键", () => {
   const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
   if (/key\s*===\s*"v"/i.test(shell)) throw new Error("树区不应拦截 Ctrl+V（输入框保留原生粘贴）");
   if (!shell.includes('t.tagName === "INPUT"')) throw new Error("输入框应跳过树区快捷键处理");
+});
+
+// ===== 2026-12-02 复核（ecf9a62）：定位候选兜底 + 标签悬浮信息 =====
+// 口径来源：审计报告 2.3 / O1 / O9。
+// ① 定位：active 只剩插件工具页时不再直接放弃，改为按 lastAccessed 降级到最近真实网页；
+//    排除口径按「页面身份」（扩展工具页 URL），不按窗口排除——工具窗口内的真实网页仍是候选。
+// ② 主页：无选中/节点已删回退第一个模型窗口，模型为空才交给离线建窗兜底。
+// ③ 悬浮：原生 title 展示「标题 + 完整 URL」，无网址显示待导航提示；三端共用 leafRow。
+
+const LOCATE_SELF = "chrome-extension://tabharbor-self/sidebar/sidebar.html";
+
+step("假如", "快照含聚焦窗口的真实网页激活", () => {
+  ctx.locateSnapshot = {
+    actives: [
+      { id: 11, windowId: 10, active: true, url: "https://example.com/live", lastAccessed: 900 },
+    ],
+    allTabs: [
+      { id: 11, windowId: 10, active: true, url: "https://example.com/live", lastAccessed: 900 },
+      { id: 12, windowId: 20, active: false, url: "https://example.com/other", lastAccessed: 950 },
+    ],
+    windows: [
+      { id: 10, focused: true, type: "normal" },
+      { id: 20, focused: false, type: "normal" },
+    ],
+  };
+});
+
+step("那么", "定位选中激活的真实网页且原因为 active", () => {
+  const r = locate.chooseLocateTarget(ctx.locateSnapshot);
+  if (!r.tab || r.tab.id !== 11) throw new Error(`应选中激活真实网页，实际 ${r.tab && r.tab.id}`);
+  if (r.reason !== "active") throw new Error(`原因应为 active，实际 ${r.reason}`);
+});
+
+step("假如", "快照仅工具页激活且另有真实网页", () => {
+  ctx.locateSnapshot = {
+    actives: [
+      { id: 1, windowId: 10, active: true, url: LOCATE_SELF, lastAccessed: 990 },
+      {
+        id: 2,
+        windowId: 20,
+        active: true,
+        url: "chrome-extension://tabharbor-self/home/home.html",
+      },
+    ],
+    allTabs: [
+      { id: 1, windowId: 10, active: true, url: LOCATE_SELF, lastAccessed: 990 },
+      {
+        id: 2,
+        windowId: 20,
+        active: true,
+        url: "chrome-extension://tabharbor-self/home/home.html",
+      },
+      { id: 3, windowId: 30, active: false, url: "https://example.com/older", lastAccessed: 300 },
+      { id: 4, windowId: 30, active: false, url: "https://example.com/recent", lastAccessed: 820 },
+      {
+        id: 5,
+        windowId: 30,
+        active: false,
+        url: "chrome-extension://tabharbor-self/window/window.html",
+      },
+    ],
+    windows: [
+      { id: 10, focused: true, type: "normal" },
+      { id: 20, focused: false, type: "normal" },
+      { id: 30, focused: false, type: "normal" },
+    ],
+  };
+});
+
+step("那么", "定位选中最近访问的真实网页且原因为 recent-fallback", () => {
+  const r = locate.chooseLocateTarget(ctx.locateSnapshot);
+  if (!r.tab || r.tab.id !== 4)
+    throw new Error(`应降级到 lastAccessed 最大的真实网页 4，实际 ${r.tab && r.tab.id}`);
+  if (r.reason !== "recent-fallback") throw new Error(`原因应为 recent-fallback，实际 ${r.reason}`);
+  if (r.skippedSelfPages < 3) throw new Error(`应统计被跳过的工具页数，实际 ${r.skippedSelfPages}`);
+});
+
+step("假如", "快照含与工具页同窗口的真实网页", () => {
+  ctx.locateSnapshot = {
+    actives: [{ id: 1, windowId: 10, active: true, url: LOCATE_SELF, lastAccessed: 990 }],
+    allTabs: [
+      { id: 1, windowId: 10, active: true, url: LOCATE_SELF, lastAccessed: 990 },
+      { id: 7, windowId: 10, active: false, url: "https://example.com/in-tool-window" },
+    ],
+    windows: [{ id: 10, focused: true, type: "normal" }],
+  };
+});
+
+step("那么", "同窗口内的真实网页仍被选中", () => {
+  const r = locate.chooseLocateTarget(ctx.locateSnapshot);
+  if (!r.tab || r.tab.id !== 7)
+    throw new Error("工具窗口内的真实网页应仍是候选（排除口径是页面身份，不是窗口）");
+});
+
+step("假如", "快照全部是插件工具页", () => {
+  ctx.locateSnapshot = {
+    actives: [{ id: 1, windowId: 10, active: true, url: LOCATE_SELF }],
+    allTabs: [
+      { id: 1, windowId: 10, active: true, url: LOCATE_SELF },
+      { id: 2, windowId: 20, url: "chrome-extension://tabharbor-self/window/window.html" },
+    ],
+    windows: [{ id: 10, focused: true, type: "normal" }],
+  };
+});
+
+step("那么", "定位无候选并给出仅工具页原因", () => {
+  const r = locate.chooseLocateTarget(ctx.locateSnapshot);
+  if (r.tab !== null) throw new Error("全是工具页时不应产出候选");
+  if (r.reason !== "only-tool-pages") throw new Error(`原因应为 only-tool-pages，实际 ${r.reason}`);
+});
+
+// ---- 主页回退口径（O1）----
+step("那么", "无选中时主页回退第一个模型窗口", () => {
+  const win = homepage.resolveHomeTargetWindow(ctx.homeModel, null);
+  if (!win || win.id !== "w-home") throw new Error("无选中时应回退第一个模型窗口");
+});
+
+step("那么", "节点已删除时主页回退第一个模型窗口", () => {
+  const win = homepage.resolveHomeTargetWindow(ctx.homeModel, "gone");
+  if (!win || win.id !== "w-home") throw new Error("节点已删除时应回退第一个模型窗口");
+});
+
+step("假如", "模型没有任何窗口", () => {
+  ctx.emptyHomeModel = model.buildModel();
+});
+
+step("那么", "模型为空时主页返回空交给离线兜底", () => {
+  if (homepage.resolveHomeTargetWindow(ctx.emptyHomeModel, null) !== null)
+    throw new Error("模型为空时应返回 null（由 addTabToContainer 建离线窗口兜底）");
+});
+
+// ---- 标签悬浮信息（O9）----
+step("假如", "模型含一个带长网址的标签", () => {
+  ctx.tipModel = model.buildModel();
+  model.addWindow(ctx.tipModel, "W1", "w-tip", 1);
+  model.addTab(
+    ctx.tipModel,
+    "长网址示例",
+    "https://example.com/a/very/long/path?with=query&and=more",
+    "w-tip",
+    "t-tip"
+  );
+});
+
+step("那么", "叶子悬浮提示包含标题与完整网址", () => {
+  const t = ctx.tipModel.tabs.find((x) => x.id === "t-tip");
+  const tip = render.leafTooltip(t);
+  if (!tip.includes("长网址示例")) throw new Error("悬浮提示应包含标题");
+  if (!tip.includes("https://example.com/a/very/long/path?with=query&and=more"))
+    throw new Error(`悬浮提示应包含完整网址（不截断），实际：${tip}`);
+  if (tip.includes("…")) throw new Error("悬浮提示不应截断网址");
+});
+
+step("那么", "叶子行渲染 title 属性走 leafTooltip", () => {
+  const html = render.renderTree(ctx.tipModel, { collapsed: new Set(), openIds: new Set() });
+  const t = ctx.tipModel.tabs.find((x) => x.id === "t-tip");
+  const expect = render.escapeHtml(render.leafTooltip(t));
+  if (!html.includes(`title="${expect}"`))
+    throw new Error("叶子行应渲染 title 悬浮属性（标题 + 完整网址）");
+});
+
+step("那么", "无网址叶子的悬浮提示说明待导航", () => {
+  const tip = render.leafTooltip({ id: "x", title: "离线", url: "" });
+  if (!tip.includes("待导航标签，暂无网址")) throw new Error(`无网址应提示待导航，实际：${tip}`);
+  const tipNoTitle = render.leafTooltip({ id: "y", title: "", url: "" });
+  if (!tipNoTitle.includes("待导航标签，暂无网址"))
+    throw new Error("无标题无网址也应给出待导航提示");
+});
+
+step("那么", "三端共用 leafRow 渲染悬浮信息", () => {
+  const src = fs.readFileSync(path.join(REPO_ROOT, "src/ui/render.js"), "utf8");
+  if ((src.match(/function leafRow\(/g) || []).length !== 1)
+    throw new Error("叶子行渲染应只有一份 leafRow 实现");
+  const i = src.indexOf("function leafRow(t, opts) {");
+  const seg = src.slice(i, i + 6000);
+  if (!seg.includes("leafTooltip(t)")) throw new Error("leafRow 未使用 leafTooltip");
+  if (!/title="\$\{escapeHtml\(leafTooltip\(t\)\)\}"/.test(seg))
+    throw new Error("leafRow 的 title 应经 escapeHtml 转义后输出");
 });

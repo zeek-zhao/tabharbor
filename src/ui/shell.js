@@ -8,6 +8,7 @@ import * as store from "../core/store.js";
 import * as homepage from "../core/homepage.js";
 import * as io from "../core/import-export.js";
 import * as tabsOp from "../core/tabs-op.js";
+import * as locateOp from "../core/locate.js";
 import * as keymap from "../core/keymap.js";
 import { perfCounters, markPerf, measurePerf, visibleBatches } from "../core/perf.js";
 import * as editOp from "../core/edit-op.js";
@@ -2021,15 +2022,16 @@ export async function bootShell(root) {
   // ---- #30 工具栏：定位 / 展收全部 / 搜索 ----
   // U1（2026-11-24 UI 审计）：已移除顶部全局「新建分组」按钮（三处 quickbar 同步删除），
   // 新建分组入口保留在窗口/分组行内「添加分组」加号与右键菜单。
-  // 合并审计 P1-1 / 任务三：TabHarbor 自身工具页（与 align.js OWN_EXT_PAGES 同口径）。
-  // 纯路径片段匹配，不是出站 URL（不触发 C12 红线）。
-  const OWN_PAGE_RE = /\/(window\/window|home\/home|sidebar\/sidebar)\.html$/i;
+  // 合并审计 P1-1 / 任务三：TabHarbor 自身工具页判定已下沉到 core/locate.js
+  // （isOwnToolPage / chooseLocateTarget），按页面身份排除，不在此重复一份正则。
   // 定位当前激活标签——主页面与 PiP 共用同一套逻辑（G3：tabId-only，禁止 URL/标题兜底）。
   // host 缺省为主页面；isPip 宿主使用自己的 view/body/渲染，结果通过 toast 广播到两端。
+  // 2026-12-02 复核（2.3）：候选选择下沉到 core/locate.chooseLocateTarget（纯函数，BDD 直测）。
+  // 旧实现只查 active，active 全是自身工具页时直接放弃；现改为按 lastAccessed 降级到最近真实网页。
   const locateActiveTab = async (host = mainHost) => {
     // P0-1（2026-12-01 固化任务）：跨窗口查询激活标签。独立窗/PiP 自身也是浏览器窗口，
     // 旧 { active:true, currentWindow:true } 会命中插件自身页导致无法定位普通网页；
-    // 改为全量 active 查询 + 自身三页排除 + 聚焦普通窗口优先（选择顺序见下）。
+    // 改为全量 active 查询 + 自身工具页（页面身份）排除 + 聚焦普通窗口优先。
     let actives = [];
     try {
       if (typeof chrome?.tabs?.query === "function") {
@@ -2038,42 +2040,35 @@ export async function bootShell(root) {
     } catch {
       actives = [];
     }
-    const isSelfPage = (t) => OWN_PAGE_RE.test(String(t?.url || t?.pendingUrl || ""));
-    const candidates = actives.filter((t) => t && t.id != null && !isSelfPage(t));
-    let activeTab = null;
-    if (candidates.length) {
-      // 候选选择顺序：① 非自身页且 focused 的普通窗口激活标签；
-      // ② 任意 focused 窗口的非自身激活标签（近似「最近聚焦」）；
-      // ③ 第一个非自身激活标签。不新增 windows 事件监听器。
-      let winsInfo = null;
-      try {
-        if (typeof chrome?.windows?.getAll === "function") {
-          winsInfo = await chrome.windows.getAll({ populate: false });
-        }
-      } catch {
-        winsInfo = null;
+    let winsInfo = null;
+    try {
+      if (typeof chrome?.windows?.getAll === "function") {
+        winsInfo = await chrome.windows.getAll({ populate: false });
       }
-      const winById = new Map((winsInfo || []).map((w) => [w.id, w]));
-      const winOf = (t) => winById.get(t.windowId);
-      const focusedNormal = (t) => {
-        const w = winOf(t);
-        return !!w && w.focused && (w.type ? w.type === "normal" : true);
-      };
-      const focusedAny = (t) => {
-        const w = winOf(t);
-        return !!w && !!w.focused;
-      };
-      activeTab = candidates.find(focusedNormal) || candidates.find(focusedAny) || candidates[0];
+    } catch {
+      winsInfo = null;
     }
+    // 仅在 active 无真实网页时才做全量查询（降级路径），常规定位不额外扫全部标签。
+    const activePick = locateOp.chooseLocateTarget({ actives, allTabs: [], windows: winsInfo });
+    let allTabs = [];
+    if (!activePick.tab && typeof chrome?.tabs?.query === "function") {
+      try {
+        allTabs = (await perfTabsQuery({})) || [];
+      } catch {
+        allTabs = [];
+      }
+    }
+    const picked = locateOp.chooseLocateTarget({ actives, allTabs, windows: winsInfo });
+    const activeTab = picked.tab;
     const activeId = activeTab && activeTab.id != null ? activeTab.id : null;
-    // P0-1：有激活标签但唯一激活页是插件自身页（独立窗/PiP 常态）→
-    // 提示先点击要定位的网页，不误报「内部页不在书签树」。
-    if (!activeTab && actives.length) {
-      toast("当前激活的是 TabHarbor 自身页，请先点击要定位的网页");
-      return;
-    }
     if (activeId == null) {
-      toast("无法获取当前激活标签（无浏览器权限或无活动标签）");
+      // P0-1：有打开页但全是插件自身页（独立窗/PiP 常态）→ 提示先打开要定位的网页，
+      // 不误报「内部页不在书签树」；连标签都没有时给出权限/无活动标签的可读原因。
+      if (picked.reason === "only-tool-pages") {
+        toast("当前打开的标签都是 TabHarbor 自身页，请先点击要定位的网页");
+      } else {
+        toast("无法获取当前激活标签（无浏览器权限或无活动标签）");
+      }
       return;
     }
     // tabId-only 反查；未命中先同步真实窗口/标签快照（含未配对窗口配对）再二次反查。
@@ -2131,7 +2126,12 @@ export async function bootShell(root) {
     }
     el.scrollIntoView({ block: "center" });
     flashLocateHighlight(viewBody, el);
-    toast("已定位当前激活标签");
+    // 降级路径要说明「为什么不是当前激活页」，避免用户以为定位错位。
+    toast(
+      picked.reason === "recent-fallback"
+        ? "已定位最近访问的网页（当前激活的是插件自身页）"
+        : "已定位当前激活标签"
+    );
   };
   // P0-2（TH-PLAN-2026-12-02-02）：过滤视图变化后重对齐选中态——
   // 原选中叶子被 openOnly/搜索隐藏时不保留幽灵选中，落到首个可见叶子或清空。
@@ -2525,10 +2525,12 @@ export async function bootShell(root) {
       }
     } else if (act === "home") {
       // 2026-12-02 新增需求：按当前树选中位置解析目标窗口，把主页标签加入该窗口。
-      const topWin = homepage.resolveHomeTargetWindow(m, host.view.selectedId);
+      // O1（2026-12-02 复核）：无选中/节点已删时回退第一个模型窗口（不必先选再点）；
+      // 模型为空才新建一个窗口节点，随后仍由 addTabToContainer 的离线建窗路径兜底。
+      let topWin = homepage.resolveHomeTargetWindow(m, host.view.selectedId);
       if (!topWin) {
-        toast("请先选中一个窗口、分组或标签，再添加主页");
-        return;
+        topWin = addWindow(m, DEFAULT_WINDOW_TITLE, undefined, undefined);
+        await store.saveModel(m);
       }
       await addTabToContainer(topWin.id);
     } else if (act === "fullscreen") {

@@ -18,14 +18,18 @@ export const HOME_PAGE_PATH = "home/home.html";
 export const HOME_TITLE = "主页";
 
 // 2026-12-02 新增需求：快捷栏「主页」按钮的目标窗口解析（纯函数，便于 BDD 直测）。
-// 选中叶子/分组 → 其所属 L1 顶层窗口；选中窗口 → 自身；未选中/节点已不存在 → null。
-// 只解析模型归属，不读写真实浏览器窗口句柄（离线窗口由 addTabToContainer 统一兜底建窗）。
+// 选中叶子/分组 → 其所属 L1 顶层窗口；选中窗口 → 自身。
+// O1（2026-12-02 复核）：未选中或选中节点已删除 → 回退第一个模型窗口（用户不必先选再点）；
+// 模型没有任何窗口才返回 null，由 addTabToContainer 走离线窗口新建兜底。
+// 只解析模型归属，不读写真实浏览器窗口句柄。
 export function resolveHomeTargetWindow(m, selectedId) {
-  if (!m || selectedId == null) return null;
+  if (!m) return null;
+  const firstWindow = Array.isArray(m.windows) && m.windows.length ? m.windows[0] : null;
+  if (selectedId == null) return firstWindow;
   const node = findNode(m, selectedId);
-  if (!node) return null;
+  if (!node) return firstWindow;
   if (node.kind === "window") return node;
-  return topWindowOf(m, selectedId);
+  return topWindowOf(m, selectedId) || firstWindow;
 }
 
 // 内置搜索引擎（Q2）：%s 在查询时被 encodeURIComponent 后的关键词替换。

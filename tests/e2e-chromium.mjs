@@ -123,10 +123,32 @@ try {
   const openOnlyPressed = await win.getAttribute("#btnOpenOnly", "aria-pressed");
   assert.equal(openOnlyPressed, "false", `openOnly 初始态异常: ${openOnlyPressed}`);
 
-  // 2026-12-02 复核（新增需求）：主页按钮接线——未选中节点时给出可读提示，不静默。
+  // 2026-12-02 复核（新增需求）：主页按钮接线——点击即有可见反馈，不静默。
+  // O1（ecf9a62 复核）后口径：无选中不再拦提示，直接回退第一个模型窗口建主页标签。
+  const leavesBeforeHome = await win.locator("#spBody .leaf").count();
   await win.click("#btnHome");
+  await win.waitForTimeout(1200);
   const homeToast = await win.textContent("#toast");
-  assert.ok(/请先选中/.test(homeToast || ""), `主页按钮未接线: ${homeToast}`);
+  assert.ok(/主页/.test(homeToast || ""), `主页按钮未接线: ${homeToast}`);
+  const leavesAfterHome = await win.locator("#spBody .leaf").count();
+  assert.ok(
+    leavesAfterHome >= leavesBeforeHome,
+    `主页按钮应新增标签而非删除: ${leavesBeforeHome} -> ${leavesAfterHome}`
+  );
+  // 主页按钮会真实新建标签页并写入模型——后续断言基于播种样例，故恢复一次播种状态。
+  await win.evaluate((data) => {
+    return chrome.storage.local.set({
+      windows: data.windows,
+      groups: data.groups,
+      tabs: data.tabs,
+      settings: data.settings,
+      trash: data.trash,
+    });
+  }, SAMPLE);
+  await win.waitForFunction(
+    () => document.querySelectorAll('.node[data-kind="window"]').length >= 2,
+    { timeout: 10000 }
+  );
 
   // 2026-11-24 行内按钮审计：反馈入口在页脚 #btnGuide 右侧（侧边栏/独立窗口）
   assert.ok(await win.isVisible("#footer #btnFeedback"), "页脚 GitHub 反馈锚点缺失");

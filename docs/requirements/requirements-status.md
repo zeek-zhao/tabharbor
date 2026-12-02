@@ -523,3 +523,16 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | O4 | 全屏占位 | 两宿主 `disabled` + title 注明待实现，共享分发保留可读 toast | 已实现（BDD） |
 
 证据：`npm test` 508/508（496→508，`features/56_2026_12_02_three_host_copy_home.feature` +12）；`npm run test:e2e` PASS（快捷栏新序 + 主页按钮接线）；constraints/compliance/committer/contrast/format:check 全绿。限制：PiP 内文档失焦时 `execCommand` 兜底同样失败，如实提示聚焦；树内一键粘贴未做。
+
+## 34. 2026-12-02 第四批：定位候选兜底、主页回退与标签悬浮（`ecf9a62` 复核）
+
+| 编号 | 项 | 落地内容 | 状态 |
+| --- | --- | --- | --- |
+| 2.3-a | 定位候选降级 | 新增 `core/locate.js#chooseLocateTarget`：active 全是自身工具页时不再放弃，改取全部打开标签中 `lastAccessed` 最大的真实网页（`reason=recent-fallback`）；仅降级路径才做全量查询 | 已实现（BDD + 真机） |
+| 2.3-b | 定位排除口径 | 排除改为「页面身份」——`isOwnToolPage(url)` 只排除 `window/home/sidebar` 三页；不按窗口排除，工具窗口内的真实网页仍是候选；shell 内联正则与候选排序删除 | 已实现（BDD） |
+| O1 | 主页无选中回退 | `resolveHomeTargetWindow` 未选中/节点已删 → `m.windows[0]`；模型为空 → `null`，由 `runToolAction("home")` 先建窗口节点再走 `addTabToContainer` 离线建窗兜底；删除「请先选中」拦截提示 | 已实现（BDD + E2E + 真机） |
+| O9 | 标签悬浮信息 | 新增 `render.leafTooltip(t)`：`标题\n完整 URL`（不截断）；无网址显示「待导航标签，暂无网址」；`.leaf` 行输出 `title`（`escapeHtml` 转义）；三端共用 `leafRow` 单一实现 | 已实现（BDD + 真机） |
+| O2 | PiP 刷新时效 | 实测 Document PiP 随 opener 关闭而关闭，「PiP 单独存活」不成立，保留 `pipRefresh` 桥接，不新增独立 `chrome.storage.onChanged` 订阅（避免双刷） | 已核验（真机） |
+| O6 | 侧边栏宽度矩阵 | 280/320/360/480/640/720px 六档实测：页面级横向溢出均 0；280/320px 快捷栏自身横向滚动 64/24px（`overflow-x:auto`，可滚动不裁剪），360px 起铺满 | 已核验（真机） |
+
+证据：`npm test` 517/517（508→517，`features/57_2026_12_02_locate_fallback_tooltip.feature` +9）；`npm run test:e2e` PASS；constraints/compliance/committer/contrast/format:check 全绿。限制：O3 天气定位需有系统定位服务的真实桌面环境签核；O4 网易云 `type=4` 队列真实播放待人工听感核验；O7/O8 未做。

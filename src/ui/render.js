@@ -276,13 +276,27 @@ function leafRow(t, opts) {
   // 叶子操作包入 .row-ops 右对齐；关闭态无关闭按钮。
   // 2026-11-27 P0：垃圾桶放最右，为删除到回收站唯一行内入口。
   // P0-2（2026-12-01）：星标放最左（状态切换优先于操作）。
-  return `<div class="leaf${open ? " open" : ""}${sel}${dim}" data-id="${t.id}" data-kind="leaf" draggable="true">${prefix}<span class="title">${escapeHtml(showTitle)}</span>${link}${note}<span class="row-ops">${starBtn}${closeBtn}${copyBtn}${renameBtn}${trashBtn}</span></div>`;
+  // O9（2026-12-02 复核）：行级悬浮提示——标题 + 完整 URL（链接显隐关闭时也能看到完整地址）。
+  return `<div class="leaf${open ? " open" : ""}${sel}${dim}" data-id="${t.id}" data-kind="leaf" draggable="true" title="${escapeHtml(leafTooltip(t))}">${prefix}<span class="title">${escapeHtml(showTitle)}</span>${link}${note}<span class="row-ops">${starBtn}${closeBtn}${copyBtn}${renameBtn}${trashBtn}</span></div>`;
 }
 
 // FR-008：短链接——去协议头，超长截断
 function shortUrl(u) {
   const s = String(u).replace(/^https?:\/\//, "");
   return s.length > 24 ? `${s.slice(0, 24)}…` : s;
+}
+
+/**
+ * O9（2026-12-02 复核）：标签行悬浮信息——原生 title 展示「标题 + 完整 URL」。
+ * 链接显隐关闭（linkShow=false）时行内看不到地址，靠悬浮补全；网址不截断（与行内短链接不同）。
+ * 无网址（待导航叶子）显示「待导航标签，暂无网址」，不展示空白。
+ * 三端（侧边栏 / 独立窗 / PiP）都经 leafRow 渲染，故只有这一份实现。
+ */
+export function leafTooltip(t) {
+  const title = String((t && t.title) || "").trim();
+  const url = String((t && t.url) || "").trim();
+  const tail = url || "待导航标签，暂无网址";
+  return title && title !== url ? `${title}\n${tail}` : tail;
 }
 
 export function escapeHtml(s) {
