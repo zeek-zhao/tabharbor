@@ -1398,7 +1398,9 @@ async function requestNeteaseQueue() {
   // parseMusicEmbed 返回值不含歌单 id 字段，旧守卫恒失败（按钮点不通）。
   const od = raw ? parseNeteaseOutchain(raw) : null;
   if (!od || od.type !== "4" || !od.id) {
-    say("请先填入网易云 outchain 歌单链接（outchain/player?type=4&id=…）");
+    // 2026-12-02 提示词：用户通常直接粘分享链接（playlist?id=… 或 #/playlist?id=…），
+    // 解析器已兼容，提示语也要给出这种写法，不能只认 outchain。
+    say("请先填入网易云歌单链接（playlist?id=… 或 outchain/player?type=4&id=…）");
     return;
   }
   const perms = chromeApi?.permissions;

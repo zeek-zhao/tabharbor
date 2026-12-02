@@ -545,3 +545,16 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | O11 | 定位高亮文字可读性 | 高亮仍只加 `--accent` 描边与 `--accent-bg` 呼吸背景，不改行内文字色；实测深色 9.26:1、浅色 11.69:1（均远超 4.5），深浅主题截图无压盖；新增不变量断言：高亮块不得出现 `color:`、对比度门禁必须覆盖 `fg1`/`accent-bg` | 已核验（真机 + BDD 锁定） |
 
 证据：`npm test` 523/523（517→523，`features/58_2026_12_02_newtab_detect_highlight.feature` +6）；真机：有主页标签时「接管生效」、关闭后「接管未生效」；constraints/compliance/contrast/format:check 全绿。
+
+## 36. 2026-12-02 第六批：置顶小窗定位根治 + 存量问题闭环（2026-12-02 提示词）
+
+| 编号 | 项 | 落地内容 | 状态 |
+| --- | --- | --- | --- |
+| P1 | PiP 定位根治 | `chooseLocateTarget` 增 `preferActive`；PiP 传 `false` → 放弃 active，全量真实网页按 `lastAccessed` 倒序取最近一条；排除插件工具页 + 空白页 + 无 tabId 项；侧边栏/独立窗保持 active 优先，文案区分依据 | 已实现（BDD + 真机） |
+| P2 | 高亮文字色 | 高亮块显式 `color: var(--fg1)`：深色近白 / 浅色近黑，token 驱动不硬编码；实测 9.26:1 / 11.69:1 | 已实现（BDD + 真机） |
+| P3 | 开关启动态同步 | 抽出唯一入口 `syncQuickbarToggles()`，在启动收尾、新宿主创建、面板填充、设置变更四处调用；修复「开启后刷新，过滤生效但按钮显示为关」 | 已实现（BDD + 真机） |
+| P4 | 网易云分享链接 | `parseNeteaseOutchain` 支持 `/playlist?id=`、`#/playlist?id=`、`/song?id=`、`/playlist/<id>`；`playlist`→type 4、`song`→type 2；歌手页/站外仍拒绝 | 已实现（BDD + 真数据） |
+| P5 | 网易云封面协议 | 新增 `normalizeCoverUrl`：协议相对补全、明文协议升级、安全协议不动；曲目与歌单封面共用，修复扩展页封面被混合内容拦截 | 已实现（BDD + 真数据） |
+| P6 | 折叠/展开性能 | 真机测量：折叠只重建目标 `.node-children`，`#spBody` 顶层节点零替换（`replacedTopLevelNodes: 0`），三端同源 | 已核验（真机） |
+
+证据：`npm test` 536/536（528→536，`features/59` + `features/60`）；`npm run test:e2e` PASS；constraints/compliance/contrast/format:check 全绿。真数据：`playlist?id=971200264` → 名称「先空着」/3 首/封面 https/首曲 257s（fee=0 免费曲）。限制：音乐音频播放需真实浏览器授予可选主机权限，待人工听感签核；Document PiP 内 `chrome.tabs` 无法被 Playwright 读取，PiP 证据取自 DOM。

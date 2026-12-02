@@ -2049,17 +2049,32 @@ export async function bootShell(root) {
     } catch {
       winsInfo = null;
     }
-    // 仅在 active 无真实网页时才做全量查询（降级路径），常规定位不额外扫全部标签。
-    const activePick = locateOp.chooseLocateTarget({ actives, allTabs: [], windows: winsInfo });
+    // 2026-12-02 提示词：置顶小窗（Document PiP）会抢焦点，active 结果与用户「最近在看的
+    // 网页」无关，故 PiP 直接放弃 active，改为全量真实网页按 lastAccessed 倒序取最近一条；
+    // 侧边栏 / 独立窗仍走「active 优先，无真实页再降级」。
+    const pipMode = !!(host && host.isPip);
+    const activePick = locateOp.chooseLocateTarget({
+      actives,
+      allTabs: [],
+      windows: winsInfo,
+      preferActive: !pipMode,
+    });
     let allTabs = [];
-    if (!activePick.tab && typeof chrome?.tabs?.query === "function") {
-      try {
-        allTabs = (await perfTabsQuery({})) || [];
-      } catch {
-        allTabs = [];
+    if (pipMode || !activePick.tab) {
+      if (typeof chrome?.tabs?.query === "function") {
+        try {
+          allTabs = (await perfTabsQuery({})) || [];
+        } catch {
+          allTabs = [];
+        }
       }
     }
-    const picked = locateOp.chooseLocateTarget({ actives, allTabs, windows: winsInfo });
+    const picked = locateOp.chooseLocateTarget({
+      actives,
+      allTabs,
+      windows: winsInfo,
+      preferActive: !pipMode,
+    });
     const activeTab = picked.tab;
     const activeId = activeTab && activeTab.id != null ? activeTab.id : null;
     if (activeId == null) {
@@ -2127,11 +2142,14 @@ export async function bootShell(root) {
     }
     el.scrollIntoView({ block: "center" });
     flashLocateHighlight(viewBody, el);
-    // 降级路径要说明「为什么不是当前激活页」，避免用户以为定位错位。
+    // 降级路径要说明「为什么不是当前激活页」，避免用户以为定位错位；
+    // PiP 走专属兜底（不依赖 active），文案也要说清依据。
     toast(
-      picked.reason === "recent-fallback"
-        ? "已定位最近访问的网页（当前激活的是插件自身页）"
-        : "已定位当前激活标签"
+      picked.reason !== "recent-fallback"
+        ? "已定位当前激活标签"
+        : pipMode
+          ? "已定位最近访问的网页（置顶小窗不依赖当前激活页）"
+          : "已定位最近访问的网页（当前激活的是插件自身页）"
     );
   };
   // P0-2（TH-PLAN-2026-12-02-02）：过滤视图变化后重对齐选中态——
@@ -2257,6 +2275,13 @@ export async function bootShell(root) {
       btn.classList.toggle("active", background);
       btn.title = background ? "后台打开：开（点击切回前台）" : "后台打开：关（点击切到后台）";
     }
+  };
+  // O12（2026-12-02 提示词）：「只看已打开」「前后台打开」两枚快捷栏开关的**唯一**同步入口。
+  // 此前只在「设置变更」与「打开设置弹窗」时同步，启动/新宿主创建时不调用 →
+  // 设置已持久化、过滤也生效，但按钮仍显示 HTML 默认态（看起来像开关没生效）。
+  const syncQuickbarToggles = () => {
+    syncOpenOnlyButtons();
+    syncOpenModeButtons();
   };
   // P0-2（2026-12-02 审计）：手动刷新同步——把启动时的快照同步流程提炼为可随时触发的动作。
   // 查询真实窗口与打开标签 → 快照同步 → 有变更则保存模型并刷新主宿主与 PiP 视图；
@@ -2571,15 +2596,8 @@ export async function bootShell(root) {
     renderKeyTables(host, { editable: false });
     const gb = host.doc.querySelector("#guideBody");
     if (gb && !gb.childElementCount) gb.innerHTML = GUIDE_HTML;
-    // D4（2026-12-01 固化任务）：宿主创建/面板填充时同步「只看已打开」按钮初始态。
-    const ooBtn = host.doc.querySelector("#btnOpenOnly");
-    if (ooBtn) {
-      const on = !!(settings && settings.openOnly);
-      ooBtn.setAttribute("aria-pressed", on ? "true" : "false");
-      ooBtn.classList.toggle("active", on);
-    }
-    // P0-2（2026-12-02 审计）：宿主创建/面板填充时同步「前后台打开」按钮初始态。
-    syncOpenModeButtons();
+    // D4 / O12：面板填充时同步两枚快捷栏开关（与启动、设置变更共用同一入口）。
+    syncQuickbarToggles();
   };
 
   const createShellController = (host, opts = {}) => {
@@ -2625,6 +2643,8 @@ export async function bootShell(root) {
       fillStaticPanels(host);
     };
     host.render = renderView; // 供 locateActiveTab(host) 在 PiP 宿主内刷新选中/滚动
+    // O12：新宿主（PiP）创建时同步两枚快捷栏开关，避免小窗里显示默认态。
+    syncQuickbarToggles();
     // 合并审计 P0-1：PiP 弹窗/面板复用主页面同一套宿主化绑定，
     // 使设置分类、外观/复制选项、开关、回收站、编辑/新建、备份/导入导出在 PiP 内全部可用。
     bindEditNewModals(host);
@@ -3711,6 +3731,10 @@ export async function bootShell(root) {
       }
     }
   });
+  // O12（2026-12-02 提示词）：启动收尾同步两枚快捷栏开关的真实状态——
+  // 设置已持久化时按钮必须显示为「开」，否则用户会认为开关没生效。
+  // 放在此处而非首屏 render 后：同步函数定义在 bootShell 后半段，提前调用会踩 TDZ。
+  syncQuickbarToggles();
   return m;
 }
 

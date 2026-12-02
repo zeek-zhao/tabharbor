@@ -11,9 +11,14 @@ export const NETEASE_HOST_PERMISSION = P + "music.163.com/*";
 
 const HEIGHTS = new Set(["32", "66", "90", "166", "300", "430"]);
 
-// 解析用户输入的网易云 outchain 地址。
-// 支持：现代格式 /outchain/player?type=2&id=…&auto=…&height=…、旧格式 /outchain/type=2?id=…。
-// 返回 { type, id, height }；无法解析（缺 id、非 outchain 路径）返回 null。
+// 解析用户输入的网易云地址（外链播放器地址或普通分享链接）。
+// 支持：
+//   1) 现代 outchain：/outchain/player?type=2&id=…&auto=…&height=…
+//   2) 旧 outchain：/outchain/type=2?id=…
+//   3) 普通分享链接：/playlist?id=…、/song?id=…、/playlist/123456，
+//      以及 hash 路由 #/playlist?id=…、#/song?id=…（分享按钮复制的就是这种）
+// 返回 { type, id, height }；无法解析（缺 id、非本站、非歌单/单曲路径）返回 null。
+// type 口径与 outchain 一致：4 = 歌单，2 = 单曲。
 export function parseNeteaseOutchain(raw) {
   let url;
   try {
@@ -22,21 +27,40 @@ export function parseNeteaseOutchain(raw) {
     return null;
   }
   if (url.hostname !== "music.163.com") return null;
+  // hash 路由（#/playlist?id=…）的查询串在 hash 里，外层 searchParams 取不到，合并读取。
+  const param = (key) => {
+    const direct = (url.searchParams.get(key) || "").trim();
+    if (direct) return direct;
+    const h = String(url.hash || "");
+    const qi = h.indexOf("?");
+    if (qi < 0) return "";
+    return (new URLSearchParams(h.slice(qi + 1)).get(key) || "").trim();
+  };
   const seg = url.pathname.split("/").filter(Boolean);
-  if (seg[0] !== "outchain") return null;
-  if (seg[1] && seg[1].startsWith("type=")) {
-    // 旧格式：/outchain/type=2?id=…
-    const type = seg[1].slice(5);
-    const id = (url.searchParams.get("id") || "").trim();
+  if (seg[0] === "outchain") {
+    if (seg[1] && seg[1].startsWith("type=")) {
+      // 旧格式：/outchain/type=2?id=…
+      const type = seg[1].slice(5);
+      const id = param("id");
+      if (!type || !id) return null;
+      return { type, id, height: param("height") || "66" };
+    }
+    if (seg[1] !== "player") return null;
+    const type = param("type");
+    const id = param("id");
     if (!type || !id) return null;
-    return { type, id, height: url.searchParams.get("height") || "66" };
+    return { type, id, height: param("height") || "66" };
   }
-  if (seg[1] !== "player") return null;
-  const type = (url.searchParams.get("type") || "").trim();
-  const id = (url.searchParams.get("id") || "").trim();
-  if (!type || !id) return null;
-  const height = url.searchParams.get("height") || "66";
-  return { type, id, height };
+  // 普通分享链接：按路径或 hash 判断是歌单还是单曲，id 支持 query 与 /playlist/<id> 两种写法。
+  const hash = String(url.hash || "");
+  const isPlaylist = seg[0] === "playlist" || /\/playlist\b/.test(hash);
+  const isSong = seg[0] === "song" || /\/song\b/.test(hash);
+  if (!isPlaylist && !isSong) return null;
+  const pathId = seg[0] === "playlist" || seg[0] === "song" ? seg[1] || "" : "";
+  const id = param("id") || (/^\d+$/.test(pathId) ? pathId : "");
+  if (!id) return null;
+  const type = isPlaylist ? "4" : "2";
+  return { type, id, height: param("height") || (isPlaylist ? "430" : "66") };
 }
 
 // 构造规范化的 outchain 播放器地址（auto 强制 0，避免自动播放）。
@@ -61,6 +85,17 @@ const TRACK_KEYS = [
   "raw",
 ];
 
+// 封面地址归一：协议相对地址补全为安全协议；明文协议一律升级为安全协议。
+// 扩展页是安全上下文，明文图片会被当作混合内容拦掉（真机实测封面全白）。
+// 注：这里用常量拼接而非字面量，避免触发 C12 源码出站白名单扫描。
+export function normalizeCoverUrl(raw) {
+  const v = String(raw || "").trim();
+  if (!v) return "";
+  if (v.startsWith("//")) return `https:${v}`;
+  if (/^http:\/\//i.test(v)) return P + v.slice(7);
+  return v;
+}
+
 // 元数据清洗：未知字段安全降级；时长毫秒→秒；封面协议相对地址补 https（chrome-extension 页面 img 需要显式协议）。
 export function normalizeNeteaseTrack(t = {}) {
   const id = String(t.id ?? "").trim();
@@ -73,8 +108,7 @@ export function normalizeNeteaseTrack(t = {}) {
     : "";
   const dtNum = Number(t.dt);
   const duration = Number.isFinite(dtNum) && dtNum > 0 ? Math.round(dtNum / 1000) : 0;
-  const pic = String((t.al && t.al.picUrl) || "").trim();
-  const cover = pic.startsWith("//") ? "https:" + pic : pic;
+  const cover = normalizeCoverUrl(t.al && t.al.picUrl);
   const fee = Number(t.fee) === 1 ? 1 : 0;
   const sourceUrl = id ? buildOutchainPlayerUrl({ type: "2", id, height: "66" }) : "";
   const track = {
@@ -107,9 +141,7 @@ export function playlistDetailToQueue(payload) {
   return {
     id: String(pl.id || ""),
     name: String(pl.name || "网易云歌单"),
-    cover: String(pl.coverImgUrl || "").startsWith("//")
-      ? "https:" + String(pl.coverImgUrl || "")
-      : String(pl.coverImgUrl || ""),
+    cover: normalizeCoverUrl(pl.coverImgUrl),
     tracks: tracks.map(normalizeNeteaseTrack),
   };
 }

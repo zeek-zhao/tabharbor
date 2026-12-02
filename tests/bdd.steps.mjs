@@ -10266,18 +10266,296 @@ step("那么", "接管判定优先返回激活的主页标签", () => {
   if (!r.tab || r.tab.id !== 8) throw new Error("多个主页标签应优先激活页");
 });
 
-step("那么", "高亮不改行内文字色", () => {
+step("那么", "高亮文字色随主题自适应", () => {
   const css = fs.readFileSync(path.join(REPO_ROOT, "src/assets/m2.css"), "utf8");
   const i = css.indexOf(".leaf.locate-highlight");
-  const seg = css.slice(i, i + 900);
+  const seg = css.slice(i, i + 1100);
   if (!seg.includes("outline: 2px solid var(--accent)"))
     throw new Error("高亮应以 accent 描边表达，不改布局");
-  if (/(^|[^-])color:/.test(seg))
-    throw new Error("高亮不应另设文字色（与选中态叠加易压盖，对比度由 token 保证）");
+  // O11（2026-12-02 提示词）：深色主题白字、浅色主题黑字 —— 用 --fg1 token 表达，
+  // 禁止硬编码具体颜色（否则换主题就失效）。
+  if (!/color:\s*var\(--fg1\)/.test(seg))
+    throw new Error("高亮态应显式声明 color: var(--fg1)（随主题自适应黑白字）");
+  if (/#[0-9a-f]{3,6}\b/i.test(seg)) throw new Error("高亮态文字色不应硬编码颜色值");
 });
 
 step("那么", "对比度门禁覆盖 fg1 与 accent-bg 组合", () => {
   const gate = fs.readFileSync(path.join(REPO_ROOT, "tools/contrast-check.mjs"), "utf8");
   if (!/"fg1",\s*"accent-bg",\s*4\.5/.test(gate))
     throw new Error("对比度门禁应覆盖「文字 fg1 / 背景 accent-bg」组合（选中态与定位高亮共用）");
+});
+
+// ===== 2026-12-02 提示词：置顶小窗定位根治 =====
+// 现象：PiP 里点定位，命中插件自身页 / 命中"当前激活"而非用户最近在看的网页。
+// 根因：PiP 窗口会抢焦点，active 结果与用户意图无关；旧实现把 active 当第一依据。
+// 口径：PiP 放弃 active，全量真实网页按 lastAccessed 倒序取最近一条；侧边栏/独立窗保持 active 优先。
+const PIP_TABS = () => [
+  {
+    id: 1,
+    windowId: 10,
+    url: "chrome-extension://tabharbor-self/window/window.html",
+    active: true,
+    lastAccessed: 990,
+  },
+  { id: 2, windowId: 20, url: "https://example.com/active-page", active: true, lastAccessed: 300 },
+  { id: 3, windowId: 30, url: "https://example.com/recent-page", active: false, lastAccessed: 900 },
+];
+
+step("假如", "快照含一个真实激活页与一个更近访问的网页", () => {
+  ctx.pipSnapshot = {
+    actives: PIP_TABS().filter((t) => t.active),
+    allTabs: PIP_TABS(),
+    windows: [
+      { id: 10, focused: true, type: "normal" },
+      { id: 20, focused: false, type: "normal" },
+      { id: 30, focused: false, type: "normal" },
+    ],
+  };
+});
+
+step("那么", "PiP 模式选中最近访问的网页而非激活页", () => {
+  const r = locate.chooseLocateTarget({ ...ctx.pipSnapshot, preferActive: false });
+  if (!r.tab || r.tab.id !== 3)
+    throw new Error(`PiP 应选 lastAccessed 最大的真实网页 3，实际 ${r.tab && r.tab.id}`);
+  if (r.reason !== "recent-fallback") throw new Error(`原因应为 recent-fallback，实际 ${r.reason}`);
+});
+
+step("那么", "主宿主模式仍选中激活页", () => {
+  const r = locate.chooseLocateTarget({ ...ctx.pipSnapshot, preferActive: true });
+  if (!r.tab || r.tab.id !== 2)
+    throw new Error(`侧边栏/独立窗应保持 active 优先（页 2），实际 ${r.tab && r.tab.id}`);
+  if (r.reason !== "active") throw new Error(`原因应为 active，实际 ${r.reason}`);
+});
+
+step("假如", "全量快照里最近访问的是插件工具页", () => {
+  ctx.pipSnapshot = {
+    actives: [
+      {
+        id: 1,
+        windowId: 10,
+        url: "chrome-extension://tabharbor-self/window/window.html",
+        active: true,
+        lastAccessed: 999,
+      },
+    ],
+    allTabs: [
+      {
+        id: 1,
+        windowId: 10,
+        url: "chrome-extension://tabharbor-self/window/window.html",
+        active: true,
+        lastAccessed: 999,
+      },
+      {
+        id: 4,
+        windowId: 10,
+        url: "chrome-extension://tabharbor-self/home/home.html",
+        lastAccessed: 980,
+      },
+      { id: 5, windowId: 20, url: "https://example.com/older-real", lastAccessed: 200 },
+    ],
+    windows: [
+      { id: 10, focused: true, type: "normal" },
+      { id: 20, focused: false, type: "normal" },
+    ],
+  };
+});
+
+step("那么", "PiP 模式跳过工具页选真实网页", () => {
+  const r = locate.chooseLocateTarget({ ...ctx.pipSnapshot, preferActive: false });
+  if (!r.tab || r.tab.id !== 5)
+    throw new Error(`应跳过工具页选真实网页 5，实际 ${r.tab && r.tab.id}`);
+  if (r.skippedSelfPages < 2) throw new Error(`应统计跳过的工具页数，实际 ${r.skippedSelfPages}`);
+});
+
+step("假如", "全量快照只有插件工具页", () => {
+  ctx.pipSnapshot = {
+    actives: [
+      {
+        id: 1,
+        windowId: 10,
+        url: "chrome-extension://tabharbor-self/window/window.html",
+        active: true,
+      },
+    ],
+    allTabs: [
+      {
+        id: 1,
+        windowId: 10,
+        url: "chrome-extension://tabharbor-self/window/window.html",
+        active: true,
+      },
+      { id: 2, windowId: 10, url: "chrome-extension://tabharbor-self/sidebar/sidebar.html" },
+    ],
+    windows: [{ id: 10, focused: true, type: "normal" }],
+  };
+});
+
+step("那么", "PiP 模式无候选并给出仅工具页原因", () => {
+  const r = locate.chooseLocateTarget({ ...ctx.pipSnapshot, preferActive: false });
+  if (r.tab !== null) throw new Error("只有工具页时不得产出候选（禁止定位到 PiP 自身）");
+  if (r.reason !== "only-tool-pages") throw new Error(`原因应为 only-tool-pages，实际 ${r.reason}`);
+});
+
+step("假如", "定位源码已加载", () => {
+  ctx.pipLocateShell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+});
+
+step("那么", "PiP 宿主按 isPip 关闭 active 优先", () => {
+  const i = ctx.pipLocateShell.indexOf("const locateActiveTab = async");
+  const seg = ctx.pipLocateShell.slice(i, i + 2600);
+  if (!seg.includes("host && host.isPip")) throw new Error("定位应按宿主 isPip 区分口径");
+  if (!seg.includes("preferActive: !pipMode"))
+    throw new Error("PiP 应传 preferActive: false（放弃 active 依据）");
+});
+
+step("那么", "PiP 宿主始终查询全部标签", () => {
+  const i = ctx.pipLocateShell.indexOf("const locateActiveTab = async");
+  const seg = ctx.pipLocateShell.slice(i, i + 2600);
+  if (!/if \(pipMode \|\| !activePick\.tab\)/.test(seg))
+    throw new Error("PiP 模式应无条件做全量标签查询");
+  if (!seg.includes("perfTabsQuery({})")) throw new Error("全量查询应走 perfTabsQuery({})");
+});
+
+step("那么", "PiP 降级文案说明不依赖激活页", () => {
+  if (!ctx.pipLocateShell.includes("置顶小窗不依赖当前激活页"))
+    throw new Error("PiP 降级定位应给出可读文案，说明依据是最近访问");
+});
+
+// ===== 2026-12-02 提示词：网易云分享链接 + 快捷栏开关启动同步 =====
+// 音乐：用户通常直接粘分享链接（playlist?id=… / #/playlist?id=…），旧解析器只认 outchain，
+// 导致「填了链接仍提示请填 outchain 链接」——功能看起来完全不可用。
+// 开关：openOnly/openTabMode 已持久化且过滤生效，但启动时不同步按钮态 → 看起来「开关不生效」。
+
+step("那么", "普通歌单链接解析为 type=4 并带歌单 id", () => {
+  const r = ctx.np.parseNeteaseOutchain("https://music.163.com/playlist?id=971200264");
+  if (!r || r.type !== "4" || r.id !== "971200264")
+    throw new Error(`普通歌单链接应解析为 type=4/id=971200264，实际 ${JSON.stringify(r)}`);
+});
+
+step("那么", "hash 路由歌单链接同样解析为 type=4", () => {
+  const r = ctx.np.parseNeteaseOutchain("https://music.163.com/#/playlist?id=971200264");
+  if (!r || r.type !== "4" || r.id !== "971200264")
+    throw new Error(`hash 路由歌单链接应可解析，实际 ${JSON.stringify(r)}`);
+});
+
+step("那么", "路径式歌单链接解析为 type=4", () => {
+  const r = ctx.np.parseNeteaseOutchain("https://music.163.com/playlist/971200264");
+  if (!r || r.type !== "4" || r.id !== "971200264")
+    throw new Error(`/playlist/<id> 路径应可解析，实际 ${JSON.stringify(r)}`);
+});
+
+step("那么", "单曲链接解析为 type=2", () => {
+  const r = ctx.np.parseNeteaseOutchain("https://music.163.com/song?id=27867073");
+  if (!r || r.type !== "2" || r.id !== "27867073")
+    throw new Error(`单曲链接应解析为 type=2，实际 ${JSON.stringify(r)}`);
+});
+
+step("那么", "hash 路由单曲链接解析为 type=2", () => {
+  const r = ctx.np.parseNeteaseOutchain("https://music.163.com/#/song?id=27867073");
+  if (!r || r.type !== "2" || r.id !== "27867073")
+    throw new Error(`hash 路由单曲链接应可解析，实际 ${JSON.stringify(r)}`);
+});
+
+step("那么", "歌手页与站外链接解析为空", () => {
+  if (ctx.np.parseNeteaseOutchain("https://music.163.com/artist?id=1") !== null)
+    throw new Error("歌手页不应被当成歌单/单曲");
+  if (ctx.np.parseNeteaseOutchain("https://example.com/playlist?id=1") !== null)
+    throw new Error("站外链接必须拒绝");
+});
+
+step("那么", "outchain 现代格式解析结果不变", () => {
+  const r = ctx.np.parseNeteaseOutchain(
+    "https://music.163.com/outchain/player?type=4&id=971200264&auto=0&height=430"
+  );
+  if (!r || r.type !== "4" || r.id !== "971200264" || r.height !== "430")
+    throw new Error(`outchain 现代格式解析回归：${JSON.stringify(r)}`);
+});
+
+step("那么", "outchain 旧格式解析结果不变", () => {
+  const r = ctx.np.parseNeteaseOutchain("https://music.163.com/outchain/type=2?id=33959524");
+  if (!r || r.type !== "2" || r.id !== "33959524")
+    throw new Error(`outchain 旧格式解析回归：${JSON.stringify(r)}`);
+});
+
+step("假如", "快捷栏开关源码已加载", () => {
+  ctx.toggleShell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+});
+
+step("那么", "启动收尾调用统一同步入口", () => {
+  const ret = ctx.toggleShell.indexOf("  return m;\n}");
+  if (ret < 0) throw new Error("缺 bootShell 返回点");
+  const call = ctx.toggleShell.lastIndexOf("syncQuickbarToggles();", ret);
+  if (call < 0) throw new Error("启动收尾未调用 syncQuickbarToggles（开关态不会恢复）");
+  if (call > ret) throw new Error("同步调用应在 return 之前");
+  // 必须晚于函数定义（避免 TDZ：定义在 bootShell 后半段）。
+  const def = ctx.toggleShell.indexOf("const syncQuickbarToggles = () => {");
+  if (def < 0) throw new Error("缺统一同步入口定义");
+  if (call < def) throw new Error("同步调用早于定义（会踩 TDZ，启动直接报错）");
+});
+
+step("那么", "新宿主创建时调用统一同步入口", () => {
+  const i = ctx.toggleShell.indexOf("host.render = renderView;");
+  if (i < 0) throw new Error("缺宿主 render 注入点");
+  const seg = ctx.toggleShell.slice(i, i + 400);
+  if (!seg.includes("syncQuickbarToggles()")) throw new Error("PiP 等新宿主创建时应同步开关态");
+});
+
+step("那么", "设置面板复用统一入口不再重复内联", () => {
+  const i = ctx.toggleShell.indexOf("const fillStaticPanels = (host) => {");
+  const seg = ctx.toggleShell.slice(i, i + 900);
+  if (!seg.includes("syncQuickbarToggles()")) throw new Error("面板填充应复用统一入口");
+  if (seg.includes('setAttribute("aria-pressed"'))
+    throw new Error("面板填充不应再内联设置 aria-pressed（与统一入口重复）");
+});
+
+step("那么", "打开叶子按 openTabMode 决定前后台", () => {
+  const i = ctx.toggleShell.indexOf("const openLeafById = async");
+  if (i < 0) throw new Error("缺 openLeafById");
+  const seg = ctx.toggleShell.slice(i, i + 2600);
+  if (!seg.includes('settings.openTabMode === "background"'))
+    throw new Error("打开动作未读取 openTabMode（开关会变成纯装饰）");
+  if (!seg.includes("configured")) throw new Error("打开动作应使用配置解析后的 open 方式");
+});
+
+step("那么", "http 封面升级为 https 且协议相对地址补全", () => {
+  // 扩展页是安全上下文，http 图片会被当混合内容拦掉（真机实测封面全白）。
+  if (
+    ctx.np.normalizeCoverUrl("http://p1.music.126.net/a.jpg") !== "https://p1.music.126.net/a.jpg"
+  )
+    throw new Error("http 封面应升级为 https");
+  if (ctx.np.normalizeCoverUrl("//p1.music.126.net/b.jpg") !== "https://p1.music.126.net/b.jpg")
+    throw new Error("协议相对封面应补 https");
+  if (
+    ctx.np.normalizeCoverUrl("https://p1.music.126.net/c.jpg") !== "https://p1.music.126.net/c.jpg"
+  )
+    throw new Error("https 封面不应被改写");
+  if (ctx.np.normalizeCoverUrl("") !== "") throw new Error("空封面应保持空串");
+  const t = ctx.np.normalizeNeteaseTrack({ id: 1, name: "x", al: { picUrl: "http://p/a.jpg" } });
+  if (!t.cover.startsWith("https://")) throw new Error("曲目封面应走同一归一函数");
+});
+
+step("假如", "全量快照里最新访问的是空白页", () => {
+  // 新开窗口的首个空白标签 lastAccessed 常常最新，会把定位带到空标签上。
+  ctx.pipSnapshot = {
+    actives: [{ id: 9, windowId: 10, url: "about:blank", active: true, lastAccessed: 999 }],
+    allTabs: [
+      { id: 9, windowId: 10, url: "about:blank", active: true, lastAccessed: 999 },
+      { id: 10, windowId: 20, url: "https://example.com/real-page", lastAccessed: 500 },
+    ],
+    windows: [
+      { id: 10, focused: true, type: "normal" },
+      { id: 20, focused: false, type: "normal" },
+    ],
+  };
+});
+
+step("那么", "定位跳过空白页选真实网页", () => {
+  const r = locate.chooseLocateTarget({ ...ctx.pipSnapshot, preferActive: false });
+  if (!r.tab || r.tab.id !== 10)
+    throw new Error(`应跳过空白页选真实网页 10，实际 ${r.tab && r.tab.id}`);
+  const r2 = locate.chooseLocateTarget({ ...ctx.pipSnapshot, preferActive: true });
+  if (!r2.tab || r2.tab.id !== 10) throw new Error("主宿主也不应把空白页当定位目标");
+  if (!locate.isBlankPage({ url: "about:blank" }) || !locate.isBlankPage({ url: "" }))
+    throw new Error("isBlankPage 应识别空地址与 about:blank");
 });
