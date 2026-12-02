@@ -53,7 +53,9 @@
 
 - `npm test`：**508/508 场景 PASS**（496 → 508，features/56 +12）。
 - `npm run test:e2e`：PASS（含快捷栏新序与主页按钮接线断言）。
+- 真机补充复核（Playwright + 真实 MV3 扩展）：快捷栏序 `locate,home,toggle-all,…`；选中叶子点主页 → 叶子数 1→2、toast「已新建标签并打开主页」；PiP 容器行复制 toast「已复制 1 条（整窗·Markdown）」；PiP 点容器名称折叠（`.node.collapsed`、子节点清空）再点展开；PiP 选中叶子 Ctrl+C toast「已复制 1 条（单标签·Markdown）」。
 - `npm run constraints`：0 命中；`npm run compliance`：0 命中；`npm run committer`：唯一提交人；`npm run contrast`：全达标；`format:check`：通过。
+- CI：run `46854318694`（head `0f34f42`）**一次通过**，`test` 与 `e2e` 双 job success。
 
 ## 5. 已知限制
 
