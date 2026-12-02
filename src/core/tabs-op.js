@@ -15,10 +15,13 @@ export function collectLeaves(m, nodeId) {
 }
 
 // FR-016：默认参数直出（settings.copyContent both/url × copyFormat md/txt）
+// O3（2026-12-02 复核）：无 URL 的离线叶子不进入复制文本——整组/整窗复制跳过空链接，
+// 避免把 "undefined"/空行写进剪贴板；单叶子无 URL 由壳层提前提示「不可复制链接」。
 export function formatCopy(m, nodeId, settings) {
   const content = settings && settings.copyContent ? settings.copyContent : "both";
   const fmt = settings && settings.copyFormat ? settings.copyFormat : "md";
   return collectLeaves(m, nodeId)
+    .filter((t) => (t.url || "").trim())
     .map((t) => {
       if (fmt === "md") return content === "url" ? `- ${t.url}` : `- [${t.title}](${t.url})`;
       return content === "url" ? t.url : `${t.title} ${t.url}`;
@@ -27,11 +30,72 @@ export function formatCopy(m, nodeId, settings) {
 }
 
 // 剪贴板依赖注入：生产传 navigator.clipboard，测试传记录器
-export async function copyToClipboard(text, clipboardApi) {
-  if (!clipboardApi || typeof clipboardApi.writeText !== "function") {
-    throw new Error("clipboardApi.writeText 不可用");
+// C4（2026-12-02 复核）：navigator.clipboard 不可用/被拒绝时走 textarea + execCommand 兜底，
+// 两条链路都失败再抛可读错误（API 不支持 / 权限拒绝 / 文档未聚焦 / 未知错误四类）。
+export const CLIPBOARD_MSG = {
+  unsupported: "当前浏览器不支持剪贴板写入，请手动选择文本复制",
+  denied: "剪贴板权限被拒绝，请在浏览器地址栏允许后重试",
+  unfocused: "文档未聚焦，请先点击面板空白处再复制",
+  unknown: "复制失败，请重试",
+};
+
+// 错误分类：只按 name/message 判定，不依赖具体浏览器实现细节。
+export function clipboardErrorText(err) {
+  const name = (err && err.name) || "";
+  const msg = String((err && err.message) || "");
+  if (name === "NotAllowedError" || /denied|permission|权限/i.test(msg))
+    return CLIPBOARD_MSG.denied;
+  if (name === "SecurityError" || /security|insecure/i.test(msg)) return CLIPBOARD_MSG.denied;
+  if (/not\s*focus|document is not focused|未聚焦/i.test(msg)) return CLIPBOARD_MSG.unfocused;
+  if (/not supported|unsupported|not a function|undefined/i.test(msg))
+    return CLIPBOARD_MSG.unsupported;
+  return CLIPBOARD_MSG.unknown;
+}
+
+// 兜底复制：临时 textarea + execCommand("copy")。doc 由调用方注入（主宿主 / PiP 各自文档）。
+export function legacyCopyText(text, doc) {
+  if (!doc || typeof doc.createElement !== "function") return false;
+  if (typeof doc.execCommand !== "function" || !doc.body) return false;
+  const ta = doc.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed";
+  ta.style.top = "-1000px";
+  ta.style.opacity = "0";
+  doc.body.appendChild(ta);
+  let ok = false;
+  try {
+    ta.select();
+    if (typeof ta.setSelectionRange === "function") ta.setSelectionRange(0, text.length);
+    ok = doc.execCommand("copy") === true;
+  } catch {
+    ok = false;
+  } finally {
+    if (typeof ta.remove === "function") ta.remove();
+    else if (ta.parentNode) ta.parentNode.removeChild(ta);
   }
-  await clipboardApi.writeText(text);
+  return ok;
+}
+
+export async function copyToClipboard(text, clipboardApi, doc) {
+  const value = typeof text === "string" ? text : String(text ?? "");
+  const api = clipboardApi && typeof clipboardApi.writeText === "function" ? clipboardApi : null;
+  let apiError = null;
+  if (api) {
+    try {
+      await api.writeText(value);
+      return "api";
+    } catch (err) {
+      apiError = err;
+    }
+  }
+  if (legacyCopyText(value, doc)) return "fallback";
+  // 兜底也失败：文档失焦是高频真机原因（PiP/独立窗点击后焦点在网页），优先如实呈现。
+  if (doc && typeof doc.hasFocus === "function" && doc.hasFocus() === false) {
+    throw new Error(CLIPBOARD_MSG.unfocused);
+  }
+  if (!api) throw new Error(CLIPBOARD_MSG.unsupported);
+  throw new Error(clipboardErrorText(apiError));
 }
 
 // P0-1（2026-11-24 0.3 预览审计）：相邻插入锚点。

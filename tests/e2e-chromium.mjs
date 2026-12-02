@@ -113,14 +113,20 @@ try {
   // U1（2026-11-24 UI 审计）：顶部全局「新建分组」按钮已移除，新建分组改由行内加号/右键菜单承担
   // TH-PLAN-2026-12-01-03 D4（2026-12-01）：快捷栏增补「只看已打开」开关（links 与 trash 之间）。
   // TH-PLAN-2026-12-02-01 P0-2（2026-12-02）：open-only 之后增补「前后台打开」单按钮与「刷新同步」。
+  // 2026-12-02 复核（新增需求）：定位右侧增补「主页」按钮（按选中位置向目标窗口加主页标签）。
   assert.equal(
     acts,
-    "locate,toggle-all,links,open-only,open-mode,refresh-sync,trash,history,fullscreen,theme,pip",
+    "locate,home,toggle-all,links,open-only,open-mode,refresh-sync,trash,history,fullscreen,theme,pip",
     `快捷栏顺序异常: ${acts}`
   );
   // D4：openOnly 开关初始态 = aria-pressed:false（默认关闭，跨会话持久由 BDD 契约覆盖）。
   const openOnlyPressed = await win.getAttribute("#btnOpenOnly", "aria-pressed");
   assert.equal(openOnlyPressed, "false", `openOnly 初始态异常: ${openOnlyPressed}`);
+
+  // 2026-12-02 复核（新增需求）：主页按钮接线——未选中节点时给出可读提示，不静默。
+  await win.click("#btnHome");
+  const homeToast = await win.textContent("#toast");
+  assert.ok(/请先选中/.test(homeToast || ""), `主页按钮未接线: ${homeToast}`);
 
   // 2026-11-24 行内按钮审计：反馈入口在页脚 #btnGuide 右侧（侧边栏/独立窗口）
   assert.ok(await win.isVisible("#footer #btnFeedback"), "页脚 GitHub 反馈锚点缺失");

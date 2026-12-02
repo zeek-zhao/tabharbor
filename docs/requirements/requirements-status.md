@@ -506,3 +506,20 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | 全屏占位 | 两宿主 disabled + title「全屏卡片视图待实现」 | BDD 已验证 | features/54 |
 
 限制与口径：歌曲级播放权限（VIP/地区）未逐一验证；音频直链在本环境不可获得（接口无 CORS、media 外链 302→404），会话队列一律走按曲目 outchain iframe 回退（audioUrl 字段为原生音频预留）。已知非缺陷杂音：网易云 iframe 跨源访问父窗口产生浏览器级 SecurityError（不影响渲染与交互）。
+
+## 33. 2026-12-02 第三批：三端一致性复制粘贴与主页快捷添加（TH-PLAN-2026-12-02-03，基于 `b105498`）
+
+| 编号 | 项 | 落地内容 | 状态 |
+| --- | --- | --- | --- |
+| C1 | PiP 容器复制选择器 | `getNodeHolder(target)`：叶子取自身，容器由 `.node-row` 回溯 `.node`；主宿主与 PiP 共用，删除读 `node-row.dataset.id` 的错误写法 | 已实现（BDD） |
+| C2 | PiP 快捷键注册表 | `dispatchPanelAction(action, e, host)` 统一分发；两端 keydown 均 `keymap.matchAction` → 分发，输入框守卫保留；PiP 删除后按宿主视图重对齐选中 | 已实现（BDD） |
+| C3 | PiP 整行折叠 | PiP 点击委托补 `.node-row` 整行折叠（`data-target` → `toggleLocal`），行内按钮先返回不误折叠 | 已实现（BDD） |
+| C4 | 剪贴板兜底与错误分类 | `copyToClipboard(text, api, doc)`：`writeText` → textarea + `execCommand('copy')` → 四类可读错误（不支持/权限拒绝/未聚焦/未知）；PiP 用自身 document 兜底 | 已实现（BDD） |
+| C5 | 粘贴口径 | 输入框保留原生 Ctrl+V；不申请 `clipboardRead`；树内一键粘贴留待权限口径单独确认 | 已实现（口径定稿） |
+| C6 | 工具栏动作收敛 | `runToolAction(act, host)` 单一实现，三宿主快捷栏按 `data-act` 委托；主宿主删除逐按钮独立监听（避免双执行） | 已实现（BDD） |
+| 新增 | 快捷栏「主页」按钮 | 定位右侧 `#btnHome`（`data-act="home"`）；`homepage.resolveHomeTargetWindow` 解析选中节点所属顶层窗口，`addTabToContainer` 加入主页标签；未选中给可读提示 | 已实现（BDD + E2E 接线） |
+| O2 | 删除后选中重对齐 | 随 C2 收口：`neighborLeafIdAfterRemove(orderedLeafIds(host))` 按宿主视图序落点 | 已实现（BDD） |
+| O3 | 无网址叶子不复制空链接 | `formatCopy` 过滤无 URL 叶子；单叶子 toast「该标签没有网址，不可复制链接」；整组/整窗提示跳过条数 | 已实现（BDD） |
+| O4 | 全屏占位 | 两宿主 `disabled` + title 注明待实现，共享分发保留可读 toast | 已实现（BDD） |
+
+证据：`npm test` 508/508（496→508，`features/56_2026_12_02_three_host_copy_home.feature` +12）；`npm run test:e2e` PASS（快捷栏新序 + 主页按钮接线）；constraints/compliance/committer/contrast/format:check 全绿。限制：PiP 内文档失焦时 `execCommand` 兜底同样失败，如实提示聚焦；树内一键粘贴未做。

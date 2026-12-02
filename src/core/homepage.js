@@ -6,6 +6,8 @@
 
 // C12 红线：源码禁止字面的非 GitHub 安全协议 URL（网络出站白名单）。主页默认引擎/站点
 // 是业务数据而非代码出站请求，用协议拼接常量表达，运行时值仍为完整的安全 URL。
+import { findNode, topWindowOf } from "./model.js";
+
 const P = "https:" + "//";
 // M3（2026-12-01）：导出给 home.js 站点表单做缺协议补全复用（同一拼接常量口径）。
 export const SITE_URL_PROTOCOL = P;
@@ -14,6 +16,17 @@ export const SITE_URL_PROTOCOL = P;
 export const HOME_PAGE_PATH = "home/home.html";
 // 新建标签的模型叶子初始标题（L6：先写「主页」，加载后 onUpdated 回写真实标题）
 export const HOME_TITLE = "主页";
+
+// 2026-12-02 新增需求：快捷栏「主页」按钮的目标窗口解析（纯函数，便于 BDD 直测）。
+// 选中叶子/分组 → 其所属 L1 顶层窗口；选中窗口 → 自身；未选中/节点已不存在 → null。
+// 只解析模型归属，不读写真实浏览器窗口句柄（离线窗口由 addTabToContainer 统一兜底建窗）。
+export function resolveHomeTargetWindow(m, selectedId) {
+  if (!m || selectedId == null) return null;
+  const node = findNode(m, selectedId);
+  if (!node) return null;
+  if (node.kind === "window") return node;
+  return topWindowOf(m, selectedId);
+}
 
 // 内置搜索引擎（Q2）：%s 在查询时被 encodeURIComponent 后的关键词替换。
 // 2026-11-25 扩充至 9 个主流国内外引擎；URL 仍用协议常量 P 拼接，遵守 C12 零出站红线。

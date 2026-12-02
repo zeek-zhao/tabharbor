@@ -573,6 +573,8 @@ export async function bootShell(root) {
     body.classList.toggle("show-link", !!settings.linkShow);
     updateTrashBadge();
   };
+  // C6（2026-12-02 复核）：主宿主也暴露统一 render 钩子，供共享动作分发/键鼠动作复用。
+  mainHost.render = render;
   const updateTrashBadge = () => {
     const badge = root.querySelector("#trashBadge");
     if (!badge) return;
@@ -761,15 +763,39 @@ export async function bootShell(root) {
   bindEditNewModals(mainHost);
 
   // ---- #30 复制（范围按对象自动判定，默认参数直出） ----
-  const copyNode = async (id) => {
+  // C1（2026-12-02 复核）：复制目标统一解析——叶子取自身；容器行 .node-row 没有 data-id，
+  // 必须回溯到 .node 才拿得到节点 ID（PiP 旧实现直接读 .node-row.dataset.id → undefined，
+  // 表现为「点复制无任何反应」）。主宿主与 PiP 共用同一份选择器逻辑。
+  const getNodeHolder = (target) => {
+    if (!target || typeof target.closest !== "function") return null;
+    const leaf = target.closest(".leaf");
+    if (leaf?.dataset.id) return leaf;
+    const node = target.closest(".node");
+    if (node?.dataset.id) return node;
+    return null;
+  };
+  // C4：复制走带兜底的剪贴板写入；host 决定兜底 textarea 挂在哪个文档（PiP 是独立 document）。
+  // O3：单叶子无 URL 明确提示不可复制；整组/整窗复制由 formatCopy 跳过离线叶子。
+  const copyNode = async (id, host = mainHost) => {
     const n = findNode(m, id);
     if (!n) return;
+    const leaves = tabsOp.collectLeaves(m, id);
+    const copyable = leaves.filter((t) => (t.url || "").trim());
+    if (!copyable.length) {
+      say(
+        n.kind === "tab"
+          ? "该标签没有网址，不可复制链接"
+          : "所选范围没有可复制的网址（离线标签已跳过）"
+      );
+      return;
+    }
     const text = tabsOp.formatCopy(m, id, settings);
-    await tabsOp.copyToClipboard(text, navigator.clipboard);
-    const count = tabsOp.collectLeaves(m, id).length;
+    await tabsOp.copyToClipboard(text, navigator.clipboard, host.doc);
+    const count = copyable.length;
     const scope = n.kind === "tab" ? "单标签" : n.kind === "group" ? "整组" : "整窗";
     const fmt = (settings && settings.copyFormat) === "txt" ? "TXT" : "Markdown";
-    toast(`已复制 ${count} 条（${scope}·${fmt}）`);
+    const skipped = leaves.length - copyable.length;
+    toast(`已复制 ${count} 条（${scope}·${fmt}）${skipped ? `，跳过 ${skipped} 条离线标签` : ""}`);
   };
 
   // ---- #30 树区事件委托：单击折叠 / 选中 / 复制 / 关闭，双击打开 ----
@@ -787,10 +813,10 @@ export async function bootShell(root) {
     const copyBtn = e.target.closest(".copy-x");
     if (copyBtn) {
       e.stopPropagation();
-      const host = copyBtn.closest(".leaf, .node");
-      if (host?.dataset.id) {
+      const holder = getNodeHolder(copyBtn);
+      if (holder?.dataset.id) {
         try {
-          await copyNode(host.dataset.id);
+          await copyNode(holder.dataset.id, mainHost);
         } catch (err) {
           say("复制失败：" + err.message);
         }
@@ -1498,9 +1524,10 @@ export async function bootShell(root) {
   // 之前只遍历 DOM 可见叶子——折叠分组里的标签永远无法到达（按上/下无效）。
   // P0-1（2026-12-02 审计）：遍历「可见视图」而非全量模型——openOnly/搜索开启时，
   // 键盘导航与相邻删除焦点都不得进入被过滤隐藏的叶子（过滤闭环）。
-  const orderedLeafIds = () => {
+  // C2（2026-12-02 复核）：按宿主视图态（searchQ/openOnly）计算，PiP 与主宿主共用同一序。
+  const orderedLeafIds = (host = mainHost) => {
     const view = editOp.visibleModel(m, {
-      searchQ,
+      searchQ: host.view.searchQ,
       openIds,
       openOnly: !!(settings && settings.openOnly),
     });
@@ -1513,42 +1540,50 @@ export async function bootShell(root) {
     return out;
   };
   // D9：展开标签的全部祖先分组（移动到未展开的分组时自动展开）
-  const expandAncestors = (id) => {
+  const expandAncestors = (id, host = mainHost) => {
     let parent = findNode(m, id)?.parentId;
     let expanded = false;
+    const set = host.view.collapsed;
     while (parent) {
-      if (collapsed.delete(parent)) expanded = true;
+      if (set.delete(parent)) expanded = true;
       parent = findNode(m, parent)?.parentId;
     }
     return expanded;
   };
-  const selectLeaf = async (id) => {
-    selectedId = id;
+  const selectLeaf = async (id, host = mainHost) => {
+    host.view.selectedId = id;
     // 2026-11-28 浏览器实测任务：选中态优先局部 class 更新（仅切换 .selected），
     // 避免每次选中都整树 innerHTML 重建；视图中找不到目标时回退整树渲染。
-    const target = body.querySelector(`.leaf[data-id="${id}"]`);
-    if (target && !searchQ) {
-      body.querySelectorAll(".leaf.selected").forEach((el) => el.classList.remove("selected"));
+    const hostBody = host.body;
+    const target = hostBody?.querySelector(`.leaf[data-id="${id}"]`);
+    if (target && !host.view.searchQ) {
+      hostBody.querySelectorAll(".leaf.selected").forEach((el) => el.classList.remove("selected"));
       target.classList.add("selected");
+    } else if (typeof host.render === "function") {
+      await host.render();
     } else {
       await render();
     }
-    const el = body.querySelector(`.leaf[data-id="${id}"]`);
+    const el = hostBody?.querySelector(`.leaf[data-id="${id}"]`);
     if (el) el.scrollIntoView({ block: "nearest" });
   };
-  document.addEventListener("keydown", async (e) => {
-    const t = e.target;
-    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
-    // AI 任务：快捷键改动作注册表 + 本地 keymap（可录制/冲突提示/恢复默认）。
-    // 左右方向键：→ 聚焦当前网页、← 回到插件面板；均可在设置里重新录制。
-    const action = keymap.matchAction(settings.keymap, e);
-    if (!action) return;
+  // ===== C2/C6（2026-12-02 复核）：面板动作统一分发 =====
+  // 主宿主与 PiP 共用同一份 keymap 注册表与同一分发实现：先 matchAction 再分发；
+  // 动作只读 host.view（选中/折叠/搜索）与 host.render()，宿主差异只剩窗口控制类
+  // （置顶小窗、聚焦网页/面板）。此前 PiP 自带一套硬编码按键 → 改键后 PiP 不生效。
+  const dispatchPanelAction = async (action, e, host = mainHost) => {
+    const view = host.view || mainState;
+    const sel = view.selectedId;
+    const renderHost = async () => {
+      if (typeof host.render === "function") await host.render();
+      else await render();
+    };
     if (action === "cursor-next" || action === "cursor-prev") {
       e.preventDefault();
-      const ids = orderedLeafIds();
+      const ids = orderedLeafIds(host);
       if (!ids.length) return;
       const down = action === "cursor-next";
-      const cur = ids.indexOf(selectedId);
+      const cur = ids.indexOf(sel);
       const nextIdx =
         cur < 0
           ? down
@@ -1558,46 +1593,47 @@ export async function bootShell(root) {
             ? Math.min(cur + 1, ids.length - 1)
             : Math.max(cur - 1, 0);
       const pickId = ids[nextIdx];
-      if (pickId === selectedId) return;
-      if (expandAncestors(pickId)) await render(); // 先展开折叠祖先，再选中
-      await selectLeaf(pickId);
+      if (pickId === sel) return;
+      if (expandAncestors(pickId, host)) await renderHost(); // 先展开折叠祖先，再选中
+      await selectLeaf(pickId, host);
       return;
     }
     if (action === "open-selected" || action === "open-selected-focus") {
-      if (!selectedId) {
+      if (!sel) {
         toast("请先选择一个标签");
         return;
       }
       e.preventDefault();
-      await openLeafById(selectedId, { focus: action === "open-selected-focus" });
+      await openLeafById(sel, { focus: action === "open-selected-focus" });
       return;
     }
     if (action === "trash-selected") {
-      if (!selectedId) {
+      if (!sel) {
         toast("请先选择一个标签");
         return;
       }
       e.preventDefault();
-      const node = findNode(m, selectedId);
+      const node = findNode(m, sel);
       if (!node) return;
       // U1/Q4：删除前按模型序计算相邻焦点（优先前一个，无则后一个），删除后选中它。
-      const nextFocus = editOp.neighborLeafIdAfterRemove(orderedLeafIds(), selectedId);
-      await removeToTrash(selectedId, "已移入回收站（可从工具栏回收站恢复）");
-      if (nextFocus != null && findNode(m, nextFocus)) await selectLeaf(nextFocus);
+      // O2（2026-12-02 复核）：按宿主视图序计算，PiP 删除后同样落到可见相邻叶子。
+      const nextFocus = editOp.neighborLeafIdAfterRemove(orderedLeafIds(host), sel);
+      await removeToTrash(sel, "已移入回收站（可从工具栏回收站恢复）");
+      if (nextFocus != null && findNode(m, nextFocus)) await selectLeaf(nextFocus, host);
       else {
-        selectedId = null;
-        await render();
+        view.selectedId = null;
+        await renderHost();
       }
       return;
     }
     if (action === "copy-selected") {
-      if (!selectedId) {
+      if (!sel) {
         toast("请先选择一个标签");
         return;
       }
       e.preventDefault();
       try {
-        await copyNode(selectedId);
+        await copyNode(sel, host);
       } catch (err) {
         say("复制失败：" + err.message);
       }
@@ -1605,26 +1641,26 @@ export async function bootShell(root) {
     }
     if (action === "locate-selected") {
       e.preventDefault();
-      root.querySelector("#btnLocate")?.click();
+      await locateActiveTab(host);
       return;
     }
     if (action === "toggle-collapse") {
       e.preventDefault();
-      root.querySelector("#btnToggleAll")?.click();
+      await runToolAction("toggle-all", host);
       return;
     }
     if (action === "toggle-links") {
       e.preventDefault();
-      root.querySelector("#btnLinks")?.click();
+      await runToolAction("links", host);
       return;
     }
     if (action === "open-group") {
-      if (!selectedId) {
+      if (!sel) {
         toast("请先选择一个标签");
         return;
       }
       e.preventDefault();
-      const leaf = findNode(m, selectedId);
+      const leaf = findNode(m, sel);
       const gid =
         leaf?.parentId && findNode(m, leaf.parentId)?.kind === "group" ? leaf.parentId : null;
       if (gid) {
@@ -1642,28 +1678,28 @@ export async function bootShell(root) {
     }
     if (action === "toggle-theme") {
       e.preventDefault();
-      root.querySelector("#btnTheme")?.click();
+      await runToolAction("theme", host);
       return;
     }
     if (action === "toggle-pip") {
       e.preventDefault();
-      root.querySelector("#btnPip")?.click();
+      if (host.isPip) pipWin?.close();
+      else root.querySelector("#btnPip")?.click();
       return;
     }
     if (action === "open-trash") {
       e.preventDefault();
-      renderTrashList();
-      openModal("modalTrash");
+      await runToolAction("trash", host);
       return;
     }
     if (action === "focus-web") {
       // → ：前台聚焦选中标签所在网页（激活标签 + 聚焦窗口）。
       e.preventDefault();
-      if (!selectedId) {
+      if (!sel) {
         toast("先选中一个标签");
         return;
       }
-      const node = findNode(m, selectedId);
+      const node = findNode(m, sel);
       if (node?.tabId != null) {
         try {
           await chrome.tabs.update(node.tabId, { active: true });
@@ -1675,7 +1711,7 @@ export async function bootShell(root) {
         }
       } else {
         // 未打开：走前台打开（网页获得焦点）。
-        await openLeafById(selectedId, { focus: true });
+        await openLeafById(sel, { focus: true });
       }
       return;
     }
@@ -1683,18 +1719,21 @@ export async function bootShell(root) {
       // ← ：焦点回到插件面板选中行。2026-11-28 复核 G2：面板未打开的上下文（独立窗口/
       // 主页等）里按 ← 时，同时经后台消息桥调起侧边栏（SW 侧执行 sidePanel.open）。
       e.preventDefault();
-      if (body) {
-        if (!body.hasAttribute("tabindex")) body.setAttribute("tabindex", "-1");
-        if (typeof body.focus === "function") body.focus({ preventScroll: true });
+      const hostBody = host.body;
+      if (hostBody) {
+        if (!hostBody.hasAttribute("tabindex")) hostBody.setAttribute("tabindex", "-1");
+        if (typeof hostBody.focus === "function") hostBody.focus({ preventScroll: true });
       }
-      if (selectedId) {
-        const el = body.querySelector(`.leaf[data-id="${selectedId}"]`);
+      if (sel) {
+        const el = hostBody?.querySelector(`.leaf[data-id="${sel}"]`);
         if (el) {
           el.classList.add("selected");
           el.scrollIntoView({ block: "nearest" });
         }
       }
       toast("焦点已回到面板");
+      // PiP 是独立文档，焦点已在浮窗内，无需再调起侧边栏。
+      if (host.isPip) return;
       // 2026-11-28 三轮复核 P2-4：面板已打开且聚焦（shell 文档持焦点）时只做宿主内
       // focus + 选中行，不再重复调后台桥（避免多余 sidePanel.open 调用与控制台噪声）。
       if (document.hasFocus?.() === true && document.visibilityState === "visible") return;
@@ -1709,6 +1748,15 @@ export async function bootShell(root) {
       }
       return;
     }
+  };
+  document.addEventListener("keydown", async (e) => {
+    const t = e.target;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+    // AI 任务：快捷键改动作注册表 + 本地 keymap（可录制/冲突提示/恢复默认）。
+    // 左右方向键：→ 聚焦当前网页、← 回到插件面板；均可在设置里重新录制。
+    const action = keymap.matchAction(settings.keymap, e);
+    if (!action) return;
+    await dispatchPanelAction(action, e, mainHost);
   });
 
   // ---- AI 任务：快捷键动作注册表 UI（录制 / 冲突提示 / 恢复默认）----
@@ -2087,10 +2135,12 @@ export async function bootShell(root) {
   };
   // P0-2（TH-PLAN-2026-12-02-02）：过滤视图变化后重对齐选中态——
   // 原选中叶子被 openOnly/搜索隐藏时不保留幽灵选中，落到首个可见叶子或清空。
-  const realignSelectionToView = (view) => {
+  const realignSelectionToView = (view, host = mainHost) => {
     const visibleIds = new Set((view.tabs || []).map((t) => t.id));
-    if (!selectedId || visibleIds.has(selectedId)) return;
-    selectedId = view.tabs[0] ? view.tabs[0].id : null;
+    const cur = host.view.selectedId;
+    if (!cur || visibleIds.has(cur)) return;
+    // O2/C6（2026-12-02 复核）：按宿主写回，PiP 的选中态不再落回主宿主变量。
+    host.view.selectedId = view.tabs[0] ? view.tabs[0].id : null;
   };
   // P0-3（2026-12-02 审计）：定位强高亮——目标行 2 秒自动清除；
   // 普通 selectLeaf 不走这里（普通单击不触发定位高亮）。
@@ -2106,17 +2156,8 @@ export async function bootShell(root) {
       el.classList.remove("locate-highlight");
     }, 2000);
   };
-  root.querySelector("#btnLocate")?.addEventListener("click", async () => {
-    await locateActiveTab(mainHost);
-  });
-  root.querySelector("#btnToggleAll")?.addEventListener("click", async () => {
-    // 展开收起全部（切换）：全展开 ↔ 全折叠
-    const all = [...m.windows.map((w) => w.id), ...m.groups.map((g) => g.id)];
-    if (collapsed.size >= all.length) collapsed = new Set();
-    else collapsed = new Set(all);
-    await render();
-    toast(collapsed.size ? "已全部收起" : "已全部展开");
-  });
+  // C6（2026-12-02 复核）：定位 / 展开收起统一由 runToolAction 分发（下方快捷栏委托），
+  // 这里不再单独绑定，避免同一按钮双监听导致一次点击执行两遍。
   const searchInput = root.querySelector("#q");
   // 2026-11-28 浏览器实测任务：搜索输入 120ms 防抖（逐键全量渲染卡顿主因之一）。
   // 2026-11-29 复核 D1：改走共享防抖工具，主壳/独立窗/PiP 行为一致，旧渲染可被取消。
@@ -2412,48 +2453,91 @@ export async function bootShell(root) {
       next === "dark" ? "已切换为深色主题" : "已切换为浅色主题"
     );
   };
-  root.querySelector("#btnTheme")?.addEventListener("click", () => void toggleTheme());
-  root.querySelector("#btnTrash")?.addEventListener("click", () => {
-    resetTrashPurge();
-    renderTrashList(mainHost);
-    openModal("modalTrash", document);
-  });
-  root.querySelector("#btnLinks")?.addEventListener("click", async () => {
-    // D4 修复：切换后立即重渲染 + toast 反馈（之前只存设置不渲染，视觉无反应）
-    await saveSettingsPatch({ linkShow: !settings.linkShow });
-    await render();
-    toast(settings.linkShow ? "已显示链接" : "已隐藏链接");
-  });
-  // TH-PLAN-2026-12-02-02 真机回归修复：主宿主（独立窗口/侧边栏）快捷栏三开关
-  // 此前仅在 PiP runTool 分发内实现，主页面按钮无监听——真机点击无任何响应。
-  // 与 PiP 共用同一持久化路径（saveSettingsPatch → onChanged 广播三端同步）。
-  root.querySelector("#btnOpenOnly")?.addEventListener("click", async () => {
-    const next = !(settings && settings.openOnly);
-    await saveSettingsPatch({ openOnly: next });
-    await refreshOpen();
-    // 过滤视图变化后重对齐选中态（被隐藏叶子的选中态不保留）。
-    realignSelectionToView(
-      editOp.visibleModel(m, { searchQ, openIds, openOnly: !!(settings && settings.openOnly) })
-    );
-    toast(next ? "只看已打开：开" : "只看已打开：关");
-  });
-  root.querySelector("#btnOpenMode")?.addEventListener("click", async () => {
-    const nextMode =
-      (settings && settings.openTabMode) === "background" ? "foreground" : "background";
-    await saveSettingsPatch({ openTabMode: nextMode });
-    toast(nextMode === "background" ? "链接后台打开：开" : "链接前台打开（网页获得焦点）");
-  });
-  root.querySelector("#btnResync")?.addEventListener("click", () => void manualResync());
-
-  // ---- D5：历史跳转 + 置顶（原型真实交互）----
-  // 历史：打开浏览器历史页（chrome://history，tabs.create 无需额外权限）
-  root.querySelector("#btnHistory")?.addEventListener("click", async () => {
-    try {
-      await chrome.tabs.create({ url: "chrome://history/" });
-      toast("已打开浏览器历史");
-    } catch (err) {
-      say("打开历史失败：" + err.message);
+  // ===== C6（2026-12-02 复核）：工具栏动作单一实现 =====
+  // 侧边栏 / 独立窗口 / 置顶小窗的快捷栏按钮统一走 runToolAction(act, host)，
+  // 只保留「置顶小窗」这类宿主差异按钮在各自文档内绑定，避免三端各写一套继续漂移。
+  const runToolAction = async (act, host = mainHost) => {
+    const doc = host.doc;
+    if (act === "settings") {
+      syncSettingRows(host);
+      renderKeyTables(host, { editable: true });
+      openModal("modalSetting", doc);
+      syncBackupFields(host);
+      await refreshBackups(host);
+    } else if (act === "keys") {
+      fillStaticPanels(host);
+      openModal("modalKeys", doc);
+    } else if (act === "guide") {
+      fillStaticPanels(host);
+      openModal("modalGuide", doc);
+    } else if (act === "trash") {
+      resetTrashPurge();
+      renderTrashList(host);
+      openModal("modalTrash", doc);
+    } else if (act === "locate") {
+      await locateActiveTab(host);
+    } else if (act === "toggle-all") {
+      const all = [...m.windows.map((w) => w.id), ...m.groups.map((g) => g.id)];
+      host.view.collapsed = host.view.collapsed.size >= all.length ? new Set() : new Set(all);
+      if (typeof host.render === "function") await host.render();
+      else await render();
+      toast(host.view.collapsed.size ? "已全部收起" : "已全部展开");
+    } else if (act === "links") {
+      // D4 修复：切换后立即重渲染 + toast 反馈（之前只存设置不渲染，视觉无反应）
+      await saveSettingsPatch({ linkShow: !settings.linkShow });
+      await refreshOpen();
+      toast(settings.linkShow ? "已显示链接" : "已隐藏链接");
+    } else if (act === "open-only") {
+      // D4（2026-12-01 固化任务）：「只看已打开」开关——持久化设置，
+      // 本端 refreshOpen 重渲染；其他端经 settings 订阅（onChanged）同步。
+      const next = !(settings && settings.openOnly);
+      await saveSettingsPatch({ openOnly: next });
+      await refreshOpen();
+      // P0-2（TH-PLAN-2026-12-02-02）：过滤视图变化后重对齐选中态，
+      // 被隐藏叶子的选中态不保留（落到首个可见叶子或清空）。
+      realignSelectionToView(
+        editOp.visibleModel(m, {
+          searchQ: host.view.searchQ,
+          openIds,
+          openOnly: !!(settings && settings.openOnly),
+        }),
+        host
+      );
+      toast(next ? "只看已打开：开" : "只看已打开：关");
+    } else if (act === "open-mode") {
+      // P0-2（2026-12-02 审计）：前后台打开单按钮循环切换（openTabMode 持久化）。
+      const nextMode =
+        (settings && settings.openTabMode) === "background" ? "foreground" : "background";
+      await saveSettingsPatch({ openTabMode: nextMode });
+      toast(nextMode === "background" ? "链接后台打开：开" : "链接前台打开（网页获得焦点）");
+    } else if (act === "refresh-sync") {
+      // P0-2（2026-12-02 审计）：手动刷新同步（复用启动快照同步流程）。
+      await manualResync();
+    } else if (act === "theme") {
+      await toggleTheme();
+      await refreshOpen();
+    } else if (act === "history") {
+      try {
+        await chrome.tabs.create({ url: "chrome://history/" });
+        toast("已打开浏览器历史");
+      } catch (err) {
+        say("打开历史失败：" + err.message);
+      }
+    } else if (act === "home") {
+      // 2026-12-02 新增需求：按当前树选中位置解析目标窗口，把主页标签加入该窗口。
+      const topWin = homepage.resolveHomeTargetWindow(m, host.view.selectedId);
+      if (!topWin) {
+        toast("请先选中一个窗口、分组或标签，再添加主页");
+        return;
+      }
+      await addTabToContainer(topWin.id);
+    } else if (act === "fullscreen") {
+      toast("全屏卡片视图待实现");
     }
+  };
+  // 三宿主统一委托：快捷栏 / 搜索栏按钮只看 data-act，不再逐按钮各绑一份。
+  root.querySelectorAll(".quickbar [data-act], .searchbar [data-act]").forEach((btn) => {
+    btn.addEventListener("click", () => void runToolAction(btn.dataset.act, mainHost));
   });
   // 置顶（仅独立窗口）：TH2-001 Q-F 裁决 = Document Picture-in-Picture 真置顶。
   // Chrome windows API 的 create/update 均无 alwaysOnTop 参数（该属性仅 Window 对象只读），
@@ -2559,68 +2643,9 @@ export async function bootShell(root) {
       if (!updateCollapsedNode(body, id, view, view.openIds, view.favicons)) void renderView();
     };
 
-    // 工具栏动作：直接执行共享动作，不点击主页面按钮（消除 pipToolAct 桥接）
-    const runTool = async (act) => {
-      if (act === "settings") {
-        fillStaticPanels(host);
-        openModal("modalSetting", doc);
-      } else if (act === "keys") {
-        fillStaticPanels(host);
-        openModal("modalKeys", doc);
-      } else if (act === "guide") {
-        fillStaticPanels(host);
-        openModal("modalGuide", doc);
-      } else if (act === "trash") {
-        resetTrashPurge();
-        renderTrashList(host);
-        openModal("modalTrash", doc);
-      } else if (act === "locate") {
-        // 合并审计任务三：PiP 直接走共享 locateActiveTab，不再桥接点击主页面按钮。
-        await locateActiveTab(host);
-      } else if (act === "toggle-all") {
-        const all = [...m.windows.map((w) => w.id), ...m.groups.map((g) => g.id)];
-        view.collapsed = view.collapsed.size >= all.length ? new Set() : new Set(all);
-        await renderView();
-        toast(view.collapsed.size ? "已全部收起" : "已全部展开");
-      } else if (act === "links") {
-        await saveSettingsPatch({ linkShow: !settings.linkShow });
-        await refreshOpen();
-        toast(settings.linkShow ? "已显示链接" : "已隐藏链接");
-      } else if (act === "open-only") {
-        // D4（2026-12-01 固化任务）：「只看已打开」开关——持久化设置，
-        // 本端 refreshOpen 重渲染；其他端经 settings 订阅（onChanged）同步。
-        const next = !(settings && settings.openOnly);
-        await saveSettingsPatch({ openOnly: next });
-        await refreshOpen();
-        // P0-2（TH-PLAN-2026-12-02-02）：过滤视图变化后重对齐选中态，
-        // 被隐藏叶子的选中态不保留（落到首个可见叶子或清空）。
-        realignSelectionToView(
-          editOp.visibleModel(m, { searchQ, openIds, openOnly: !!(settings && settings.openOnly) })
-        );
-        toast(next ? "只看已打开：开" : "只看已打开：关");
-      } else if (act === "open-mode") {
-        // P0-2（2026-12-02 审计）：前后台打开单按钮循环切换（openTabMode 持久化）。
-        const nextMode =
-          (settings && settings.openTabMode) === "background" ? "foreground" : "background";
-        await saveSettingsPatch({ openTabMode: nextMode });
-        toast(nextMode === "background" ? "链接后台打开：开" : "链接前台打开（网页获得焦点）");
-      } else if (act === "refresh-sync") {
-        // P0-2（2026-12-02 审计）：手动刷新同步（复用启动快照同步流程）。
-        await manualResync();
-      } else if (act === "theme") {
-        await toggleTheme();
-        await refreshOpen();
-      } else if (act === "history") {
-        try {
-          await chrome.tabs.create({ url: "chrome://history/" });
-          toast("已打开浏览器历史");
-        } catch (err) {
-          say("打开历史失败：" + err.message);
-        }
-      } else if (act === "fullscreen") {
-        toast("全屏卡片视图待实现");
-      }
-    };
+    // 工具栏动作：C6（2026-12-02 复核）统一走 runToolAction(act, host)，
+    // 三宿主共用一份实现（此前 PiP 自带 runTool，与主页面逐按钮绑定各写一套）。
+    const runTool = (act) => runToolAction(act, host);
 
     // 弹窗关闭 / 遮罩（PiP 文档内自洽）
     doc.querySelectorAll("[data-modal-close]").forEach((btn) => {
@@ -2673,10 +2698,12 @@ export async function bootShell(root) {
       const copyX = e.target.closest(".copy-x");
       if (copyX) {
         e.stopPropagation();
-        const holder = copyX.closest(".leaf, .node-row");
+        // C1（2026-12-02 复核）：与主宿主共用 getNodeHolder——.node-row 无 data-id，
+        // 必须回溯 .node 才拿得到节点 ID（旧实现读 .node-row.dataset.id 恒为 undefined）。
+        const holder = getNodeHolder(copyX);
         if (holder?.dataset.id) {
           try {
-            await copyNode(holder.dataset.id);
+            await copyNode(holder.dataset.id, host);
           } catch (err) {
             say("复制失败：" + err.message);
           }
@@ -2729,6 +2756,13 @@ export async function bootShell(root) {
         if (leaf?.dataset.id) await runMenuAct("close-leaf", leaf.dataset.id, "tab", host);
         return;
       }
+      // C3（2026-12-02 复核）：整行点击折叠——名称或行内空白处都能收起/展开，
+      // 不再只认三角。行内按钮分支都已提前 return（并 stopPropagation），不会误折叠。
+      const row = e.target.closest(".node-row");
+      if (row?.dataset.target) {
+        toggleLocal(row.dataset.target);
+        return;
+      }
       const leaf = e.target.closest(".leaf");
       if (leaf?.dataset.id) selectLocal(leaf.dataset.id);
     });
@@ -2744,39 +2778,20 @@ export async function bootShell(root) {
       }
     });
 
-    // 键盘：Enter 打开 / Delete 删除 / Ctrl+C 复制 / Esc 关菜单 / ↑↓ 导航
+    // 键盘：C2（2026-12-02 复核）PiP 接入与主宿主同一套 keymap 注册表——
+    // 先 matchAction 再交给共享 dispatchPanelAction，改键后两端同步生效；
+    // 输入框/文本域/可编辑元素照旧跳过（保留原生 Ctrl+C / Ctrl+V）。
     doc.addEventListener("keydown", async (e) => {
       const t = e.target;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
-      if (opts.isPip && e.key === "p" && !e.ctrlKey && !e.metaKey) {
-        pipWin?.close();
+      const action = keymap.matchAction(settings.keymap, e);
+      if (action) {
+        await dispatchPanelAction(action, e, host);
         return;
       }
-      const id = view.selectedId;
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        const ids = orderedLeafIds();
-        const i = ids.indexOf(id);
-        const next = e.key === "ArrowDown" ? Math.min(i + 1, ids.length - 1) : Math.max(i - 1, 0);
-        if (ids[next]) {
-          selectLocal(ids[next]);
-          body
-            ?.querySelector(`.leaf[data-id="${ids[next]}"]`)
-            ?.scrollIntoView({ block: "nearest" });
-        }
-      } else if (e.key === "Enter" && id) {
-        e.preventDefault();
-        void openLeafById(id, { focus: e.shiftKey });
-      } else if (e.key === "Delete" && id) {
-        e.preventDefault();
-        await runMenuAct("del", id, "leaf", host);
-        await renderView();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && id) {
-        try {
-          await copyNode(id);
-        } catch (err) {
-          say("复制失败：" + err.message);
-        }
+      // 无键位映射时保留 PiP 轻量快捷：p 关闭置顶小窗（不占用可录制动作表）。
+      if (opts.isPip && e.key === "p" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        pipWin?.close();
       }
     });
 
@@ -2898,10 +2913,8 @@ export async function bootShell(root) {
       say("置顶失败：" + err.message);
     }
   });
-  // 全屏卡片视图仍属 M3/M4 待交付，显式提示不静默
-  root
-    .querySelector("#btnFullscreen")
-    ?.addEventListener("click", () => toast("全屏卡片视图待实现"));
+  // 全屏卡片视图仍属 M3/M4 待交付：按钮保持 disabled（C6 后由 runToolAction("fullscreen")
+  // 统一提示），不再单独绑定，避免与其他快捷栏按钮双监听。
 
   // 回收站列表（#31 接线：恢复 / 彻底删除）——宿主化，主页面与 PiP 共用。
   // 2026-11-29 AI 任务（阶段 A）：新增「清空回收站」两步确认（3 秒窗口，空态禁用）。

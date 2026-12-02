@@ -54,7 +54,8 @@
     那么 侧边栏与独立窗的该按钮均带 disabled
     并且 title 注明全屏卡片视图待实现
 
-  场景: 主宿主快捷栏开关按钮拥有独立监听
+  场景: 三端快捷栏按钮统一委托共享分发
     假如 主宿主 shell.js 源码已加载
-    那么 btnOpenOnly 在主宿主拥有独立监听
-    那么 btnOpenMode 与 btnResync 在主宿主拥有独立监听
+    那么 主宿主快捷栏按钮统一委托给 runToolAction
+    那么 open-only open-mode refresh-sync 在共享分发内持久化
+    那么 主宿主不再逐按钮单独绑定开关监听

@@ -3542,8 +3542,11 @@ step("那么", "叶子行尾有垃圾桶按钮且右键无删除入口且 Delete
   const leafContextHandlers =
     shellSrc.match(/contextmenu"\s*,\s*\(e\)\s*=>\s*\{[\s\S]{0,220}?closest\("\.leaf"\)/g) || [];
   if (leafContextHandlers.length < 2) throw new Error("主宿主与 PiP 未同时对叶子右键空操作");
-  // Delete 快捷键删除保留。
-  if (!shellSrc.includes('e.key === "Delete"')) throw new Error("Delete 快捷键删除被移除");
+  // Delete 快捷键删除保留：C2 重构后键位来自 keymap 注册表，由 dispatchPanelAction 分发。
+  if (keymap.defaultKeymap()["trash-selected"] !== "Delete")
+    throw new Error("trash-selected 默认键位应为 Delete");
+  if (!shellSrc.includes('action === "trash-selected"'))
+    throw new Error("共享分发缺少 trash-selected 分支");
 });
 
 // 任务四：打开态派生（静态契约）
@@ -6416,14 +6419,27 @@ step("那么", "面板动作全走注册表且无选中态给出可读提示", (
   const docIdx = shellJs.indexOf('document.addEventListener("keydown", async (e) => {');
   const kdBlock = shellJs.slice(docIdx, shellJs.indexOf("  });", docIdx));
   if (!kdBlock.includes("keymap.matchAction")) throw new Error("keydown 未走注册表");
+  // C2（2026-12-02）：主宿主与 PiP 共用同一份分发实现，动作体整体下沉到 dispatchPanelAction。
+  if (!kdBlock.includes("dispatchPanelAction(action, e, mainHost)"))
+    throw new Error("主宿主 keydown 未走共享分发");
+  const dispIdx = shellJs.indexOf(
+    "const dispatchPanelAction = async (action, e, host = mainHost) => {"
+  );
+  if (dispIdx < 0) throw new Error("缺共享分发 dispatchPanelAction");
+  const dispBlock = shellJs.slice(
+    dispIdx,
+    shellJs.indexOf("  document.addEventListener(", dispIdx)
+  );
+  if (!dispBlock.includes("const sel = view.selectedId"))
+    throw new Error("共享分发未按宿主视图读取选中态");
   for (const hard of ['e.key === "Enter"', 'e.key === "ArrowLeft"', 'e.key === "Ctrl+L"'])
     if (kdBlock.includes(hard)) throw new Error("事件分支仍有硬编码键位：" + hard);
   // 输入框/可编辑区不触发（keydown 顶部守卫）。
   if (!kdBlock.includes("t.isContentEditable")) throw new Error("输入框/可编辑区守卫缺失");
-  // 无选中态可读提示（至少 4 处）。
-  const promptCount = (kdBlock.match(/toast\("请先选择一个标签"\)/g) || []).length;
+  // 无选中态可读提示（至少 4 处）——动作体在共享分发内。
+  const promptCount = (dispBlock.match(/toast\("请先选择一个标签"\)/g) || []).length;
   if (promptCount < 4) throw new Error("无选中态可读提示不足：" + promptCount);
-  if (!kdBlock.includes('toast("先选中一个标签")')) throw new Error("focus-web 提示缺失");
+  if (!dispBlock.includes('toast("先选中一个标签")')) throw new Error("focus-web 提示缺失");
 });
 
 step("那么", "输入框内不触发树动作且冲突检测恢复默认可用", () => {
@@ -6558,7 +6574,8 @@ step("那么", "搜索防抖与存储变更合并且增量刷新不重建树", (
     throw new Error("结构未变时未增量刷新打开态");
   if (!shellJs.includes("buildFingerprints(m)")) throw new Error("增量刷新未比对内容指纹");
   // 任务2.3：选中态局部 class 更新。
-  const selIdx = shellJs.indexOf("const selectLeaf = async (id) => {");
+  const selIdx = shellJs.indexOf("const selectLeaf = async (id, host = mainHost) => {");
+  if (selIdx < 0) throw new Error("selectLeaf 应支持宿主参数（C2 三端共用）");
   const selBlock = shellJs.slice(selIdx, shellJs.indexOf("const visibleLeaves", selIdx));
   if (!selBlock.includes('classList.remove("selected")')) throw new Error("选中态未局部更新 class");
   // 任务2.5：favicon 懒加载 + 父级索引调用。
@@ -8417,9 +8434,11 @@ step("那么", "方向键导航序列不包含被过滤隐藏的关闭叶子", a
 step("那么", "相邻删除焦点计算同样基于可见视图", () => {
   const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
   // orderedLeafIds 必须经 visibleModel 取视图（键盘导航与相邻删除共用）。
-  const i = js.indexOf("const orderedLeafIds = () => {");
+  const i = js.indexOf("const orderedLeafIds = (host = mainHost) => {");
+  if (i < 0) throw new Error("orderedLeafIds 应支持宿主参数（C2 三端共用）");
   const seg = js.slice(i, i + 400);
   if (!seg.includes("visibleModel(")) throw new Error("orderedLeafIds 应基于可见视图遍历");
+  if (!seg.includes("host.view.searchQ")) throw new Error("orderedLeafIds 应按宿主视图过滤");
 });
 
 step("假如", "快捷栏存在 open-mode 单按钮", () => {
@@ -9075,7 +9094,8 @@ step("那么", "不保留被隐藏叶子的选中态", () => {
   const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
   const i = js.indexOf("const realignSelectionToView");
   const seg = js.slice(i, i + 600);
-  if (!seg.includes("has(selectedId)")) throw new Error("应检测选中叶子是否被隐藏");
+  if (!seg.includes("visibleIds.has(cur)")) throw new Error("应检测选中叶子是否被隐藏");
+  if (!seg.includes("host.view.selectedId =")) throw new Error("重对齐应按宿主写回选中态");
 });
 
 step("假如", "定位命中标签被搜索或 openOnly 过滤隐藏", () => {
@@ -9529,33 +9549,51 @@ step("那么", "文案明确当前插件宿主不支持浏览器定位并保留�
   if (!ctx.noApiMsg.includes("手动城市")) throw new Error("no-api 文案应保留手动城市入口");
 });
 
-// ===== TH-PLAN-2026-12-02-02 追加：主宿主快捷栏三开关独立绑定（真机回归发现）=====
-// 缺陷：btnOpenOnly/btnOpenMode/btnResync 仅在 PiP runTool 分发内实现，
-// 主宿主（独立窗口/侧边栏）快捷栏逐按钮绑定区无监听——真机点击无任何响应。
+// ===== 2026-12-02 复核（C6）：三端快捷栏统一委托 runToolAction =====
+// 原缺陷：btnOpenOnly/btnOpenMode/btnResync 仅在 PiP runTool 内实现，主宿主逐按钮绑定区无监听。
+// 修复口径：不再逐按钮各绑一份，改由 data-act 委托到唯一实现 runToolAction(act, host)，
+// 从结构上消除三端漂移；本组断言锁住「唯一实现 + 主宿主委托 + 无重复绑定」。
 step("假如", "主宿主 shell.js 源码已加载", () => {
   ctx.mainShell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
 });
 
-step("那么", "btnOpenOnly 在主宿主拥有独立监听", () => {
-  if (!ctx.mainShell.includes('root.querySelector("#btnOpenOnly")?.addEventListener'))
-    throw new Error("主宿主 btnOpenOnly 缺独立监听（按钮点击无响应）");
-  // 主宿主处理器应复用与 PiP 相同的持久化路径
-  const i = ctx.mainShell.indexOf('root.querySelector("#btnOpenOnly")?.addEventListener');
-  const seg = ctx.mainShell.slice(i, i + 600);
-  if (!seg.includes("saveSettingsPatch({ openOnly: next })"))
-    throw new Error("主宿主 open-only 应经 saveSettingsPatch 持久化");
-  if (!seg.includes("refreshOpen()")) throw new Error("主宿主 open-only 应刷新打开态视图");
+step("那么", "主宿主快捷栏按钮统一委托给 runToolAction", () => {
+  const i = ctx.mainShell.indexOf(
+    'root.querySelectorAll(".quickbar [data-act], .searchbar [data-act]")'
+  );
+  if (i < 0) throw new Error("主宿主快捷栏未按 data-act 委托");
+  const seg = ctx.mainShell.slice(i, i + 300);
+  if (!seg.includes("runToolAction(btn.dataset.act, mainHost)"))
+    throw new Error("主宿主委托未指向共享 runToolAction");
+  // PiP 侧同样委托同一实现（不再自带 runTool 分支）。
+  const p = ctx.mainShell.indexOf(
+    'doc.querySelectorAll(".quickbar [data-act], .searchbar [data-act]")'
+  );
+  if (p < 0) throw new Error("PiP 快捷栏未按 data-act 委托");
+  if (!ctx.mainShell.slice(p, p + 200).includes("runTool(btn.dataset.act)"))
+    throw new Error("PiP 快捷栏未走共享分发");
+  const alias = ctx.mainShell.indexOf("const runTool = (act) => runToolAction(act, host);");
+  if (alias < 0) throw new Error("PiP runTool 应直接别名到 runToolAction");
 });
 
-step("那么", "btnOpenMode 与 btnResync 在主宿主拥有独立监听", () => {
-  if (!ctx.mainShell.includes('root.querySelector("#btnOpenMode")?.addEventListener'))
-    throw new Error("主宿主 btnOpenMode 缺独立监听");
-  if (!ctx.mainShell.includes('root.querySelector("#btnResync")?.addEventListener'))
-    throw new Error("主宿主 btnResync 缺独立监听");
-  const i = ctx.mainShell.indexOf('root.querySelector("#btnOpenMode")?.addEventListener');
-  const seg = ctx.mainShell.slice(i, i + 500);
+step("那么", "open-only open-mode refresh-sync 在共享分发内持久化", () => {
+  const i = ctx.mainShell.indexOf("const runToolAction = async (act, host = mainHost) => {");
+  if (i < 0) throw new Error("缺共享工具栏动作实现 runToolAction");
+  const seg = ctx.mainShell.slice(i, i + 6000);
+  if (!seg.includes("saveSettingsPatch({ openOnly: next })"))
+    throw new Error("open-only 应经 saveSettingsPatch 持久化");
+  if (!seg.includes("refreshOpen()")) throw new Error("open-only 应刷新打开态视图");
   if (!seg.includes("saveSettingsPatch({ openTabMode: nextMode })"))
-    throw new Error("主宿主 open-mode 应持久化 openTabMode");
+    throw new Error("open-mode 应持久化 openTabMode");
+  if (!seg.includes("await manualResync()")) throw new Error("refresh-sync 应复用手动同步流程");
+  if (!seg.includes('act === "home"')) throw new Error("共享分发缺主页动作");
+});
+
+step("那么", "主宿主不再逐按钮单独绑定开关监听", () => {
+  for (const id of ["btnOpenOnly", "btnOpenMode", "btnResync", "btnLocate", "btnToggleAll"]) {
+    if (ctx.mainShell.includes(`root.querySelector("#${id}")?.addEventListener`))
+      throw new Error(`主宿主 ${id} 仍有独立监听（会与委托重复执行）`);
+  }
 });
 
 // ===== TH-PLAN-2026-12-02-02 追加：设置动作行换行 + 拉取按钮绑定（真机回归发现）=====
@@ -9658,4 +9696,302 @@ step("那么", "队列不可直播时其余控件仍置灰但上一曲下一曲�
     )
   )
     throw new Error("队列上一曲/下一曲应保持可用");
+});
+
+// ===== 2026-12-02 执行提示词（C1–C6 + 快捷栏主页按钮）=====
+// 本轮口径：三端（侧边栏 / 独立窗 / 置顶小窗）共用同一套复制、快捷键与工具栏实现；
+// 复制链路补兜底与错误分类；无网址叶子不产出空链接；快捷栏新增主页按钮。
+
+step("假如", "复制目标解析源码已加载", () => {
+  ctx.copyShell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+});
+
+step("那么", "getNodeHolder 先取叶子自身再回溯容器节点", () => {
+  const i = ctx.copyShell.indexOf("const getNodeHolder = (target) => {");
+  if (i < 0) throw new Error("缺复制目标解析 getNodeHolder");
+  const seg = ctx.copyShell.slice(i, i + 500);
+  if (!seg.includes('target.closest(".leaf")')) throw new Error("getNodeHolder 应先识别叶子行");
+  if (!seg.includes('target.closest(".node")')) throw new Error("getNodeHolder 应回溯容器节点");
+  if (!seg.includes("dataset.id")) throw new Error("getNodeHolder 应返回带 data-id 的持有者");
+});
+
+step("那么", "主宿主与 PiP 的复制入口共用 getNodeHolder", () => {
+  const hits = (ctx.copyShell.match(/getNodeHolder\((copyBtn|copyX)\)/g) || []).length;
+  if (hits < 2) throw new Error(`复制入口未共用 getNodeHolder（命中 ${hits}）`);
+});
+
+step("那么", "PiP 复制不再直接读 node-row 的 data-id", () => {
+  if (ctx.copyShell.includes('closest(".leaf, .node-row")'))
+    throw new Error("PiP 复制仍直接取 node-row（无 data-id，恒为 undefined）");
+});
+
+// ---- C4：剪贴板兜底与错误分类（真实函数 + 注入假文档）----
+const fakeClipboardDoc = (opts = {}) => {
+  const state = { appended: 0, removed: 0, execCalls: 0 };
+  const doc = {
+    hasFocus: () => opts.focus !== false,
+    body: {
+      appendChild: () => {
+        state.appended += 1;
+      },
+      removeChild: () => {
+        state.removed += 1;
+      },
+    },
+    createElement: () => ({
+      style: {},
+      setAttribute() {},
+      select() {},
+      setSelectionRange() {},
+      remove() {
+        state.removed += 1;
+      },
+    }),
+    execCommand: (cmd) => {
+      state.execCalls += 1;
+      if (cmd !== "copy") throw new Error("非 copy 命令");
+      return opts.legacyOk !== false;
+    },
+  };
+  return { doc, state };
+};
+
+step("假如", "剪贴板 API 可用", () => {
+  ctx.clipCalls = [];
+  ctx.clipApi = {
+    writeText: async (t) => {
+      ctx.clipCalls.push(t);
+    },
+  };
+  ctx.clipDoc = fakeClipboardDoc();
+});
+
+step("当", "写入复制文本", async () => {
+  ctx.clipError = null;
+  ctx.clipMode = null;
+  try {
+    ctx.clipMode = await ops.copyToClipboard("测试文本", ctx.clipApi, ctx.clipDoc.doc);
+  } catch (err) {
+    ctx.clipError = err;
+  }
+});
+
+step("那么", "返回 api 且不触发兜底复制", () => {
+  if (ctx.clipMode !== "api") throw new Error(`应走 Clipboard API，实际 ${ctx.clipMode}`);
+  if (ctx.clipCalls.length !== 1 || ctx.clipCalls[0] !== "测试文本")
+    throw new Error("Clipboard API 未收到复制文本");
+  if (ctx.clipDoc.state.execCalls !== 0) throw new Error("API 成功时不应触发兜底复制");
+});
+
+step("假如", "Clipboard API 抛出权限拒绝", () => {
+  ctx.clipApi = {
+    writeText: async () => {
+      const err = new Error("Write permission denied.");
+      err.name = "NotAllowedError";
+      throw err;
+    },
+  };
+  ctx.clipDoc = fakeClipboardDoc();
+});
+
+step("那么", "返回 fallback 且临时 textarea 已清理", () => {
+  if (ctx.clipMode !== "fallback") throw new Error(`应走 textarea 兜底，实际 ${ctx.clipMode}`);
+  if (ctx.clipDoc.state.execCalls !== 1) throw new Error("兜底应执行一次 execCommand('copy')");
+  if (ctx.clipDoc.state.appended !== 1) throw new Error("兜底应挂载临时 textarea");
+  if (ctx.clipDoc.state.removed < 1) throw new Error("兜底后应清理临时 textarea");
+});
+
+step("假如", "Clipboard API 与兜底复制都失败", () => {
+  ctx.clipApi = {
+    writeText: async () => {
+      const err = new Error("Write permission denied.");
+      err.name = "NotAllowedError";
+      throw err;
+    },
+  };
+  ctx.clipDoc = fakeClipboardDoc({ legacyOk: false });
+});
+
+step("那么", "抛出权限拒绝的可读错误", () => {
+  if (!ctx.clipError) throw new Error("两条链路都失败时应抛错");
+  if (!/权限被拒绝/.test(ctx.clipError.message))
+    throw new Error(`错误应归为权限拒绝，实际：${ctx.clipError.message}`);
+  if (ctx.clipDoc.state.removed < 1) throw new Error("失败路径也应清理临时 textarea");
+});
+
+step("假如", "兜底复制失败且文档未聚焦", () => {
+  ctx.clipApi = null;
+  ctx.clipDoc = fakeClipboardDoc({ legacyOk: false, focus: false });
+});
+
+step("那么", "抛出文档未聚焦的可读错误", () => {
+  if (!ctx.clipError) throw new Error("应抛出未聚焦错误");
+  if (!/未聚焦/.test(ctx.clipError.message))
+    throw new Error(`错误应归为文档未聚焦，实际：${ctx.clipError.message}`);
+});
+
+step("假如", "剪贴板 API 与 execCommand 都不可用", () => {
+  ctx.clipApi = null;
+  ctx.clipDoc = { doc: { body: { appendChild() {}, removeChild() {} } } };
+});
+
+step("那么", "抛出剪贴板不支持的可读错误", () => {
+  if (!ctx.clipError) throw new Error("应抛出剪贴板不支持错误");
+  if (!/不支持剪贴板/.test(ctx.clipError.message))
+    throw new Error(`错误应归为不支持，实际：${ctx.clipError.message}`);
+});
+
+// ---- O3：无网址叶子不产出空链接 ----
+step("假如", "模型含一个无网址的离线叶子", () => {
+  ctx.offlineModel = model.buildModel();
+  model.addWindow(ctx.offlineModel, "W1", "w-off", 1);
+  model.addGroup(ctx.offlineModel, "G1", "w-off", "g-off");
+  model.addTab(ctx.offlineModel, "有网址", "https://example.com/a", "g-off", "t-on");
+  model.addTab(ctx.offlineModel, "离线", "", "g-off", "t-off");
+});
+
+step("那么", "该叶子复制文本为空", () => {
+  const text = ops.formatCopy(ctx.offlineModel, "t-off", { copyContent: "both", copyFormat: "md" });
+  if (text.trim() !== "") throw new Error(`无网址叶子不应产出文本，实际：${text}`);
+});
+
+step("那么", "整组复制跳过离线叶子只保留有网址条目", () => {
+  const text = ops.formatCopy(ctx.offlineModel, "g-off", { copyContent: "both", copyFormat: "md" });
+  const lines = text.split("\n").filter(Boolean);
+  if (lines.length !== 1) throw new Error(`应只保留 1 条有网址条目，实际 ${lines.length}`);
+  if (!lines[0].includes("https://example.com/a")) throw new Error("保留条目应是有网址的那条");
+  if (/undefined|null/.test(text)) throw new Error("复制文本不应出现 undefined/null");
+});
+
+// ---- C2：三端共用同一分发 ----
+step("假如", "共享分发源码已加载", () => {
+  ctx.dispatchShell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+});
+
+step("那么", "主宿主与 PiP 的 keydown 都先 matchAction 再分发", () => {
+  const hits = (ctx.dispatchShell.match(/keymap\.matchAction\(settings\.keymap, e\)/g) || [])
+    .length;
+  if (hits < 2) throw new Error(`主宿主与 PiP 应各自 matchAction（命中 ${hits}）`);
+  const calls = (
+    ctx.dispatchShell.match(/dispatchPanelAction\(action, e, (mainHost|host)\)/g) || []
+  ).length;
+  if (calls < 2) throw new Error(`主宿主与 PiP 应共用 dispatchPanelAction（命中 ${calls}）`);
+});
+
+step("那么", "分发动作只读宿主视图的选中与折叠状态", () => {
+  const i = ctx.dispatchShell.indexOf(
+    "const dispatchPanelAction = async (action, e, host = mainHost) => {"
+  );
+  if (i < 0) throw new Error("缺 dispatchPanelAction");
+  const seg = ctx.dispatchShell.slice(i, i + 400);
+  if (!seg.includes("host.view")) throw new Error("分发应读宿主视图");
+  if (!seg.includes("selectedId")) throw new Error("分发应读宿主选中态");
+  if (!seg.includes("renderHost")) throw new Error("分发应按宿主渲染");
+});
+
+step("那么", "PiP 不再硬编码方向键与 Ctrl+C 分支", () => {
+  const i = ctx.dispatchShell.indexOf("// 键盘：C2（2026-12-02 复核）");
+  if (i < 0) throw new Error("缺 PiP 键盘接入说明");
+  const seg = ctx.dispatchShell.slice(i, i + 700);
+  if (seg.includes('e.key === "ArrowDown"')) throw new Error("PiP 仍硬编码方向键");
+  if (seg.includes('e.key.toLowerCase() === "c"')) throw new Error("PiP 仍硬编码 Ctrl+C");
+  if (!seg.includes("keymap.matchAction")) throw new Error("PiP 未接入 keymap");
+});
+
+// ---- C3：PiP 整行折叠 ----
+step("假如", "PiP 点击委托源码已加载", () => {
+  ctx.pipShell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+});
+
+step("那么", "点击 node-row 任意位置按 data-target 切换折叠", () => {
+  const i = ctx.pipShell.indexOf("// C3（2026-12-02 复核）：整行点击折叠");
+  if (i < 0) throw new Error("缺 PiP 整行折叠实现");
+  const seg = ctx.pipShell.slice(i, i + 400);
+  if (!seg.includes('closest(".node-row")')) throw new Error("未委托 node-row 点击");
+  if (!seg.includes("dataset.target")) throw new Error("未按 data-target 取节点 ID");
+  if (!seg.includes("toggleLocal(")) throw new Error("未复用宿主折叠切换");
+});
+
+step("那么", "行内按钮分支先返回不触发整行折叠", () => {
+  const bodyStart = ctx.pipShell.indexOf(
+    "// 树交互：点击（折叠 / 复制 / 关闭 / 重命名 / 行内加号 / 选中）"
+  );
+  if (bodyStart < 0) throw new Error("缺 PiP 树区点击委托");
+  const seg = ctx.pipShell.slice(bodyStart, bodyStart + 4200);
+  const rowIdx = seg.indexOf("// C3（2026-12-02 复核）：整行点击折叠");
+  const copyIdx = seg.indexOf('e.target.closest(".copy-x")');
+  if (rowIdx < 0 || copyIdx < 0) throw new Error("点击委托结构不完整");
+  if (copyIdx > rowIdx) throw new Error("行内按钮分支应在整行折叠之前返回");
+});
+
+// ---- 新增需求：快捷栏主页按钮 ----
+step("那么", "侧边栏与独立窗快捷栏均含 btnHome 且紧邻定位按钮", () => {
+  for (const rel of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
+    const html = fs.readFileSync(path.join(REPO_ROOT, rel), "utf8");
+    const quick = html.match(/<div id="quickbar"[\s\S]*?<\/div>/);
+    if (!quick) throw new Error(`${rel} 缺快捷栏`);
+    const order = [...quick[0].matchAll(/id="(btn[A-Za-z]+)"/g)].map((x) => x[1]);
+    const li = order.indexOf("btnLocate");
+    if (li < 0 || order[li + 1] !== "btnHome")
+      throw new Error(`${rel} 主页按钮应紧邻定位按钮，实际序：${order.join(",")}`);
+    if (!quick[0].includes('data-act="home"')) throw new Error(`${rel} 主页按钮缺 data-act="home"`);
+  }
+});
+
+step("那么", "主页按钮声明 data-act 为 home", () => {
+  const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  if (!shell.includes('act === "home"')) throw new Error("共享分发缺 home 动作");
+  if (!shell.includes("homepage.resolveHomeTargetWindow")) throw new Error("未复用主页目标解析");
+});
+
+step("那么", "共享分发 home 动作调用 addTabToContainer", () => {
+  const i = ctx.dispatchShell.indexOf('} else if (act === "home") {');
+  if (i < 0) throw new Error("缺 home 动作分支");
+  const seg = ctx.dispatchShell.slice(i, i + 700);
+  if (!seg.includes("addTabToContainer(")) throw new Error("home 动作应把主页标签加入目标窗口");
+  if (!seg.includes("请先选中一个窗口、分组或标签")) throw new Error("未选中时应给出可读提示");
+});
+
+// ---- 主页目标窗口解析（纯函数）----
+step("假如", "模型含窗口分组与标签三层", () => {
+  ctx.homeModel = model.buildModel();
+  model.addWindow(ctx.homeModel, "W1", "w-home", 7);
+  model.addGroup(ctx.homeModel, "G1", "w-home", "g-home");
+  model.addTab(ctx.homeModel, "T1", "https://example.com/a", "g-home", "t-home");
+});
+
+step("那么", "选中叶子解析到其所属顶层窗口", () => {
+  const win = homepage.resolveHomeTargetWindow(ctx.homeModel, "t-home");
+  if (!win || win.id !== "w-home") throw new Error("叶子应解析到所属顶层窗口");
+});
+
+step("那么", "选中分组解析到其所属顶层窗口", () => {
+  const win = homepage.resolveHomeTargetWindow(ctx.homeModel, "g-home");
+  if (!win || win.id !== "w-home") throw new Error("分组应解析到所属顶层窗口");
+});
+
+step("那么", "选中窗口解析到自身", () => {
+  const win = homepage.resolveHomeTargetWindow(ctx.homeModel, "w-home");
+  if (!win || win.id !== "w-home") throw new Error("窗口应解析到自身");
+});
+
+step("那么", "未选中或节点已删除时返回空", () => {
+  if (homepage.resolveHomeTargetWindow(ctx.homeModel, null) !== null)
+    throw new Error("未选中应返回 null");
+  if (homepage.resolveHomeTargetWindow(ctx.homeModel, "gone") !== null)
+    throw new Error("节点已删除应返回 null");
+});
+
+// ---- C5：粘贴口径 ----
+step("那么", "manifest 不申请 clipboardRead 权限", () => {
+  const mf = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "src/manifest.json"), "utf8"));
+  const all = [...(mf.permissions || []), ...(mf.optional_permissions || [])];
+  if (all.includes("clipboardRead")) throw new Error("不应申请 clipboardRead（树内一键粘贴未做）");
+  if (all.includes("clipboardWrite")) throw new Error("clipboardWrite 非必要权限，应移除");
+});
+
+step("那么", "树区键盘处理不拦截粘贴组合键", () => {
+  const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  if (/key\s*===\s*"v"/i.test(shell)) throw new Error("树区不应拦截 Ctrl+V（输入框保留原生粘贴）");
+  if (!shell.includes('t.tagName === "INPUT"')) throw new Error("输入框应跳过树区快捷键处理");
 });
