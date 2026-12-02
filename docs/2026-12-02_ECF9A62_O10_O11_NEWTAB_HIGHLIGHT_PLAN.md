@@ -40,6 +40,7 @@
   - 另开扩展主页标签后，侧边栏点「重新检测」→「已找到扩展主页标签，接管生效」；关掉该标签再点 →「当前没有扩展主页标签，接管未生效」。
   - 高亮行对比度深色 9.26:1 / 浅色 11.69:1，截图见 `hl-dark.png` / `hl-light.png`。
 - 门禁：`constraints` / `compliance` / `contrast` / `format:check` 全绿。
+- CI：run `46869134658`（提交 `e84517f`）**一次通过**，`test` 与 `e2e` 双 job success。
 
 ## 4. 仍未闭环
 
