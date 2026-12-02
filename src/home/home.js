@@ -8,6 +8,12 @@ import * as onlineWp from "../core/wallpaper-online.js";
 // 2026-11-28 复核 G3：主页快捷键卡复用动作注册表渲染（与设置面板同源，键位随 keymap 生效）。
 import * as keymap from "../core/keymap.js";
 import { markPerf } from "../core/perf.js";
+import {
+  NETEASE_HOST_PERMISSION,
+  fetchNeteasePlaylistDetail,
+  playlistDetailToQueue,
+  parseNeteaseOutchain,
+} from "../core/music-provider/netease.js";
 
 const $ = (sel) => document.querySelector(sel);
 const chromeApi = globalThis.chrome;
@@ -856,10 +862,19 @@ function renderMusic() {
   const musicMode =
     hasLocal && embedUrl ? "mixed" : hasLocal ? "local" : embedUrl ? "external" : "empty";
   const playerWrap = $("#homeMusicPlayer");
+  // TH-PLAN-2026-12-02-02 P0-5：网易云队列模式——队列已拉取且外链平台为网易云时，
+  // 我方上一曲/下一曲接管队列切换，其余控件（播放/暂停/进度/歌词）仍按平台外链置灰。
+  const queueOn = neteaseQueueActive();
+  // 队列当前曲目（提前算：四态收敛与置灰判断都要用）。
+  const qTrack = queueOn ? neteaseQueue?.tracks?.[neteaseQueueIndex] : null;
   if (playerWrap) {
-    playerWrap.hidden = musicMode === "empty";
+    // TH-PLAN-2026-12-02-02 真机回归：队列模式不算空态——控件区保持可见。
+    playerWrap.hidden = musicMode === "empty" && !queueOn;
     // ext-locked：仅外链模式置灰我方控件（真实 disabled，不渲染可点但无效的伪可用按钮）。
-    const extLocked = musicMode === "external";
+    // 队列模式：曲目录 audioUrl 可直播时全控件可用；不可直播（iframe 回退）时除上一曲/
+    // 下一曲（queueNav 豁免）外仍置灰——我方控件对这些曲目无作用。
+    const extLocked =
+      musicMode === "external" || (queueOn && !(qTrack && qTrack.playable && qTrack.audioUrl));
     playerWrap.classList.toggle("ext-locked", extLocked);
     const lockNote = $("#homeMusicExtLockNote");
     if (lockNote) lockNote.hidden = !extLocked;
@@ -873,7 +888,9 @@ function renderMusic() {
       const el = playerWrap.querySelector(sel);
       if (!el) continue;
       // ext-locked 置灰 = 真实 disabled（不可聚焦、不响应点击），不做伪可用样式。
-      if (extLocked) el.disabled = true;
+      // 网易云队列模式下上一曲/下一曲由我方接管（循环切换队列），保持可用。
+      const queueNav = queueOn && (sel === "#homeMusicPrev" || sel === "#homeMusicNext");
+      if (extLocked && !queueNav) el.disabled = true;
       else el.disabled = false;
     }
     // Mini/Normal 视图切换与平台无关，外链模式下保持可用。
@@ -883,20 +900,79 @@ function renderMusic() {
     if (normalBtn) normalBtn.disabled = false;
   }
   const plSection = $("#homeMusicPlaylists");
-  if (plSection) plSection.hidden = musicMode === "external" || musicMode === "empty";
+  if (plSection) plSection.hidden = musicMode === "external" || (musicMode === "empty" && !queueOn);
   const openExternalBtn = $("#homeMusicOpen");
-  if (openExternalBtn) openExternalBtn.hidden = musicMode === "local" || musicMode === "empty";
+  if (openExternalBtn)
+    openExternalBtn.hidden = musicMode === "local" || (musicMode === "empty" && !queueOn);
   const emptyBox = $("#homeMusicEmpty");
-  if (emptyBox) emptyBox.hidden = musicMode !== "empty";
+  // TH-PLAN-2026-12-02-02 真机回归：队列模式不算空态——空态提示不再与队列播放器同屏。
+  if (emptyBox) emptyBox.hidden = musicMode !== "empty" || queueOn;
   renderMusicPlayer({ lists: true, tracks: true, queue: true });
   if (frame) frame.innerHTML = "";
   const fallback = $("#homeMusicFallback");
   if (fallback) fallback.classList.add("hidden");
-  // 外链 iframe 仅在启用且配置了 embedUrl 时嵌入（兜底能力，不显示不可控伪控件）。
-  // 2026-11-28 二次复核：移除重复的 const embedUrl 声明（同作用域重复声明是 V8 早期
-  // 语法错误，会导致 home.js 整个模块加载失败——此前被静态断言型 BDD 漏检）。
-  if (card.hidden || !frame || !embedUrl) return;
+  if (card.hidden || !frame) return;
   const busyAudio = musicEnsureAudio();
+  // 网易云队列模式：按当前曲目嵌入（audioUrl 可播走原生 audio 全套控件；
+  // 不可直播曲回退单曲 outchain 播放器 iframe，auto=0 不自动播放）。
+  if (queueOn && qTrack) {
+    if (busyAudio && busyAudio.src && !busyAudio.paused) {
+      stopExternalEmbed();
+      return;
+    }
+    busyAudio.pause();
+    if (qTrack.playable && qTrack.audioUrl) {
+      // 可直播曲：原生 audio 承载，播放/暂停/进度/歌词全套控件可用。
+      stopExternalEmbed();
+      busyAudio.src = qTrack.audioUrl;
+      const dur = $("#homeMusicDur");
+      if (dur) dur.textContent = fmtTime(qTrack.duration || 0);
+      const lockNoteQ = $("#homeMusicExtLockNote");
+      if (lockNoteQ) lockNoteQ.hidden = true;
+      if (playerWrap) {
+        playerWrap.classList.remove("ext-locked");
+        for (const sel of ["#homeMusicSeek", "#homeMusicListToggle", "#homeMusicLyricsToggle"]) {
+          const el = playerWrap.querySelector(sel);
+          if (el) el.disabled = false;
+        }
+      }
+      return;
+    }
+    // 不可直播曲：单曲 outchain 播放器回退（我方播放/暂停/进度/歌词置灰并注明）。
+    const qSrc =
+      qTrack.sourceUrl ||
+      `${neteaseOrigin}/outchain/player?type=2&id=${qTrack.externalId || ""}&auto=0&height=66`;
+    const qIframe = document.createElement("iframe");
+    qIframe.setAttribute("src", qSrc);
+    qIframe.setAttribute("loading", "lazy");
+    qIframe.setAttribute("title", qTrack.title || "网易云单曲外链试听");
+    qIframe.setAttribute("allow", "autoplay; encrypted-media");
+    qIframe.setAttribute("referrerpolicy", "no-referrer");
+    qIframe.style.width = "100%";
+    qIframe.style.height = "66px";
+    qIframe.style.border = "0";
+    qIframe.style.borderRadius = "10px";
+    let qSettled = false;
+    const qFail = () => {
+      if (qSettled) return;
+      qSettled = true;
+      qIframe.remove();
+      if (fallback) fallback.classList.remove("hidden");
+    };
+    const qTimer = window.setTimeout(qFail, 20000);
+    qIframe.addEventListener("load", () => {
+      qSettled = true;
+      window.clearTimeout(qTimer);
+    });
+    qIframe.addEventListener("error", qFail);
+    frame.appendChild(qIframe);
+    const openBtnQ = $("#homeMusicOpen");
+    if (openBtnQ) openBtnQ.dataset.url = qSrc;
+    const fallbackOpenQ = $("#homeMusicFallbackOpen");
+    if (fallbackOpenQ) fallbackOpenQ.dataset.url = qSrc;
+    return;
+  }
+  if (!embedUrl) return;
   if (busyAudio && busyAudio.src && !busyAudio.paused) {
     // 本地音频播放中：外链 iframe 不嵌入（互斥），待暂停后恢复。
     stopExternalEmbed();
@@ -968,8 +1044,14 @@ function renderMusicPlayer({ lists = false, tracks = false, queue = false } = {}
         : "");
   }
   if (renderQueue) {
-    musicQueue = musicListTracks();
-    cur = musicQueue[musicIndex];
+    // TH-PLAN-2026-12-02-02 P0-5：网易云队列模式覆盖当前曲元数据（标题/作者/封面/时长）。
+    const queueOnNow = neteaseQueueActive();
+    if (queueOnNow && neteaseQueue?.tracks?.length) {
+      cur = neteaseQueue.tracks[neteaseQueueIndex] || null;
+    } else {
+      musicQueue = musicListTracks();
+      cur = musicQueue[musicIndex];
+    }
     const title = $("#homeMusicTitle");
     const artist = $("#homeMusicArtist");
     if (title) title.textContent = cur ? cur.title : "未选择曲目";
@@ -991,19 +1073,31 @@ function renderMusicPlayer({ lists = false, tracks = false, queue = false } = {}
   }
   const tracksBox = $("#homeMusicTracks");
   if (tracksBox && tracks) {
-    // 2026-11-28 二次复核 P2：曲目行内 ↑/↓ 排序（首尾自动禁用）。
-    tracksBox.innerHTML = musicQueue
-      .map(
-        (t, i) =>
-          `<div class="home-music-track${i === musicIndex ? " active" : ""}${
-            t.source === "file" && !musicResolveTrackUrl(t) ? " needs-reselect" : ""
-          }" data-idx="${i}"><span class="no">${i + 1}</span><span class="t">${escapeHtml(t.title)}${
-            t.source === "file" && !musicResolveTrackUrl(t)
-              ? '<span class="tag">需重新选择</span>'
-              : ""
-          }</span><span class="a">${escapeHtml(t.artist)}</span><span class="d">${fmtTime(t.duration)}</span><span class="ops"><button class="track-move" data-idx="${i}" data-dir="-1" type="button" title="上移"${i === 0 ? " disabled" : ""}>↑</button><button class="track-move" data-idx="${i}" data-dir="1" type="button" title="下移"${i === musicQueue.length - 1 ? " disabled" : ""}>↓</button><button class="track-edit" data-idx="${i}" type="button" title="编辑曲目">✎</button><button class="track-del" data-idx="${i}" type="button" title="删除曲目">✕</button></span></div>`
-      )
-      .join("");
+    // TH-PLAN-2026-12-02-02 P0-5：网易云队列模式渲染队列行（data-queue-idx）并高亮当前曲。
+    const queueRows = neteaseQueueActive() && neteaseQueue?.tracks?.length;
+    if (queueRows) {
+      tracksBox.innerHTML = neteaseQueue.tracks
+        .map(
+          (t, i) =>
+            `<div class="home-music-track${i === neteaseQueueIndex ? " on" : ""}" data-queue-idx="${i}" data-idx="${i}"><span class="no">${i + 1}</span><span class="t">${escapeHtml(t.title)}${
+              t.fee === 1 ? '<span class="tag">VIP</span>' : ""
+            }</span><span class="a">${escapeHtml(t.artist)}</span><span class="d">${fmtTime(t.duration)}</span><span class="ops"><span class="tag">会话队列</span></span></div>`
+        )
+        .join("");
+    } else
+      // 2026-11-28 二次复核 P2：曲目行内 ↑/↓ 排序（首尾自动禁用）。
+      tracksBox.innerHTML = musicQueue
+        .map(
+          (t, i) =>
+            `<div class="home-music-track${i === musicIndex ? " active" : ""}${
+              t.source === "file" && !musicResolveTrackUrl(t) ? " needs-reselect" : ""
+            }" data-idx="${i}"><span class="no">${i + 1}</span><span class="t">${escapeHtml(t.title)}${
+              t.source === "file" && !musicResolveTrackUrl(t)
+                ? '<span class="tag">需重新选择</span>'
+                : ""
+            }</span><span class="a">${escapeHtml(t.artist)}</span><span class="d">${fmtTime(t.duration)}</span><span class="ops"><button class="track-move" data-idx="${i}" data-dir="-1" type="button" title="上移"${i === 0 ? " disabled" : ""}>↑</button><button class="track-move" data-idx="${i}" data-dir="1" type="button" title="下移"${i === musicQueue.length - 1 ? " disabled" : ""}>↓</button><button class="track-edit" data-idx="${i}" type="button" title="编辑曲目">✎</button><button class="track-del" data-idx="${i}" type="button" title="删除曲目">✕</button></span></div>`
+        )
+        .join("");
   }
   const loopBtn = $("#homeMusicLoop");
   if (loopBtn)
@@ -1203,6 +1297,9 @@ function renderProviderCandidates() {
   if (!wrap) return;
   const provider = $("#musicProvider");
   const pid = provider ? provider.value : "soundcloud";
+  // TH-PLAN-2026-12-02-02 P0-5：网易云平台下显示「获取网易云歌单」按钮（其余平台隐藏）。
+  const fetchBtn = $("#musicNeteaseFetch");
+  if (fetchBtn) fetchBtn.hidden = pid !== "netease-outchain";
   const rows = (hp.MUSIC_PROVIDER_CANDIDATES || []).filter((c) => c.provider === pid);
   const head =
     '<div class="cap">本机自测候选（仅开发机 MCP 真机核验过嵌入渲染，不等于单曲可播；与随包内置样本不同，需自行核对许可）</div>';
@@ -1214,6 +1311,7 @@ function renderProviderCandidates() {
             (c) =>
               `<div class="home-music-candidate" data-provider-candidate="${escapeHtml(c.provider)}:${escapeHtml(c.kind)}">
         <span class="n">${escapeHtml(c.label)}</span>
+        <span class="tag">${escapeHtml(c.status || (c.selfTest ? "本机自测" : "仅指引（未核验）"))}</span>
         ${
           c.url
             ? `<button class="home-mini" data-provider-candidate-fill="${escapeHtml(c.provider)}|${escapeHtml(c.url)}" type="button">一键填入并解析</button>`
@@ -1225,8 +1323,9 @@ function renderProviderCandidates() {
       : "");
 }
 
-// P1-2：平台候选「一键填入并解析」委托——同步来源平台下拉与链接输入框，
-// 提示核对许可后再点「解析并应用」；与旧候选（data-candidate-fill）互不干扰。
+// P1-2：平台候选「一键填入并解析」委托——同步来源平台下拉与链接输入框后，
+// P1-1（TH-PLAN-2026-12-02-02）：立即复用「解析并应用」流程（不再要求手动再点一次）；
+// 结果提示保留「核对许可」措辞。与旧候选（data-candidate-fill）互不干扰。
 $("#homeCfgMask")?.addEventListener("click", (e) => {
   const pfill = e.target.closest("[data-provider-candidate-fill]");
   if (!pfill) return;
@@ -1236,8 +1335,122 @@ $("#homeCfgMask")?.addEventListener("click", (e) => {
   const source = $("#musicSource");
   if (provider) provider.value = pid || "custom";
   if (source) source.value = url;
-  say("已填入候选链接（本机自测候选）；请核对许可后再点「解析并应用」");
+  void applyExternalSource(url, pid || "custom", true);
 });
+
+// ===== 网易云队列适配（TH-PLAN-2026-12-02-02 P0-5）=====
+// 队列只存会话内存（不写持久化配置）：刷新后需重新拉取，避免把平台元数据落盘。
+const neteaseOrigin = "https:" + "//music.163.com";
+let neteaseQueue = null;
+let neteaseQueueIndex = 0;
+
+// TH-PLAN-2026-12-02-02 真机回归：只看会话队列本身（队列仅由网易云拉取写入；
+// 旧 gate 要求 external.provider === netease-outchain，裸拉取后不成立，队列永不激活）。
+function neteaseQueueActive() {
+  return !!(neteaseQueue && neteaseQueue.tracks?.length);
+}
+
+// 上一曲/下一曲循环回绕（模队列长度），负偏移安全。
+function neteaseShift(delta) {
+  if (!neteaseQueue?.tracks?.length) return;
+  const n = neteaseQueue.tracks.length;
+  neteaseQueueIndex = (((neteaseQueueIndex + delta) % n) + n) % n;
+  renderMusic();
+  renderMusicPlayer({ queue: true });
+}
+
+// 解析并应用外链（musicApply 按钮与候选一键填入共用）。
+// fromCandidate=true 时提示语带上「本机自测候选」与核对许可措辞。
+async function applyExternalSource(source, provider, fromCandidate = false) {
+  const parsed = hp.parseMusicEmbed(source, provider);
+  if (!parsed) {
+    say("链接无效或不支持：仅 https 公开链接，且需匹配所选平台");
+    return false;
+  }
+  cfg.music = hp.normalizeMusic({
+    ...(cfg.music || {}),
+    enabled: true,
+    external: {
+      ...(cfg.music?.external || {}),
+      provider: parsed.provider,
+      sourceUrl: String(source || "").trim(),
+      embedUrl: parsed.embedUrl,
+      fallbackUrl: parsed.fallbackUrl,
+      title: parsed.title,
+    },
+  });
+  void persist({ render: ["music"] });
+  say(
+    fromCandidate
+      ? "已解析并应用候选（本机自测候选）；请自行核对版权许可"
+      : "外链音乐已应用（不自动播放）"
+  );
+  return true;
+}
+
+// 获取网易云歌单 → 会话队列。权限链路：contains 先判断，缺权限再 request（用户手势内），
+// 拒绝给出可读提示不静默；拉取经 service worker（接口无 CORS 头，页面 fetch 不可行）。
+async function requestNeteaseQueue() {
+  const btn = $("#musicNeteaseFetch");
+  const pid = $("#musicProvider")?.value || "";
+  const raw = ($("#musicSource")?.value || "").trim();
+  // TH-PLAN-2026-12-02-02 真机回归修复：守卫改用 parseNeteaseOutchain——
+  // parseMusicEmbed 返回值不含歌单 id 字段，旧守卫恒失败（按钮点不通）。
+  const od = raw ? parseNeteaseOutchain(raw) : null;
+  if (!od || od.type !== "4" || !od.id) {
+    say("请先填入网易云 outchain 歌单链接（outchain/player?type=4&id=…）");
+    return;
+  }
+  const perms = chromeApi?.permissions;
+  try {
+    const has = await perms?.contains?.({ origins: [NETEASE_HOST_PERMISSION] });
+    if (!has) {
+      const ok = await perms?.request?.({ origins: [NETEASE_HOST_PERMISSION] });
+      if (!ok) {
+        say("未授予网易云访问权限，无法拉取歌单；仍可继续使用外链试听");
+        return;
+      }
+    }
+  } catch {
+    say("权限查询失败：当前环境不支持可选权限申请，仍可继续使用外链试听");
+    return;
+  }
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "拉取中…";
+  }
+  try {
+    const res = await chromeApi?.runtime?.sendMessage?.({
+      type: "netease-playlist-detail",
+      id: od.id,
+    });
+    if (!res?.ok) {
+      say(
+        res?.code === "NEED_PERMISSION"
+          ? "缺少网易云访问权限：请在弹出授权后重试"
+          : res?.message || "网易云列表获取失败，请检查网络或改用外链试听"
+      );
+      return;
+    }
+    neteaseQueue = playlistDetailToQueue(res.payload);
+    neteaseQueueIndex = 0;
+    say(`已拉取网易云歌单「${neteaseQueue.name}」（${neteaseQueue.tracks.length} 首，会话内有效）`);
+    // TH-PLAN-2026-12-02-02 真机回归：拉取成功即激活播放器——卡片隐藏时只看到
+    // toast 没有入口；启用卡片、复位到首曲并按队列渲染。
+    cfg.music.enabled = true;
+    neteaseQueueIndex = 0;
+    await persistMusicLocal();
+    renderMusic();
+    renderMusicPlayer({ queue: true });
+  } catch (e) {
+    say((e && e.message) || "网易云列表获取失败，请检查网络或改用外链试听");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "获取网易云歌单（拉取曲目队列）";
+    }
+  }
+}
 
 // 2026-11-28 四轮复核 P2-4：列表 id 带随机段（与曲目 id 口径一致），避免同毫秒新建碰撞。
 function musicCreateListId() {
@@ -1432,25 +1645,9 @@ async function onMusicAction(e) {
   } else if (id === "musicApply") {
     const source = $("#musicSource")?.value || "";
     const provider = $("#musicProvider")?.value || "soundcloud";
-    const parsed = hp.parseMusicEmbed(source, provider);
-    if (!parsed) {
-      say("链接无效或不支持：仅 https 公开链接，且需匹配所选平台");
-      return;
-    }
-    cfg.music = hp.normalizeMusic({
-      ...(cfg.music || {}),
-      enabled: true,
-      external: {
-        ...(cfg.music?.external || {}),
-        provider: parsed.provider,
-        sourceUrl: source.trim(),
-        embedUrl: parsed.embedUrl,
-        fallbackUrl: parsed.fallbackUrl,
-        title: parsed.title,
-      },
-    });
-    void persist({ render: ["music"] });
-    say("外链音乐已应用（不自动播放）");
+    void applyExternalSource(source, provider);
+  } else if (id === "musicNeteaseFetch") {
+    void requestNeteaseQueue();
   } else if (id === "musicClear") {
     // 2026-11-28 浏览器实测任务：清除外链音乐必须保留本地曲目/播放列表/偏好——
     // 仅重置 external 段（enabled 随本地内容存在与否保留），不动 local。
@@ -1487,9 +1684,11 @@ async function onMusicAction(e) {
     else audio.pause();
     renderMusicPlayer();
   } else if (id === "homeMusicPrev") {
-    musicPrev();
+    if (neteaseQueueActive()) neteaseShift(-1);
+    else musicPrev();
   } else if (id === "homeMusicNext") {
-    musicNext(false);
+    if (neteaseQueueActive()) neteaseShift(1);
+    else musicNext(false);
   } else if (id === "homeMusicLoop") {
     const local = cfg.music.local;
     local.loop = { off: "all", all: "one", one: "off" }[local.loop || "off"] || "off";
@@ -1776,6 +1975,8 @@ function bind() {
   for (const id of [
     "#musicApply",
     "#musicClear",
+    // TH-PLAN-2026-12-02-02：网易云歌单拉取按钮走同一委托（缺绑定则分支为死代码）。
+    "#musicNeteaseFetch",
     "#musicEnabled",
     "#musicAddTrack",
     "#homeMusicOpen",

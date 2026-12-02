@@ -17,6 +17,7 @@
     "https://api.github.com/*",
     "https://api.open-meteo.com/*",
     "https://geocoding-api.open-meteo.com/*",
+    "https://music.163.com/*",
     "https://wallhaven.cc/*",
     "https://w.wallhaven.cc/*",
     "https://nekos.best/*"

@@ -514,7 +514,7 @@ export function geoDiagnosticMessage({ reason = "unknown", code } = {}) {
           : code === 3
             ? "timeout"
             : "unknown";
-  if (r === "no-api") return "当前环境不支持定位（浏览器未提供定位 API），可改用手动城市。";
+  if (r === "no-api") return "当前插件宿主不支持浏览器定位（缺少定位 API），可改用手动城市。";
   if (r === "denied")
     return "定位被拒绝：位置权限已被浏览器拒绝，可在浏览器地址栏权限设置中重新允许；请检查系统定位服务是否开启；也可改用手动城市。";
   if (r === "unavailable")
@@ -605,6 +605,7 @@ export const MUSIC_PROVIDER_CANDIDATES = [
     kind: "track",
     selfTest: true,
     label: "网易云单曲外链（本机自测）",
+    status: "已核验（真机渲染通过，2026-12-01）",
     url: `${P}music.163.com/outchain/player?type=2&id=27867073&auto=0&height=66`,
   },
   {
@@ -612,6 +613,7 @@ export const MUSIC_PROVIDER_CANDIDATES = [
     kind: "playlist",
     selfTest: true,
     label: "网易云歌单外链（本机自测，加载约 10 秒以上）",
+    status: "已核验（真机渲染通过，2026-12-01）",
     url: `${P}music.163.com/outchain/player?type=4&id=971200264&auto=0&height=430`,
   },
   {
@@ -619,6 +621,7 @@ export const MUSIC_PROVIDER_CANDIDATES = [
     kind: "embed",
     selfTest: false,
     label: "Internet Archive 嵌入页（自行核对许可）",
+    status: "仅指引（未核验，请自行核对许可）",
     url: `${P}archive.org/embed/audio`,
   },
   {
@@ -627,12 +630,14 @@ export const MUSIC_PROVIDER_CANDIDATES = [
     selfTest: false,
     label: "请自行粘贴平台播放器页链接",
     url: "",
+    status: "仅指引（未核验）",
   },
   {
     provider: "spotify",
     kind: "note",
     selfTest: false,
     label: "请自行粘贴平台嵌入页链接",
+    status: "仅指引（未核验）",
     url: "",
   },
   {
@@ -640,6 +645,7 @@ export const MUSIC_PROVIDER_CANDIDATES = [
     kind: "note",
     selfTest: false,
     label: "请自行粘贴可嵌入直链或嵌入页",
+    status: "仅指引（未核验）",
     url: "",
   },
 ];

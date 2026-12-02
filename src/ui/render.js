@@ -292,7 +292,12 @@ export function escapeHtml(s) {
   );
 }
 
-export function renderEmpty() {
+export function renderEmpty(hint = "") {
+  // TH-PLAN-2026-12-02-02 P0-2：openOnly 过滤后无可见窗口时给专属空态与解法提示，
+  // 默认空态文案保持不变（openOnly 关闭时仍是「还没有窗口节点」引导）。
+  if (hint === "open-only") {
+    return `<div class="empty">当前没有已打开网页。关闭「只看已打开」可查看离线标签。</div>`;
+  }
   return `<div class="empty">还没有窗口节点。打开插件后会自动归入当前浏览器的窗口。</div>`;
 }
 

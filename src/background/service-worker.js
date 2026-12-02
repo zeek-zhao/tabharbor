@@ -2,6 +2,7 @@
 import { DEFAULT_SETTINGS, loadAll, saveSettings, saveModel } from "../core/store.js";
 import { registerAutoBackup, runAutoBackup } from "../core/import-export.js";
 import { syncBrowserSnapshot } from "../core/align.js";
+import { fetchNeteasePlaylistDetail } from "../core/music-provider/netease.js";
 
 // U3 / Q3（2026-11-24 UI 审计）：点击图标/快捷键开窗时——
 // 先找已存在的 window/window.html 实例；命中则聚焦该窗口与其内工具标签，不重复弹窗；
@@ -252,6 +253,26 @@ export function initServiceWorker(chromeApi = globalThis.chrome) {
             ok: false,
             message: "未能自动打开侧边栏，请点击浏览器工具栏的 TabHarbor 图标打开",
           });
+        }
+      })();
+      return true; // 异步 sendResponse
+    }
+    // TH-PLAN-2026-12-02-02 P0-5：网易云歌单元数据拉取。
+    // 接口无 CORS 头 → 只能在 SW（宿主权限授予后）调用；页面侧先经 permissions.contains/request。
+    if (msg?.type === "netease-playlist-detail") {
+      void (async () => {
+        try {
+          const granted = await chromeApi.permissions?.contains?.({
+            origins: ["https://music.163.com/*"],
+          });
+          if (!granted) {
+            sendResponse?.({ ok: false, code: "NEED_PERMISSION" });
+            return;
+          }
+          const payload = await fetchNeteasePlaylistDetail(msg.id);
+          sendResponse?.({ ok: true, payload });
+        } catch (e) {
+          sendResponse?.({ ok: false, message: (e && e.message) || "网易云列表获取失败" });
         }
       })();
       return true; // 异步 sendResponse

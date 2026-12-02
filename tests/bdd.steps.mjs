@@ -4223,7 +4223,8 @@ step(
     const hosts = mf.optional_host_permissions || [];
     if (!hosts.includes("https://api.github.com/*"))
       throw new Error("缺 api.github.com 可选主机权限");
-    // 出站白名单：GitHub 备份、Open-Meteo（天气）、Wallhaven / Nekos.best（在线壁纸图源）。
+    // 出站白名单：GitHub 备份、Open-Meteo（天气）、Wallhaven / Nekos.best（在线壁纸图源）、
+    // music.163.com（TH-PLAN-2026-12-02-02 用户批准的可选主机权限，仅歌单元数据拉取）。
     const allowed = [
       "https://api.github.com/*",
       "https://api.open-meteo.com/*",
@@ -4231,6 +4232,7 @@ step(
       "https://wallhaven.cc/*",
       "https://w.wallhaven.cc/*",
       "https://nekos.best/*",
+      "https://music.163.com/*",
     ];
     if (hosts.some((h) => !allowed.includes(h)))
       throw new Error("存在非白名单出站：" + hosts.join(","));
@@ -4968,8 +4970,10 @@ step("那么", "按钮统一扁平单行且文案与三端一致", () => {
       if (!src.includes(token)) throw new Error(`按钮样式缺 ${token}`);
     }
   }
-  if (!css.includes(".modal-actions") || !css.includes("flex-wrap: nowrap"))
-    throw new Error("操作行未约束 nowrap");
+  // TH-PLAN-2026-12-02-02 修订：动作行容器允许换行（窄屏 nowrap+flex-end 曾把首按钮
+  // 挤出容器左缘致不可点击）；按钮文本级 nowrap 保持不变。
+  if (!css.includes(".modal-actions") || !css.includes("flex-wrap: wrap"))
+    throw new Error("操作行未约束换行（flex-wrap: wrap）");
   // 三端按钮 ID 一致 + 统一短文案
   for (const f of ["src/window/window.html", "src/sidebar/sidebar.html"]) {
     const s = repoFile(f);
@@ -8577,10 +8581,13 @@ step("那么", "不添加 locate-highlight", () => {
   const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
   const i = js.indexOf("const locateActiveTab");
   const seg = js.slice(i, i + 6000);
-  // 高亮 class 写入必须在命中分支之后（命中提示 toast 同层）。
+  // 命中分支：flashLocateHighlight(viewBody, el) 调用先于命中 toast；
+  // 被过滤隐藏目标先拦截（early-return），不加高亮。
   const hitToast = seg.indexOf('toast("已定位当前激活标签")');
-  const hi = seg.indexOf("locate-highlight");
-  if (hi < 0 || hi > hitToast + 400) throw new Error("高亮应在定位命中分支内添加");
+  const hi = seg.indexOf("flashLocateHighlight(viewBody, el)");
+  const hiddenToast = seg.indexOf("目标被当前过滤视图隐藏");
+  if (hi < 0 || hi > hitToast) throw new Error("高亮应在定位命中分支内添加");
+  if (hiddenToast < 0 || hiddenToast > hi) throw new Error("被过滤隐藏应在高亮前拦截");
 });
 
 step("那么", "普通单击选中不触发定位高亮", () => {
@@ -8945,4 +8952,710 @@ step("那么", "文件选择器会话地址不持久化刷新后提示重选", (
   const js = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
   if (!js.includes("刷新后需重新选择") && !js.includes("重新选择"))
     throw new Error("会话地址应有刷新后重选提示");
+});
+
+// ===== TH-PLAN-2026-12-02-02 批次：定位高亮 / openOnly 闭环 / 前后台文案 / 全屏禁用（features/54）=====
+step("假如", "样式表存在定位高亮契约", () => {
+  ctx.locateCss = fs.readFileSync(path.join(REPO_ROOT, "src/assets/m2.css"), "utf8");
+});
+
+step("那么", "叶子行以 leaf locate-highlight 直接高亮不依赖子级 node-row", () => {
+  const css = ctx.locateCss;
+  // 叶子本身就是行（render.js 输出 <div class="leaf" data-id>，内部无 .node-row），
+  // 选择器必须直接命中叶子元素。
+  if (!/(^|\n)\.leaf\.locate-highlight\s*,/.test(css))
+    throw new Error("叶子行定位高亮选择器缺失（应为 .leaf.locate-highlight 直接命中）");
+});
+
+step("那么", "容器行以 node locate-highlight 后代 node-row 高亮", () => {
+  const css = ctx.locateCss;
+  if (!css.includes(".node.locate-highlight > .node-row"))
+    throw new Error("容器行定位高亮选择器缺失");
+});
+
+step("那么", "颜色仅使用主题变量 accent accent-bg 与 fg1", () => {
+  const css = ctx.locateCss;
+  const i = css.indexOf(".leaf.locate-highlight");
+  const seg = css.slice(i, css.indexOf("/*", i + 200));
+  if (!seg.includes("var(--accent)") || !seg.includes("var(--accent-bg)"))
+    throw new Error("定位高亮应使用主题变量");
+  if (/#([0-9a-fA-F]{3,6})\b/.test(seg)) throw new Error("定位高亮不应硬编码色值");
+});
+
+step("那么", "prefers-reduced-motion 下关闭呼吸动画保留静态高亮", () => {
+  const css = ctx.locateCss;
+  const i = css.indexOf("@media (prefers-reduced-motion: reduce)");
+  if (i < 0) throw new Error("缺 prefers-reduced-motion 降级");
+  const seg = css.slice(i, css.indexOf("}", css.indexOf("animation", i)));
+  if (!seg.includes("animation: none")) throw new Error("降级应关闭动画");
+  if (!seg.includes("var(--accent-bg)")) throw new Error("降级应保留静态高亮底色");
+});
+
+step("假如", "flashLocateHighlight 被调用", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const i = js.indexOf("const flashLocateHighlight");
+  if (i < 0) throw new Error("缺 flashLocateHighlight");
+  ctx.hlSlice = js.slice(i, i + 700);
+});
+
+step("那么", "高亮类加在目标元素本身并在 2000 毫秒后清除", () => {
+  if (!ctx.hlSlice.includes('el.classList.add("locate-highlight")'))
+    throw new Error("高亮类应加在目标元素本身");
+  if (!ctx.hlSlice.includes("2000")) throw new Error("高亮应 2000 毫秒自动清除");
+});
+
+step("那么", "新命中先清除旧命中不叠加", () => {
+  if (!ctx.hlSlice.includes('querySelectorAll(".leaf.locate-highlight")'))
+    throw new Error("新命中应清除旧高亮");
+});
+
+step("那么", "定位失败与普通单击不加高亮类", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const calls = js.split("flashLocateHighlight(").length - 1;
+  // 定义 + locateActiveTab 内唯一调用点；普通单击路径不调用。
+  if (calls > 2) throw new Error("flashLocateHighlight 只应在定位链路调用");
+});
+
+step("假如", "openOnly 开启且过滤视图没有窗口", () => {
+  ctx.openOnlyEmpty = true;
+});
+
+step("那么", "空态文案提示当前没有已打开网页", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/render.js"), "utf8");
+  if (!js.includes("当前没有已打开网页")) throw new Error("openOnly 空态文案缺失");
+});
+
+step("那么", "空态文案包含关闭只看已打开可查看离线标签", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/render.js"), "utf8");
+  if (!js.includes("关闭「只看已打开」可查看离线标签"))
+    throw new Error("openOnly 空态应说明如何查看离线标签");
+});
+
+step("那么", "openOnly 关闭时保留原有还没有窗口节点文案", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/render.js"), "utf8");
+  if (!js.includes("还没有窗口节点")) throw new Error("默认空态文案应保留");
+});
+
+step("假如", "syncOpenOnlyButtons 被调用", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const i = js.indexOf("const syncOpenOnlyButtons");
+  if (i < 0) throw new Error("缺 syncOpenOnlyButtons");
+  ctx.openOnlyBtnSlice = js.slice(i, i + 700);
+});
+
+step("那么", "开启时按钮 title 为只看已打开开并提示点击显示全部", () => {
+  if (!ctx.openOnlyBtnSlice.includes("只看已打开：开（点击显示全部）"))
+    throw new Error("开启态 tooltip 文案缺失");
+});
+
+step("那么", "关闭时按钮 title 为只看已打开关并提示点击只看已打开", () => {
+  if (!ctx.openOnlyBtnSlice.includes("只看已打开：关（点击只看已打开）"))
+    throw new Error("关闭态 tooltip 文案缺失");
+});
+
+step("那么", "aria-pressed 与 active 类随状态切换", () => {
+  if (!ctx.openOnlyBtnSlice.includes("aria-pressed")) throw new Error("缺 aria-pressed");
+  if (!ctx.openOnlyBtnSlice.includes('classList.toggle("active"'))
+    throw new Error("缺 active 类切换");
+});
+
+step("假如", "openOnly 或搜索过滤后原选中叶子不可见", () => {
+  ctx.filteredSelection = true;
+});
+
+step("那么", "选中态落到首个可见叶子或清空", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  if (!js.includes("realignSelectionToView")) throw new Error("缺选中态重对齐入口");
+  const i = js.indexOf("const realignSelectionToView");
+  const seg = js.slice(i, i + 600);
+  if (!seg.includes("view.tabs[0]")) throw new Error("重对齐应落到首个可见叶子或清空");
+});
+
+step("那么", "不保留被隐藏叶子的选中态", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const i = js.indexOf("const realignSelectionToView");
+  const seg = js.slice(i, i + 600);
+  if (!seg.includes("has(selectedId)")) throw new Error("应检测选中叶子是否被隐藏");
+});
+
+step("假如", "定位命中标签被搜索或 openOnly 过滤隐藏", () => {
+  ctx.locateFiltered = true;
+});
+
+step("那么", "以 toast 提示目标被当前过滤视图隐藏", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  if (!js.includes("目标被当前过滤视图隐藏")) throw new Error("定位被过滤隐藏提示缺失");
+});
+
+step("那么", "不加定位高亮不静默失败", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const fn = js.indexOf("const locateActiveTab");
+  const seg = js.slice(fn, fn + 6000);
+  const toastI = seg.indexOf("目标被当前过滤视图隐藏");
+  const flashI = seg.indexOf("flashLocateHighlight(");
+  if (toastI < 0 || flashI < 0 || toastI > flashI) throw new Error("被过滤隐藏应先提示且不加高亮");
+});
+
+step("假如", "PiP 视图折叠某分组", () => {
+  ctx.pipFold = true;
+});
+
+step("那么", "主宿主视图折叠集合不含该分组", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  // 折叠态必须写在宿主对象自己的 view 上（host.view.collapsed），不共享全局集合。
+  if (!js.includes("host.view.collapsed = editOp.collapsedToggle(host.view.collapsed"))
+    throw new Error("折叠态应为每宿主独立视图状态");
+});
+
+step("那么", "两宿主各自维护 collapsed 视图状态", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  // 主宿主与 PiP 各持独立 state 对象（mainState/pipState），折叠集合互不共享。
+  if (!js.includes("view: mainState") || !js.includes("view: pipState"))
+    throw new Error("两宿主应有各自 view 状态");
+});
+
+step("假如", "syncOpenModeButtons 被调用", () => {
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const i = js.indexOf("const syncOpenModeButtons");
+  if (i < 0) throw new Error("缺 syncOpenModeButtons");
+  ctx.openModeBtnSlice = js.slice(i, i + 700);
+});
+
+step("那么", "后台态 title 为后台打开开并提示点击切回前台", () => {
+  if (!ctx.openModeBtnSlice.includes("后台打开：开（点击切回前台）"))
+    throw new Error("后台态 tooltip 文案缺失");
+});
+
+step("那么", "前台态 title 为后台打开关并提示点击切到后台", () => {
+  if (!ctx.openModeBtnSlice.includes("后台打开：关（点击切到后台）"))
+    throw new Error("前台态 tooltip 文案缺失");
+});
+
+step("假如", "三端快捷栏渲染全屏占位按钮", () => {
+  ctx.sbHtml = fs.readFileSync(path.join(REPO_ROOT, "src/sidebar/sidebar.html"), "utf8");
+  ctx.winHtml = fs.readFileSync(path.join(REPO_ROOT, "src/window/window.html"), "utf8");
+});
+
+step("那么", "侧边栏与独立窗的该按钮均带 disabled", () => {
+  for (const [name, html] of [
+    ["侧边栏", ctx.sbHtml],
+    ["独立窗", ctx.winHtml],
+  ]) {
+    const i = html.indexOf('data-act="fullscreen"');
+    if (i < 0) throw new Error(`${name}缺全屏占位按钮`);
+    const tagStart = html.lastIndexOf("<button", i);
+    if (!html.slice(tagStart, i + 200).includes("disabled"))
+      throw new Error(`${name}全屏占位按钮应为 disabled`);
+  }
+});
+
+step("那么", "title 注明全屏卡片视图待实现", () => {
+  for (const [name, html] of [
+    ["侧边栏", ctx.sbHtml],
+    ["独立窗", ctx.winHtml],
+  ]) {
+    const i = html.indexOf('data-act="fullscreen"');
+    const seg = html.slice(html.lastIndexOf("<button", i), i + 200);
+    if (!seg.includes("全屏卡片视图待实现")) throw new Error(`${name}缺待实现提示`);
+  }
+});
+
+// ===== TH-PLAN-2026-12-02-02 批次：网易云队列适配 / 权限链路 / 候选补强（features/55）=====
+step("假如", "存在 parseNeteaseOutchain 纯函数", async () => {
+  const np = await import("../src/core/music-provider/netease.js");
+  ctx.np = np;
+  if (typeof np.parseNeteaseOutchain !== "function") throw new Error("缺 parseNeteaseOutchain");
+});
+
+step("那么", "type 2 单曲链接解析出 type id 与 height", () => {
+  const r = ctx.np.parseNeteaseOutchain(
+    "https://music.163.com/outchain/player?type=2&id=27867073&auto=1&height=66"
+  );
+  if (!r || r.type !== "2" || r.id !== "27867073" || r.height !== "66")
+    throw new Error("单曲 outchain 解析失败");
+});
+
+step("那么", "type 4 歌单链接解析出 type id 与 height", () => {
+  const r = ctx.np.parseNeteaseOutchain(
+    "https://music.163.com/outchain/player?type=4&id=971200264&auto=0&height=430"
+  );
+  if (!r || r.type !== "4" || r.id !== "971200264" || r.height !== "430")
+    throw new Error("歌单 outchain 解析失败");
+});
+
+step("那么", "旧路径段格式归一化解析", () => {
+  const r = ctx.np.parseNeteaseOutchain("https://music.163.com/outchain/type=2?id=33959524");
+  if (!r || r.type !== "2" || r.id !== "33959524") throw new Error("旧格式解析失败");
+});
+
+step("那么", "缺 id 时拒绝解析", () => {
+  const r = ctx.np.parseNeteaseOutchain("https://music.163.com/outchain/player?type=2&height=66");
+  if (r !== null) throw new Error("缺 id 应拒绝");
+});
+
+step("假如", "存在 playlistDetailToQueue 纯函数与真实裁剪 payload", () => {
+  if (typeof ctx.np.playlistDetailToQueue !== "function")
+    throw new Error("缺 playlistDetailToQueue");
+  ctx.neteasePayload = {
+    code: 200,
+    playlist: {
+      id: 971200264,
+      name: "先空着",
+      coverImgUrl: "//p1.music.126.net/cover-971200264.jpg",
+      tracks: [
+        {
+          id: 427609090,
+          name: "戏语花（Cover 《寒江雪》郑源）",
+          ar: [{ name: "玄觞" }],
+          dt: 256954,
+          fee: 0,
+          al: { name: "玄觞一些翻唱不断更新", picUrl: "//p2.music.126.net/cover-a.jpg" },
+        },
+        {
+          id: 33789676,
+          name: "飞天（Cover 凤凰传奇）",
+          ar: [{ name: "冬子" }, { name: "蔡明希（不才）" }],
+          dt: 232623,
+          fee: 0,
+          al: { name: "冬子填词翻唱精选", picUrl: "//p2.music.126.net/cover-b.jpg" },
+        },
+        {
+          id: 29498099,
+          name: "扶桑树",
+          ar: [{ name: "行者" }, { name: "刘泓君" }],
+          dt: 339000,
+          fee: 0,
+          al: { name: "热门华语245", picUrl: "//p2.music.126.net/cover-c.jpg" },
+        },
+      ],
+    },
+  };
+});
+
+step("那么", "映射出 3 条曲目且字段齐备", () => {
+  const queue = ctx.np.playlistDetailToQueue(ctx.neteasePayload);
+  ctx.neteaseQueueFixture = queue;
+  if (queue.tracks.length !== 3) throw new Error("应映射 3 条曲目");
+  if (queue.name !== "先空着") throw new Error("歌单名应保留");
+  if (!String(queue.cover).includes("music.126.net")) throw new Error("歌单封面应保留");
+});
+
+step(
+  "那么",
+  "曲目含 id title artist cover duration sourceUrl externalId provider playable fee",
+  () => {
+    const t = ctx.neteaseQueueFixture.tracks[0];
+    for (const k of [
+      "id",
+      "title",
+      "artist",
+      "cover",
+      "duration",
+      "sourceUrl",
+      "externalId",
+      "provider",
+      "playable",
+      "fee",
+    ])
+      if (!(k in t)) throw new Error(`曲目缺字段 ${k}`);
+    if (t.provider !== "netease-outchain") throw new Error("provider 应为 netease-outchain");
+    if (!t.sourceUrl.includes("outchain/player") || !t.sourceUrl.includes("auto=0"))
+      throw new Error("单曲回退地址应为 outchain 单曲播放器且 auto=0");
+  }
+);
+
+step("那么", "时长由毫秒换算为秒", () => {
+  const t = ctx.neteaseQueueFixture.tracks[0];
+  if (t.duration !== 257) throw new Error(`时长应换算为秒（257），实际 ${t.duration}`);
+});
+
+step("假如", "歌单 payload 的 tracks 为空", () => {
+  ctx.emptyPayload = { code: 200, playlist: { id: 1, name: "空", tracks: [] } };
+});
+
+step("那么", "抛出网易云列表获取失败的可读错误", () => {
+  let msg = "";
+  try {
+    ctx.np.playlistDetailToQueue(ctx.emptyPayload);
+  } catch (e) {
+    msg = e && e.message;
+  }
+  if (!msg.includes("网易云列表获取失败")) throw new Error("空 tracks 应抛可读错误");
+});
+
+step("假如", "存在 normalizeNeteaseTrack 纯函数", () => {
+  if (typeof ctx.np.normalizeNeteaseTrack !== "function")
+    throw new Error("缺 normalizeNeteaseTrack");
+});
+
+step("那么", "空作者清洗为空串不抛错", () => {
+  const t = ctx.np.normalizeNeteaseTrack({ id: 1, name: "x", ar: [], dt: 1000, fee: 0, al: {} });
+  if (t.artist !== "") throw new Error("空作者应清洗为空串");
+});
+
+step("那么", "非法或缺失时长归零", () => {
+  const a = ctx.np.normalizeNeteaseTrack({ id: 1, name: "x", ar: [], fee: 0, al: {} });
+  const b = ctx.np.normalizeNeteaseTrack({ id: 2, name: "y", ar: [], dt: "abc", fee: 0, al: {} });
+  if (a.duration !== 0 || b.duration !== 0) throw new Error("非法时长应归零");
+});
+
+step("那么", "未知字段安全降级不进队列 schema 白名单", () => {
+  const t = ctx.np.normalizeNeteaseTrack({
+    id: 3,
+    name: "z",
+    ar: [{ name: "a" }],
+    dt: 1000,
+    fee: 1,
+    al: { picUrl: "//p2.music.126.net/c.jpg" },
+    mystery: { deep: true },
+  });
+  const allowed = [
+    "id",
+    "title",
+    "artist",
+    "cover",
+    "duration",
+    "sourceUrl",
+    "externalId",
+    "provider",
+    "playable",
+    "audioUrl",
+    "lrc",
+    "fee",
+    "raw",
+  ];
+  for (const k of Object.keys(t))
+    if (!allowed.includes(k)) throw new Error(`未知字段泄漏进 schema：${k}`);
+});
+
+step("假如", "fetchNeteasePlaylistDetail 以注入 fetcher 运行", async () => {
+  if (typeof ctx.np.fetchNeteasePlaylistDetail !== "function")
+    throw new Error("缺 fetchNeteasePlaylistDetail");
+});
+
+step("那么", "http 非 200 时提示检查网络或改用外链试听", async () => {
+  let msg = "";
+  try {
+    await ctx.np.fetchNeteasePlaylistDetail(971200264, async () => ({ ok: false, status: 503 }));
+  } catch (e) {
+    msg = e && e.message;
+  }
+  if (!msg.includes("检查网络或改用外链试听")) throw new Error("HTTP 失败文案缺失");
+});
+
+step("那么", "code 非 200 时提示检查网络或改用外链试听", async () => {
+  let msg = "";
+  try {
+    await ctx.np.fetchNeteasePlaylistDetail(971200264, async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ code: -460 }),
+    }));
+  } catch (e) {
+    msg = e && e.message;
+  }
+  if (!msg.includes("检查网络或改用外链试听")) throw new Error("业务失败文案缺失");
+});
+
+step("那么", "请求地址不含源码硬编码协议字面量", () => {
+  const src = fs.readFileSync(path.join(REPO_ROOT, "src/core/music-provider/netease.js"), "utf8");
+  if (!src.includes("api/v6/playlist/detail")) throw new Error("缺歌单详情接口路径");
+  if (/https?:\/\/music\.163\.com/.test(src))
+    throw new Error("源码不得硬编码网易云协议字面量（用常量拼接）");
+});
+
+step("假如", "后台脚本注册网易云拉取消息", () => {
+  ctx.swSrc = fs.readFileSync(path.join(REPO_ROOT, "src/background/service-worker.js"), "utf8");
+});
+
+step("那么", "消息类型为 netease-playlist-detail", () => {
+  if (!ctx.swSrc.includes("netease-playlist-detail")) throw new Error("SW 缺拉取消息类型");
+});
+
+step("那么", "无可选主机权限时返回 NEED_PERMISSION", () => {
+  if (!ctx.swSrc.includes("permissions?.contains") && !ctx.swSrc.includes("permissions.contains"))
+    throw new Error("SW 应先检查可选主机权限");
+  if (!ctx.swSrc.includes("NEED_PERMISSION")) throw new Error("SW 缺 NEED_PERMISSION 回包");
+});
+
+step("那么", "成功时回传歌单 payload", () => {
+  if (!ctx.swSrc.includes("ok: true, payload")) throw new Error("SW 成功应回传 payload");
+});
+
+step("假如", "用户点击获取网易云列表", () => {
+  ctx.homeSrc = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+});
+
+step("那么", "先经 permissions contains 判断再经 permissions request 申请", () => {
+  const i = ctx.homeSrc.indexOf("requestNeteaseQueue");
+  const seg = ctx.homeSrc.slice(i, i + 3000);
+  const c = seg.indexOf("?.contains");
+  const r = seg.indexOf("?.request");
+  if (c < 0 || r < 0 || c > r) throw new Error("应先 contains 再 request");
+});
+
+step("那么", "申请的 origin 为 music.163.com 可选主机权限", () => {
+  const js = ctx.homeSrc;
+  const i = js.indexOf("NETEASE_HOST_PERMISSION");
+  if (i < 0) throw new Error("主页应使用网易云可选主机权限常量");
+  const mf = fs.readFileSync(path.join(REPO_ROOT, "src/manifest.json"), "utf8");
+  if (!mf.includes("music.163.com")) throw new Error("manifest 缺可选主机权限");
+});
+
+step("那么", "被拒绝时给出可读提示不静默", () => {
+  const i = ctx.homeSrc.indexOf("requestNeteaseQueue");
+  const seg = ctx.homeSrc.slice(i, i + 3000);
+  if (!seg.includes("权限") || !seg.includes("say(")) throw new Error("权限拒绝应给可读提示");
+});
+
+step("假如", "网易云队列已加载", () => {
+  ctx.queueOn = true;
+});
+
+step("那么", "我方上一曲 下一曲按队列循环切换当前曲", () => {
+  const js = ctx.homeSrc;
+  const i = js.indexOf("neteaseShift(");
+  if (i < 0) throw new Error("缺队列切换函数");
+  const a = js.indexOf("function neteaseShift");
+  const seg = js.slice(a, a + 400);
+  if (!seg.includes("%") || !seg.includes("neteaseQueue.tracks.length"))
+    throw new Error("上下曲应循环回绕");
+});
+
+step("那么", "列表区渲染队列曲目并高亮当前曲", () => {
+  const js = ctx.homeSrc;
+  const i = js.indexOf("function renderMusicPlayer");
+  const seg = js.slice(i, js.indexOf("function renderMusicControls", i));
+  if (!seg.includes("neteaseQueue")) throw new Error("播放器应渲染网易云队列");
+  if (!seg.includes("data-queue-idx")) throw new Error("队列行缺索引标识");
+  if (!seg.includes('" on"')) throw new Error("队列当前曲应高亮");
+});
+
+step("那么", "队列仅存会话内存不写入持久化配置", () => {
+  const home = ctx.homeSrc;
+  if (!/let neteaseQueue = null/.test(home)) throw new Error("队列应为会话内存变量");
+  const hpSrc = fs.readFileSync(path.join(REPO_ROOT, "src/core/homepage.js"), "utf8");
+  if (hpSrc.includes("neteaseQueue")) throw new Error("持久化 schema 不应包含队列");
+});
+
+step("假如", "当前曲 playable 为假且无音频直链", () => {
+  ctx.trackNotPlayable = true;
+});
+
+step("那么", "外链 iframe 渲染当前曲的单曲 outchain 播放器且 auto 为 0", () => {
+  const js = ctx.homeSrc;
+  const i = js.indexOf("function renderMusic");
+  const seg = js.slice(i, js.indexOf("function renderMusicPlayer", i));
+  if (!seg.includes("outchain/player?type=2&id="))
+    throw new Error("回退应渲染当前曲单曲 outchain 播放器");
+  if (!seg.includes("auto=0&height=66")) throw new Error("回退播放器应 auto=0");
+});
+
+step("那么", "我方播放暂停进度歌词对该曲置灰并注明", () => {
+  const js = ctx.homeSrc;
+  const i = js.indexOf("function renderMusic");
+  const seg = js.slice(i, js.indexOf("function renderMusicControls", i));
+  if (!seg.includes("ext-locked")) throw new Error("不可直播曲应置灰我方控件");
+  if (!seg.includes("homeMusicExtLockNote")) throw new Error("缺置灰说明");
+});
+
+step("那么", "audioUrl 可播时走原生 audio 全套控件", () => {
+  const js = ctx.homeSrc;
+  if (!js.includes("audioUrl")) throw new Error("缺原生 audio 直链字段");
+  const i = js.indexOf("function renderMusic");
+  const seg = js.slice(i, js.indexOf("function renderMusicControls", i));
+  if (!seg.includes("playable") || !seg.includes(".src ="))
+    throw new Error("可播直链应走原生 audio");
+});
+
+step("假如", "用户点击平台候选的一键填入并解析", () => {
+  ctx.fillAuto = true;
+});
+
+step("那么", "复用解析并应用流程立即解析", () => {
+  const js = ctx.homeSrc;
+  const i = js.indexOf("data-provider-candidate-fill");
+  const seg = js.slice(i, i + 1600);
+  if (!seg.includes("applyExternalSource")) throw new Error("填入后应立即复用解析流程");
+});
+
+step("那么", "失败在来源输入区给可读原因", () => {
+  const i = ctx.homeSrc.indexOf("async function applyExternalSource");
+  const seg = ctx.homeSrc.slice(i, i + 900);
+  if (!seg.includes("say(")) throw new Error("解析失败应给可读原因");
+});
+
+step("那么", "候选标注真机核验状态", () => {
+  const hpSrc = fs.readFileSync(path.join(REPO_ROOT, "src/core/homepage.js"), "utf8");
+  const i = hpSrc.indexOf("MUSIC_PROVIDER_CANDIDATES");
+  const seg = hpSrc.slice(i, hpSrc.indexOf("]", i) + 1);
+  if (!seg.includes("status")) throw new Error("候选缺真机核验状态标注");
+});
+
+step("假如", "音乐设置渲染获取按钮", () => {
+  ctx.musicHtml = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.html"), "utf8");
+});
+
+step("那么", "网易云平台下按钮可用", () => {
+  if (!ctx.musicHtml.includes("musicNeteaseFetch")) throw new Error("缺获取网易云列表按钮");
+  const js = ctx.homeSrc;
+  if (!js.includes("musicNeteaseFetch")) throw new Error("缺获取按钮接线");
+  const i = js.indexOf("function renderProviderCandidates");
+  const seg = js.slice(i, i + 1400);
+  if (!seg.includes("musicNeteaseFetch")) throw new Error("按钮可用态应随平台切换");
+});
+
+step("那么", "拉取中显示加载态", () => {
+  const i = ctx.homeSrc.indexOf("requestNeteaseQueue");
+  const seg = ctx.homeSrc.slice(i, i + 3000);
+  if (!seg.includes("拉取中")) throw new Error("拉取中应显示加载态");
+});
+
+step("那么", "成功后提示歌单名与曲目数", () => {
+  const i = ctx.homeSrc.indexOf("requestNeteaseQueue");
+  const seg = ctx.homeSrc.slice(i, i + 3000);
+  if (!seg.includes("已拉取网易云歌单")) throw new Error("成功提示缺失");
+  if (!seg.includes("首")) throw new Error("成功提示应含曲目数");
+});
+
+step("假如", "geoDiagnosticMessage 收到 no api 原因", async () => {
+  const hp = await import("../src/core/homepage.js");
+  ctx.noApiMsg = hp.geoDiagnosticMessage({ reason: "no-api" });
+});
+
+step("那么", "文案明确当前插件宿主不支持浏览器定位并保留手动城市", () => {
+  if (!ctx.noApiMsg.includes("当前插件宿主不支持浏览器定位"))
+    throw new Error("no-api 文案应明确插件宿主限制");
+  if (!ctx.noApiMsg.includes("手动城市")) throw new Error("no-api 文案应保留手动城市入口");
+});
+
+// ===== TH-PLAN-2026-12-02-02 追加：主宿主快捷栏三开关独立绑定（真机回归发现）=====
+// 缺陷：btnOpenOnly/btnOpenMode/btnResync 仅在 PiP runTool 分发内实现，
+// 主宿主（独立窗口/侧边栏）快捷栏逐按钮绑定区无监听——真机点击无任何响应。
+step("假如", "主宿主 shell.js 源码已加载", () => {
+  ctx.mainShell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+});
+
+step("那么", "btnOpenOnly 在主宿主拥有独立监听", () => {
+  if (!ctx.mainShell.includes('root.querySelector("#btnOpenOnly")?.addEventListener'))
+    throw new Error("主宿主 btnOpenOnly 缺独立监听（按钮点击无响应）");
+  // 主宿主处理器应复用与 PiP 相同的持久化路径
+  const i = ctx.mainShell.indexOf('root.querySelector("#btnOpenOnly")?.addEventListener');
+  const seg = ctx.mainShell.slice(i, i + 600);
+  if (!seg.includes("saveSettingsPatch({ openOnly: next })"))
+    throw new Error("主宿主 open-only 应经 saveSettingsPatch 持久化");
+  if (!seg.includes("refreshOpen()")) throw new Error("主宿主 open-only 应刷新打开态视图");
+});
+
+step("那么", "btnOpenMode 与 btnResync 在主宿主拥有独立监听", () => {
+  if (!ctx.mainShell.includes('root.querySelector("#btnOpenMode")?.addEventListener'))
+    throw new Error("主宿主 btnOpenMode 缺独立监听");
+  if (!ctx.mainShell.includes('root.querySelector("#btnResync")?.addEventListener'))
+    throw new Error("主宿主 btnResync 缺独立监听");
+  const i = ctx.mainShell.indexOf('root.querySelector("#btnOpenMode")?.addEventListener');
+  const seg = ctx.mainShell.slice(i, i + 500);
+  if (!seg.includes("saveSettingsPatch({ openTabMode: nextMode })"))
+    throw new Error("主宿主 open-mode 应持久化 openTabMode");
+});
+
+// ===== TH-PLAN-2026-12-02-02 追加：设置动作行换行 + 拉取按钮绑定（真机回归发现）=====
+// 缺陷 A：.modal-actions nowrap + flex-end 在窄屏把首按钮挤出容器左缘（musicApply x=-62，
+// musicNeteaseFetch 半出界）——点击被遮罩拦截。缺陷 B：#musicNeteaseFetch 未加入
+// onMusicAction 的逐 id 绑定列表，委托分支为死代码（点击无任何响应）。
+step("假如", "设置面板样式与绑定源码已加载", () => {
+  ctx.m2css = fs.readFileSync(path.join(REPO_ROOT, "src/assets/m2.css"), "utf8");
+  ctx.homeJs = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+});
+
+step("那么", "动作行窄屏必须换行不溢出", () => {
+  const i = ctx.m2css.indexOf(".modal-actions");
+  const seg = ctx.m2css.slice(i, i + 220);
+  if (!seg.includes("flex-wrap: wrap"))
+    throw new Error("modal-actions 应允许换行（flex-wrap: wrap）");
+  if (seg.includes("flex-wrap: nowrap")) throw new Error("modal-actions 不应保持 nowrap");
+});
+
+step("那么", "拉取按钮在音乐动作委托绑定列表中", () => {
+  // prettier 会把绑定列表折成多行：以首个 musicApply 条目为锚向前回溯 60 字符。
+  const i = ctx.homeJs.indexOf('"#musicApply"');
+  if (i < 0) throw new Error("找不到 onMusicAction 绑定列表");
+  const seg = ctx.homeJs.slice(Math.max(0, i - 60), i + 400);
+  if (!seg.includes('"#musicNeteaseFetch"'))
+    throw new Error("musicNeteaseFetch 未绑定 onMusicAction");
+});
+
+// ===== TH-PLAN-2026-12-02-02 追加：拉取守卫解析链路（真机回归发现）=====
+// 缺陷：requestNeteaseQueue 用 hp.parseMusicEmbed(raw, pid) 做守卫并读取 parsed.externalId，
+// 但 parseMusicEmbed 返回值无 externalId 字段 → 守卫恒失败（「请先填入网易云歌单链接」）。
+// 应改用 netease.js 的 parseNeteaseOutchain（返回 {type,id,height}）做类型/id 校验。
+step("假如", "requestNeteaseQueue 源码已加载", () => {
+  ctx.reqQ = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+});
+
+step("那么", "拉取守卫经 parseNeteaseOutchain 校验 type=4 与 id", () => {
+  if (!ctx.reqQ.includes("parseNeteaseOutchain"))
+    throw new Error("home.js 应引入 parseNeteaseOutchain");
+  const i = ctx.reqQ.indexOf("async function requestNeteaseQueue");
+  const seg = ctx.reqQ.slice(i, i + 1200);
+  if (!seg.includes("parseNeteaseOutchain(raw)")) throw new Error("守卫应解析 raw 出 type/id");
+  if (!seg.includes('type !== "4"')) throw new Error("守卫应限定歌单 type=4");
+});
+
+step("那么", "拉取守卫不再依赖 parseMusicEmbed 的 externalId", () => {
+  const i = ctx.reqQ.indexOf("async function requestNeteaseQueue");
+  const seg = ctx.reqQ.slice(i, i + 1200);
+  if (seg.includes("externalId"))
+    throw new Error("守卫不应读取 parseMusicEmbed 不存在的 externalId");
+});
+
+// ===== TH-PLAN-2026-12-02-02 追加：拉取成功后的播放器激活（真机回归发现）=====
+// 缺陷：队列激活 gate 要求 external.provider === netease-outchain（裸拉取后不成立），
+// 且拉取成功不启用音乐卡片、不复位队列游标 → 卡片仍是空态，用户只看到 toast。
+step("假如", "requestNeteaseQueue 源码已加载", () => {
+  ctx.reqQ = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+});
+
+step("那么", "队列激活只看会话队列本身不依赖外链 provider", () => {
+  const i = ctx.reqQ.indexOf("function neteaseQueueActive");
+  const seg = ctx.reqQ.slice(i, i + 300);
+  if (seg.includes("provider")) throw new Error("队列激活不应依赖外链 provider");
+  if (!seg.includes("tracks")) throw new Error("队列激活应校验队列曲目存在");
+});
+
+step("那么", "拉取成功启用音乐卡片并从首曲进入队列渲染", () => {
+  const i = ctx.reqQ.indexOf("async function requestNeteaseQueue");
+  const seg = ctx.reqQ.slice(i, i + 2600);
+  if (!seg.includes("cfg.music.enabled = true")) throw new Error("拉取成功应启用音乐卡片");
+  if (!seg.includes("neteaseQueueIndex = 0")) throw new Error("拉取成功应复位队列游标到首曲");
+  if (!seg.includes("renderMusicPlayer({ queue: true })"))
+    throw new Error("拉取成功应按队列渲染播放器");
+});
+
+// ===== TH-PLAN-2026-12-02-02 追加：队列模式四态收敛（真机回归发现）=====
+// 缺陷：队列拉取后 musicMode 仍算 "empty" → 空态提示与队列播放器同屏显示，
+// 且控件置灰逻辑没有覆盖队列不可直播的形态。
+step("假如", "requestNeteaseQueue 源码已加载", () => {
+  ctx.reqQ = fs.readFileSync(path.join(REPO_ROOT, "src/home/home.js"), "utf8");
+});
+
+step("那么", "队列模式不算空态", () => {
+  const i = ctx.reqQ.indexOf("function renderMusic() {");
+  const seg = ctx.reqQ.slice(i, i + 5200);
+  if (!seg.includes('playerWrap.hidden = musicMode === "empty" && !queueOn'))
+    throw new Error("队列模式下播放器控件区应可见");
+  if (!seg.includes('emptyBox.hidden = musicMode !== "empty" || queueOn'))
+    throw new Error("队列模式下应隐藏空态提示");
+});
+
+step("那么", "队列不可直播时其余控件仍置灰但上一曲下一曲可用", () => {
+  const i = ctx.reqQ.indexOf("function renderMusic() {");
+  const seg = ctx.reqS || ctx.reqQ.slice(i, i + 3600);
+  if (!seg.includes("queueOn && !(qTrack && qTrack.playable && qTrack.audioUrl)"))
+    throw new Error("不可直播队列应按 ext-locked 置灰非队列控件");
+  if (
+    !ctx.reqQ.includes(
+      'const queueNav = queueOn && (sel === "#homeMusicPrev" || sel === "#homeMusicNext");'
+    )
+  )
+    throw new Error("队列上一曲/下一曲应保持可用");
 });

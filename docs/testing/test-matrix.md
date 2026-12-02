@@ -1,9 +1,9 @@
 # TabHarbor 测试矩阵（test-matrix）
 
 > 重建于 2026-11-24，2026-11-27 AI 任务轮复核，2026-11-29/30 增量补记。
-> 当前 feature 文件声明 **467 个场景**；场景大纲按示例展开后 `npm test` 执行 **470 个场景实例**（本表 347 为 2026-11-27 基线快照；39–47 与增量以 `features/` 与实际 runner 输出为准），另有 Gherkin runner 大纲单测 + 真机 Chromium E2E + 六项门禁。
+> 当前 feature 文件声明 **492 个场景**；场景大纲按示例展开后 `npm test` 执行 **496 个场景实例**（本表 347 为 2026-11-27 基线快照；39–47 与增量以 `features/` 与实际 runner 输出为准），另有 Gherkin runner 大纲单测 + 真机 Chromium E2E + 六项门禁。
 
-## 1. BDD 场景分布（当前 467 个 feature 场景声明；下表 347 为 2026-11-27 基线快照，v0.3.0 发布时为 249；大纲展开后本轮执行 470 个场景实例；`npm test` = runner 单测 + bdd-runner + 样例校验）
+## 1. BDD 场景分布（当前 492 个 feature 场景声明；下表 347 为 2026-11-27 基线快照，v0.3.0 发布时为 249；大纲展开后本轮执行 496 个场景实例；`npm test` = runner 单测 + bdd-runner + 样例校验）
 
 | feature | 场景数 | 覆盖域 |
 | --- | --- | --- |
@@ -53,6 +53,8 @@
 | 51_2026_12_02_filter_toolbar_highlight | 8 | TH-PLAN-2026-12-02-01 P0-1/P0-2/P0-3：openOnly 空集空视图与透传修复、visibleModel 统一组合口径（先搜索后 openOnly，四处渲染路径收口）、键盘导航/相邻删除可见视图闭环、快捷栏 btnOpenMode 单按钮前后台循环（aria-pressed/持久化/设置面板同源）、btnResync 手动刷新（有变更落库/无变更提示）、定位祖链展开+强高亮 2 秒自动清除（reduced-motion 降级）、定位失败不加高亮 |
 | 52_2026_12_02_weather_newtab | 5 | TH-PLAN-2026-12-02-01 P0-4/P0-5：geoDiagnosticMessage 五类诊断文案（无 API/权限拒绝/服务不可用/超时/未知）、permissions.query 预检+err.code+同步抛错兜底、定位成功写坐标失败保上次配置+手动城市常驻、新标签指引卡三态+不可检测兜底+隐身与企业策略说明、三步指引+四按钮+重新检测辅助提示 |
 | 53_2026_12_02_music_platform | 7 | TH-PLAN-2026-12-02-01 P1-1/P1-2/P1-3：外链模式我方控件置灰不隐藏（ext-locked+说明+Mini/Normal 可用）、MUSIC_PROVIDER_CAPABILITIES canUseNativeControls、歌单 430 高度+load 清计时器+20s 超时、候选按平台分组（netease 单曲+歌单 selfTest 标注/其他平台不编造/本机自测说明）、provider change 重绘+一键填入+核对提示、file/blob/data 伪协议与本地绝对路径拒绝、会话地址不持久化提示 |
+| 54_2026_12_02_locate_highlight_filter | 10 | TH-PLAN-2026-12-02-02 P0-1~P0-4：定位高亮选择器修正（`.leaf.locate-highlight` 叶子直选 + 容器行双写 + reduced-motion）、flash 契约（2s 自动清除/清旧/失败不加类）、openOnly 空态提示与动态 title、realignSelectionToView、定位被过滤隐藏显式 toast、宿主各自 collapsed、主宿主快捷栏三按钮独立绑定缺陷回归、openMode 动态 title、全屏占位禁用 |
+| 55_2026_12_02_netease_queue | 16 | TH-PLAN-2026-12-02-02 P0-5/P1-1~P1-3：parseNeteaseOutchain（type2/type4/legacy/缺 id）、playlistDetailToQueue 3 曲真实夹具（dt ms→s、协议相对封面补 https、白名单 schema）、fetch 注入 fetcher 失败文案、SW netease-playlist-detail + NEED_PERMISSION、页面 contains→request 权限链路、队列模回绕 + 行高亮、会话内存不落盘、renderMusic 队列分支（单曲 outchain 回退 + ext-locked + lockNote）、填入即解析、拉取按钮绑定 + 动作行换行（真机回归）、拉取守卫 parseNeteaseOutchain（真机回归）、拉取成功激活卡片与游标（真机回归）、队列模式四态收敛（真机回归）、geoDiagnosticMessage no-api 文案 |
 | 18_merge_audit | 6 | 菜单收敛/PiP 宿主化/打开态/定位静态契约 |
 | 03_storage | 6 | 存储读写、实时广播 |
 | 10_samples | 3 | 样例数据合法性、指南当前状态断言 |
@@ -183,3 +185,10 @@ CI（`.github/workflows/ci.yml`）：`test` job（语法/红线/合规/格式/�
 - `53_2026_12_02_music_platform` 7 场景（本批 +7）：外链模式我方控件置灰不隐藏（ext-locked + `#homeMusicExtLockNote`，Mini/Normal 可用）；`MUSIC_PROVIDER_CAPABILITIES`（canUseNativeControls=false + 原因）；歌单外链 height 430 白名单 + load 清计时器 + 失败超时 20s；候选按平台分组（netease 单曲+歌单 selfTest 标注、其他平台无预置直链不编造、本机自测与随包内置样本分离说明）；provider change 重绘 + 一键填入 + 核对许可提示；`normalizeMusicTrackUrl` 拒绝 file/blob/data 与本地绝对路径；会话地址不持久化提示。
 - 产品实现：`src/core/edit-op.js`（openOnlyFilter 空集修复 + visibleModel）、`src/ui/shell.js`（visibleModel 收口/orderedLeafIds 可见视图/flashLocateHighlight/manualResync/syncOpenModeButtons/open-mode+refresh-sync 分支）、`src/core/homepage.js`（geoDiagnosticMessage/高度白名单+430/MUSIC_PROVIDER_CAPABILITIES/MUSIC_PROVIDER_CANDIDATES/normalizeMusicTrackUrl）、`src/home/home.js+html`（ext-locked 置灰/平台候选区/iframe 20s 超时/表单边界校验）、`src/sidebar|window/*.html`（btnOpenMode/btnResync/指引卡/开关行）、`src/assets/m2.css`（.locate-highlight + prefers-reduced-motion）。
 - 证据：`npm test` 470/470（本批 +20）；门禁全绿；真机 E2E PASS；**真机宽度分档矩阵复验（MCP 浏览器，`set viewport` 实测）**：window/sidebar 双宿主 × 280/360/480/640/720px → 窄/常规/宽/宽/宽 档位正确、各档零横向溢出（截图 matrix-280-narrow.png / matrix-720-wide.png）。待真机复核：网易云单曲逐首播放权（VIP/区域限制）、系统定位权限拒绝链路、manifest 声明后的新标签接管重载验证。
+
+### 2026-12-02 第二批增量（TH-PLAN-2026-12-02-02，基于 `abe15cf`）
+
+- `54_2026_12_02_locate_highlight_filter` 10 场景（本批 +10）：定位高亮选择器修正（`.leaf.locate-highlight` 叶子直选——叶子 DOM 无 `.node-row` 子元素，旧选择器永不命中；容器行走 `.node.locate-highlight > .node-row`；reduced-motion 降级同修）；flash 契约（2000ms 自动清除、先清旧类、定位失败不加类）；openOnly 空态提示「当前没有已打开网页。关闭「只看已打开」可查看离线标签。」；`syncOpenOnlyButtons` 动态 title；`realignSelectionToView` 选中被过滤时校正到首个可见叶子；定位目标被过滤视图隐藏时显式 toast 先于高亮；宿主各自 collapsed 视图（mainHost.view/pipHost.view）；**主宿主快捷栏三按钮独立绑定**（真机 CDP 实证 btnOpenOnly/btnOpenMode/btnResync listeners=[]——此前只接了 PiP 分发）；openMode 动态 title；全屏占位 disabled+title。
+- `55_2026_12_02_netease_queue` 16 场景（本批 +16）：netease.js 解析（现代/legacy 路径格式、缺 id 拒绝）；playlistDetailToQueue 真实 3 曲夹具（dt ms→s、协议相对封面补 https:、TRACK_KEYS 白名单 schema、fee 标注）；fetchNeteasePlaylistDetail 注入 fetcher（非 200/code≠200 → 检查网络或改用外链试听）；SW `netease-playlist-detail`（contains → NEED_PERMISSION、sendResponse ok/payload）；页面权限链路（contains 先判断、request 用户手势内、拒绝可读提示）；队列模回绕 neteaseShift + 行 `data-queue-idx`/`on` 高亮；会话队列不落盘（`let neteaseQueue` 且 homepage.js 不含同名状态）；renderMusic 队列分支（audioUrl 可直播走原生 audio；否则按曲目 outchain iframe 回退 auto=0 + ext-locked + lockNote）；候选填入即解析 applyExternalSource；**真机回归四连修复**（动作行 wrap + 拉取按钮绑定、守卫改用 parseNeteaseOutchain、拉取成功启用卡片 + 复位游标 + 队列渲染、队列模式四态收敛不算空态 + 不可直播置灰非队列控件）；geoDiagnosticMessage no-api「当前插件宿主不支持浏览器定位」。
+- 真机核验（agent-browser + connectOverCDP，headed Chromium 159 / Xvfb）：定位高亮双主题截图；openOnly 4→1→4、aria/动态 title、resync toast；网易云队列全链路——拉取 toast「已拉取网易云歌单「先空着」（3 首，会话内有效）」、首曲 iframe `type=2&id=427609090&auto=0&height=66`、下一曲切 `id=33789676` + 标题更新、列表 3 行高亮（截图 /tmp/queue-*.png）。环境限制如实记录：Xvfb 无法渲染权限气泡，`permissions.request` 真实弹窗交互留待用户桌面复核（链路本身 BDD+代码评审覆盖；临时常驻授权已还原为 optional，manifest 净变更仅 +1 行）。
+- 证据：`npm test` 496/496（声明 492 + 大纲展开；本批 +26）；E2E PASS；constraints/compliance/committer/contrast/format/diff-check 全绿。

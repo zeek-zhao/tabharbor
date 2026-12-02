@@ -561,7 +561,7 @@ export async function bootShell(root) {
             index,
             favoriteUrls: favoriteUrls(),
           })
-        : renderEmpty();
+        : renderEmpty(settings.openOnly ? "open-only" : "");
     });
     perfCounters.domNodes = body.querySelectorAll("*").length;
     if (perfCounters.domNodes > 500) visibleBatches(perfCounters.domNodes, 500);
@@ -2075,11 +2075,22 @@ export async function bootShell(root) {
       await render();
     }
     const el = viewBody?.querySelector(`.leaf[data-id="${target.id}"]`);
-    if (el) {
-      el.scrollIntoView({ block: "center" });
-      flashLocateHighlight(viewBody, el);
+    if (!el) {
+      // P0-3（TH-PLAN-2026-12-02-02）：目标存在但被搜索/openOnly 过滤视图隐藏——
+      // 明确提示而非静默失败；不加定位高亮（无可见目标）。
+      toast("目标被当前过滤视图隐藏：清除搜索或关闭「只看已打开」后可定位显示");
+      return;
     }
+    el.scrollIntoView({ block: "center" });
+    flashLocateHighlight(viewBody, el);
     toast("已定位当前激活标签");
+  };
+  // P0-2（TH-PLAN-2026-12-02-02）：过滤视图变化后重对齐选中态——
+  // 原选中叶子被 openOnly/搜索隐藏时不保留幽灵选中，落到首个可见叶子或清空。
+  const realignSelectionToView = (view) => {
+    const visibleIds = new Set((view.tabs || []).map((t) => t.id));
+    if (!selectedId || visibleIds.has(selectedId)) return;
+    selectedId = view.tabs[0] ? view.tabs[0].id : null;
   };
   // P0-3（2026-12-02 审计）：定位强高亮——目标行 2 秒自动清除；
   // 普通 selectLeaf 不走这里（普通单击不触发定位高亮）。
@@ -2189,6 +2200,8 @@ export async function bootShell(root) {
       if (!btn) continue;
       btn.setAttribute("aria-pressed", on ? "true" : "false");
       btn.classList.toggle("active", on);
+      // P0-2（TH-PLAN-2026-12-02-02）：tooltip 说明当前态与点击后的去向。
+      btn.title = on ? "只看已打开：开（点击显示全部）" : "只看已打开：关（点击只看已打开）";
     }
   };
   // P0-2（2026-12-02 审计）：「前后台打开」单按钮三端状态同步——
@@ -2411,6 +2424,26 @@ export async function bootShell(root) {
     await render();
     toast(settings.linkShow ? "已显示链接" : "已隐藏链接");
   });
+  // TH-PLAN-2026-12-02-02 真机回归修复：主宿主（独立窗口/侧边栏）快捷栏三开关
+  // 此前仅在 PiP runTool 分发内实现，主页面按钮无监听——真机点击无任何响应。
+  // 与 PiP 共用同一持久化路径（saveSettingsPatch → onChanged 广播三端同步）。
+  root.querySelector("#btnOpenOnly")?.addEventListener("click", async () => {
+    const next = !(settings && settings.openOnly);
+    await saveSettingsPatch({ openOnly: next });
+    await refreshOpen();
+    // 过滤视图变化后重对齐选中态（被隐藏叶子的选中态不保留）。
+    realignSelectionToView(
+      editOp.visibleModel(m, { searchQ, openIds, openOnly: !!(settings && settings.openOnly) })
+    );
+    toast(next ? "只看已打开：开" : "只看已打开：关");
+  });
+  root.querySelector("#btnOpenMode")?.addEventListener("click", async () => {
+    const nextMode =
+      (settings && settings.openTabMode) === "background" ? "foreground" : "background";
+    await saveSettingsPatch({ openTabMode: nextMode });
+    toast(nextMode === "background" ? "链接后台打开：开" : "链接前台打开（网页获得焦点）");
+  });
+  root.querySelector("#btnResync")?.addEventListener("click", () => void manualResync());
 
   // ---- D5：历史跳转 + 置顶（原型真实交互）----
   // 历史：打开浏览器历史页（chrome://history，tabs.create 无需额外权限）
@@ -2489,7 +2522,7 @@ export async function bootShell(root) {
             collapsed: view.collapsed,
             favoriteUrls: favoriteUrls(),
           })
-        : renderEmpty();
+        : renderEmpty(settings.openOnly ? "open-only" : "");
       body.classList.toggle("show-link", !!settings.linkShow);
       const stats = q("#stats");
       if (stats) stats.innerHTML = renderStats(vp, openIds);
@@ -2559,6 +2592,11 @@ export async function bootShell(root) {
         const next = !(settings && settings.openOnly);
         await saveSettingsPatch({ openOnly: next });
         await refreshOpen();
+        // P0-2（TH-PLAN-2026-12-02-02）：过滤视图变化后重对齐选中态，
+        // 被隐藏叶子的选中态不保留（落到首个可见叶子或清空）。
+        realignSelectionToView(
+          editOp.visibleModel(m, { searchQ, openIds, openOnly: !!(settings && settings.openOnly) })
+        );
         toast(next ? "只看已打开：开" : "只看已打开：关");
       } else if (act === "open-mode") {
         // P0-2（2026-12-02 审计）：前后台打开单按钮循环切换（openTabMode 持久化）。

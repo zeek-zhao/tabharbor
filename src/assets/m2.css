@@ -769,7 +769,9 @@ body {
 /* 2026-11-25 统一按钮体系：扁平、无阴影、一致高度/圆角/padding/字号，单行不折行。 */
 .modal-actions {
   display: flex;
-  flex-wrap: nowrap;
+  /* TH-PLAN-2026-12-02-02 真机回归：nowrap+flex-end 在窄屏把首按钮挤出容器左缘
+     （musicApply x=-62，点击被遮罩拦截）——允许换行，窄屏按钮落到下一行。 */
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 10px;
@@ -1058,8 +1060,8 @@ body {
 
 /* P0-3（2026-12-02 审计）：定位强高亮——定位命中行短暂高亮（2 秒自动清除），
    与选中态叠加时仍可见；动画用 outline 呼吸而非布局属性，避免抖动。 */
-.locate-highlight > .node-row,
-.leaf.locate-highlight > .node-row {
+.leaf.locate-highlight,
+.node.locate-highlight > .node-row {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
   animation: locate-flash 0.9s ease-in-out 2;
@@ -1075,8 +1077,8 @@ body {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .locate-highlight > .node-row,
-  .leaf.locate-highlight > .node-row {
+  .leaf.locate-highlight,
+  .node.locate-highlight > .node-row {
     animation: none;
     background: var(--accent-bg);
   }

@@ -59,6 +59,7 @@ src/
 
 - `src/core/homepage.js` 保持纯逻辑：主页字段规范化、外链音乐 URL/平台分类、播放列表和壁纸配置；URL 分类不请求第三方服务，也不保证远端媒体可播放。
 - `src/home/home.js` 的 `persist({ render })` 保存规范化主页配置并按 `engines`、`sites`、`wallpaper`、`music` 显式更新对应分区；天气、便签等局部配置保存不重绘无关分区。
+- `src/core/music-provider/netease.js`（2026-12-02）：网易云外链纯函数适配器——`parseNeteaseOutchain`（现代/legacy outchain 格式解析 type/id/height）、`normalizeNeteaseTrack`（TRACK_KEYS 白名单，dt ms→s、协议相对封面补 https、fee 标注）、`playlistDetailToQueue`（公开歌单详情→会话队列）、`fetchNeteasePlaylistDetail`（注入 fetcher）、`NETEASE_HOST_PERMISSION`。页面侧 `src/home/home.js` 会话队列（`neteaseQueue`，不落盘）经 service worker `netease-playlist-detail` 消息拉取（页面 fetch 受 CORS 限制，SW 侧无此限制），prev/next 模回绕接管，按曲目单曲 outchain iframe 回退（auto=0）；`manifest.json` 经 `optional_host_permissions` 声明 `https://music.163.com/*`，运行时用户手势授权。
 - `renderMusicPlayer({ lists, tracks, queue })` 分离播放器控件刷新与列表 DOM/队列刷新。轻量控件动作不改列表 DOM；改变列表或曲目时显式重建相关区域。主页性能计数器记录持久化、分区、播放器及列表刷新。
 - 音乐曲目新增/编辑使用结构化表单；Jamendo API 未接入，不新增权限或出站域名。天气定位仍是用户显式单次低精度调用；系统/浏览器授权体验须由用户实际环境验收。
 

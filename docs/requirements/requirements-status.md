@@ -488,3 +488,21 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | P1-5 | 性能/死代码 | `visibleModel` 收敛 4 处重复组合逻辑；存储变更增量重建短路守卫沿用；本批次无遗留死代码 | 已复核 |
 
 证据：`npm test` 470/470（450→470，features 51 +8 / 52 +5 / 53 +7）；`npm run test:e2e` PASS；constraints 0；compliance 0；committer 唯一；contrast PASS；format:check PASS；`git diff --check` 干净；宽度矩阵截图见 `docs/testing/test-matrix.md` 本节。待真机复核：网易云单曲逐首播放权（VIP/区域）、系统定位权限拒绝链路、manifest 声明后的新标签接管重载验证。
+
+## 32. 2026-12-02 第二批：定位高亮修正 / openOnly 闭环收口 / 网易云队列适配器（TH-PLAN-2026-12-02-02，基于 `abe15cf`）
+
+| 项 | 内容 | 状态 | 证据 |
+| --- | --- | --- | --- |
+| 定位高亮选择器修正 | `.leaf.locate-highlight`（叶子直选）+ `.node.locate-highlight > .node-row` 双写；reduced-motion 降级 | BDD 已验证 + 真机已验证（双主题截图） | features/54；/tmp/hl-theme-*.png |
+| openOnly 空态提示 | 「当前没有已打开网页。关闭「只看已打开」可查看离线标签。」；动态 title；过滤视图选中校正 realignSelectionToView | BDD 已验证 + 真机已验证 | features/54 |
+| 定位被过滤隐藏可诊断 | 显式 toast「目标被当前过滤视图隐藏：…」先于高亮，杜绝静默失败 | BDD 已验证 | features/54 |
+| 网易云队列适配器 | `src/core/music-provider/netease.js`（解析/规范化/队列转换/SW fetch）；SW `netease-playlist-detail`；会话队列 prev/next 模回绕；按曲目单曲 outchain iframe 回退（auto=0）；拉取成功自动启用卡片并进入队列 | BDD 已验证 + 真机已验证（歌单「先空着」3 首、下一曲切换、列表高亮） | features/55；/tmp/queue-*.png |
+| 网易云可选主机权限 | `optional_host_permissions` += `https://music.163.com/*`；contains→request（用户手势）→ 拒绝可读提示不静默 | BDD 已验证；真机弹窗交互待用户桌面复核（Xvfb 无法渲染气泡） | features/55；plan §6.3 |
+| 主宿主快捷栏绑定缺陷修复 | btnOpenOnly/btnOpenMode/btnResync 主/侧宿主个体绑定（此前仅 PiP 分发） | BDD 已验证 + 真机已验证 | features/54 |
+| 设置动作行换行修复 | `.modal-actions` nowrap+flex-end 窄屏溢出（首按钮 x=-62 不可点）→ wrap；旧单行契约修订 | BDD 已验证 + 真机已验证 | features/55 |
+| 拉取守卫解析链路修复 | 守卫改用 parseNeteaseOutchain（旧代码读 parseMusicEmbed 不存在的字段恒失败） | BDD 已验证 + 真机已验证 | features/55 |
+| 队列模式四态收敛 | 队列模式不算空态（空态提示不再与播放器同屏）；不可直播队列 ext-locked 置灰非队列控件 | BDD 已验证 + 真机已验证 | features/55 |
+| 天气无 API 文案 | 「当前插件宿主不支持浏览器定位」 | BDD 已验证 | features/55 |
+| 全屏占位 | 两宿主 disabled + title「全屏卡片视图待实现」 | BDD 已验证 | features/54 |
+
+限制与口径：歌曲级播放权限（VIP/地区）未逐一验证；音频直链在本环境不可获得（接口无 CORS、media 外链 302→404），会话队列一律走按曲目 outchain iframe 回退（audioUrl 字段为原生音频预留）。已知非缺陷杂音：网易云 iframe 跨源访问父窗口产生浏览器级 SecurityError（不影响渲染与交互）。
