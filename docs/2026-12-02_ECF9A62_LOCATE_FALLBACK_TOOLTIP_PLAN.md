@@ -48,6 +48,7 @@
   - 主页按钮无选中：叶子 1 → 2，toast「已新建标签并打开主页（搜索或选站后自动回填标题与网址）」。
   - 定位降级：同窗口另开真实页、激活插件页后点定位 → toast「已定位最近访问的网页（当前激活的是插件自身页）」，`.leaf.locate-highlight` 命中 1 行。
 - 门禁：`constraints` / `compliance` / `committer` / `contrast` / `format:check` 全绿。
+- CI：run `46865241493`（提交 `82f440a`）**一次通过**，`test` 与 `e2e` 双 job success。
 
 ## 4. 复核中顺带确认的两项（本轮不改代码）
 
