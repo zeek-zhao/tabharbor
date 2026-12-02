@@ -72,6 +72,7 @@
 - `npm test`：**536/536 场景 PASS**（528 → 536，新增 `features/59`（PiP 定位 7 场景）、`features/60`（分享链接 + 开关同步 9 场景））。
 - `npm run test:e2e`：PASS。
 - 门禁：`constraints` / `compliance` / `contrast` / `format:check` 全绿。
+- CI：run `46879478721`（提交 `fde228c`）**一次通过**，`test` 与 `e2e` 双 job success。
 - 真机：PiP 定位命中最近真实页（页面 B）、开关刷新后状态恢复、折叠零整树重建、网易云真实歌单数据映射正确。
 
 ## 7. 未闭环（如实记录）
