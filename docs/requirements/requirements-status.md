@@ -536,3 +536,12 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | O6 | 侧边栏宽度矩阵 | 280/320/360/480/640/720px 六档实测：页面级横向溢出均 0；280/320px 快捷栏自身横向滚动 64/24px（`overflow-x:auto`，可滚动不裁剪），360px 起铺满 | 已核验（真机） |
 
 证据：`npm test` 517/517（508→517，`features/57_2026_12_02_locate_fallback_tooltip.feature` +9）；`npm run test:e2e` PASS；constraints/compliance/committer/contrast/format:check 全绿。限制：O3 天气定位需有系统定位服务的真实桌面环境签核；O4 网易云 `type=4` 队列真实播放待人工听感核验；O7/O8 未做。
+
+## 35. 2026-12-02 第五批：新标签接管检测跨窗口（O10）与定位高亮可读性（O11）
+
+| 编号 | 项 | 落地内容 | 状态 |
+| --- | --- | --- | --- |
+| O10 | 接管检测取错标签 | 新增 `core/newtab.js`：`isHomePageUrl` 按主页 URL 身份比对（容忍 `?`/`#`），`detectHomeTakeover(tabs, homeUrl)` 跨窗口扫全部标签、优先 active 再取 `lastAccessed` 最大；`shell.js` 检测改 `chrome.tabs.query({})`，主页地址复用 `HOME_PAGE_PATH`，提示改为「已找到扩展主页标签，接管生效」/「当前没有扩展主页标签，接管未生效」 | 已实现（BDD + 真机） |
+| O11 | 定位高亮文字可读性 | 高亮仍只加 `--accent` 描边与 `--accent-bg` 呼吸背景，不改行内文字色；实测深色 9.26:1、浅色 11.69:1（均远超 4.5），深浅主题截图无压盖；新增不变量断言：高亮块不得出现 `color:`、对比度门禁必须覆盖 `fg1`/`accent-bg` | 已核验（真机 + BDD 锁定） |
+
+证据：`npm test` 523/523（517→523，`features/58_2026_12_02_newtab_detect_highlight.feature` +6）；真机：有主页标签时「接管生效」、关闭后「接管未生效」；constraints/compliance/contrast/format:check 全绿。

@@ -9,6 +9,7 @@ import * as homepage from "../core/homepage.js";
 import * as io from "../core/import-export.js";
 import * as tabsOp from "../core/tabs-op.js";
 import * as locateOp from "../core/locate.js";
+import * as newtabOp from "../core/newtab.js";
 import * as keymap from "../core/keymap.js";
 import { perfCounters, markPerf, measurePerf, visibleBatches } from "../core/perf.js";
 import * as editOp from "../core/edit-op.js";
@@ -2411,16 +2412,19 @@ export async function bootShell(root) {
     });
     r.querySelector("#newtabRedetect")?.addEventListener("click", () => {
       syncSettingRows(host);
-      // 辅助检测：当前激活页是否已进入扩展主页（接管验证的可见信号）。
+      // 辅助检测：是否已有接管后的扩展主页标签。
+      // O10（2026-12-02 复核）：旧实现用 { active:true, currentWindow:true }，侧边栏/PiP 的
+      // currentWindow 是宿主自身窗口而非新标签页窗口，检测必然取错标签；改为跨窗口扫全部
+      // 标签、按扩展主页 URL 身份判定（core/newtab.detectHomeTakeover），不依赖 currentWindow。
       void (async () => {
         try {
-          const actives = (await chrome.tabs.query({ active: true, currentWindow: true })) || [];
-          const url = String((actives[0] && actives[0].url) || "");
-          const homeUrl = chrome.runtime.getURL("home/home.html");
-          if (url === homeUrl || url.startsWith(homeUrl)) {
-            toast("重新检测完成：当前测试页已进入扩展主页");
+          const homeUrl = chrome.runtime.getURL(homepage.HOME_PAGE_PATH);
+          const tabs = (await chrome.tabs.query({})) || [];
+          const res = newtabOp.detectHomeTakeover(tabs, homeUrl);
+          if (res.taken) {
+            toast("重新检测完成：已找到扩展主页标签，接管生效");
           } else {
-            toast("重新检测完成：当前页尚未进入扩展主页");
+            toast("重新检测完成：当前没有扩展主页标签，接管未生效");
           }
         } catch {
           syncSettingRows(host);

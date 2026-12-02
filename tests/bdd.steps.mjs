@@ -8,6 +8,7 @@ import { step, stepMatch } from "../tools/bdd-runner.mjs";
 import * as model from "../src/core/model.js";
 import * as homepage from "../src/core/homepage.js";
 import * as locate from "../src/core/locate.js";
+import * as newtab from "../src/core/newtab.js";
 import * as weather from "../src/core/weather.js";
 import * as onlineWp from "../src/core/wallpaper-online.js";
 import * as crypto from "../src/core/crypto.js";
@@ -8793,9 +8794,11 @@ step("那么", "重新检测后辅助提示当前测试页是否已进入扩展�
   const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
   const i = js.indexOf("newtabRedetect");
   const seg = js.slice(i, i + 1600);
-  if (!seg.includes("runtime.getURL") && !seg.includes("extension/home/home.html"))
+  // O10（2026-12-02 复核）：主页地址复用 HOME_PAGE_PATH，判定改为跨窗口找主页标签。
+  if (!seg.includes("HOME_PAGE_PATH") && !seg.includes("home/home.html"))
     throw new Error("辅助检测应比对扩展主页地址");
-  if (!seg.includes("已进入扩展主页")) throw new Error("应有进入扩展主页辅助提示");
+  if (!seg.includes("已找到扩展主页标签")) throw new Error("应有接管生效辅助提示");
+  if (!seg.includes("接管未生效")) throw new Error("应有接管未生效辅助提示");
 });
 
 // ===== TH-PLAN-2026-12-02-01 批次：音乐平台适配 / 候选分组 / 本地边界（features/53）=====
@@ -10187,4 +10190,94 @@ step("那么", "三端共用 leafRow 渲染悬浮信息", () => {
   if (!seg.includes("leafTooltip(t)")) throw new Error("leafRow 未使用 leafTooltip");
   if (!/title="\$\{escapeHtml\(leafTooltip\(t\)\)\}"/.test(seg))
     throw new Error("leafRow 的 title 应经 escapeHtml 转义后输出");
+});
+
+// ===== 2026-12-02 复核（ecf9a62 增补 O10/O11）=====
+// O10：新标签接管检测原先用 { active:true, currentWindow:true }，侧边栏/PiP 的 currentWindow
+// 是宿主自身窗口，取到的永远不是用户刚开的新标签页 → 检测结论反向。改为跨窗口扫全部标签，
+// 按扩展主页 URL 身份判定（core/newtab.detectHomeTakeover），不依赖 currentWindow。
+// O11：定位高亮用 --accent-bg 背景、文字仍为 --fg1，与选中态叠加时深浅主题可读性需锁定；
+// 现有对比度门禁已覆盖 fg1/accent-bg 组合，这里把它作为不变量断言住。
+
+const HOME_URL = "chrome-extension://tabharbor-self/home/home.html";
+
+step("假如", "重新检测源码已加载", () => {
+  ctx.newtabShell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+});
+
+step("那么", "检测跨窗口扫描全部标签", () => {
+  const i = ctx.newtabShell.indexOf('r.querySelector("#newtabRedetect")');
+  if (i < 0) throw new Error("缺重新检测入口");
+  const seg = ctx.newtabShell.slice(i, i + 1400);
+  if (!seg.includes("chrome.tabs.query({})"))
+    throw new Error("检测应跨窗口扫描全部标签（query({})）");
+  if (!seg.includes("newtabOp.detectHomeTakeover")) throw new Error("检测应复用纯函数判定");
+  if (!seg.includes("homepage.HOME_PAGE_PATH")) throw new Error("主页地址应复用 HOME_PAGE_PATH");
+});
+
+step("那么", "检测不再使用 currentWindow 限定", () => {
+  if (/tabs\.query\(\{[^}]*currentWindow/.test(ctx.newtabShell))
+    throw new Error("检测仍带 currentWindow 限定（侧边栏/PiP 会取错标签）");
+});
+
+step("假如", "标签列表含一个扩展主页标签", () => {
+  ctx.newtabTabs = [
+    { id: 1, url: "https://example.com/a", active: false, lastAccessed: 900 },
+    { id: 2, url: HOME_URL, active: false, lastAccessed: 500 },
+  ];
+});
+
+step("那么", "接管判定为生效并返回该标签", () => {
+  const r = newtab.detectHomeTakeover(ctx.newtabTabs, HOME_URL);
+  if (!r.taken || !r.tab || r.tab.id !== 2) throw new Error("应判定接管生效并命中主页标签");
+  if (r.scanned !== 2) throw new Error(`应统计扫描标签数，实际 ${r.scanned}`);
+});
+
+step("假如", "标签列表里的主页标签带锚点", () => {
+  ctx.newtabTabs = [{ id: 5, url: `${HOME_URL}#/settings`, active: false }];
+});
+
+step("那么", "带锚点的主页标签仍判定为生效", () => {
+  const r = newtab.detectHomeTakeover(ctx.newtabTabs, HOME_URL);
+  if (!r.taken) throw new Error("主页标签带锚点时应仍判定生效");
+});
+
+step("假如", "标签列表全是普通网页", () => {
+  ctx.newtabTabs = [
+    { id: 1, url: "https://example.com/a", active: true },
+    { id: 2, url: "chrome://newtab/", active: false },
+  ];
+});
+
+step("那么", "接管判定为未生效且无返回标签", () => {
+  const r = newtab.detectHomeTakeover(ctx.newtabTabs, HOME_URL);
+  if (r.taken || r.tab !== null) throw new Error("无主页标签时应判定未生效");
+});
+
+step("假如", "标签列表含两个主页标签且后者激活", () => {
+  ctx.newtabTabs = [
+    { id: 7, url: HOME_URL, active: false, lastAccessed: 950 },
+    { id: 8, url: HOME_URL, active: true, lastAccessed: 400 },
+  ];
+});
+
+step("那么", "接管判定优先返回激活的主页标签", () => {
+  const r = newtab.detectHomeTakeover(ctx.newtabTabs, HOME_URL);
+  if (!r.tab || r.tab.id !== 8) throw new Error("多个主页标签应优先激活页");
+});
+
+step("那么", "高亮不改行内文字色", () => {
+  const css = fs.readFileSync(path.join(REPO_ROOT, "src/assets/m2.css"), "utf8");
+  const i = css.indexOf(".leaf.locate-highlight");
+  const seg = css.slice(i, i + 900);
+  if (!seg.includes("outline: 2px solid var(--accent)"))
+    throw new Error("高亮应以 accent 描边表达，不改布局");
+  if (/(^|[^-])color:/.test(seg))
+    throw new Error("高亮不应另设文字色（与选中态叠加易压盖，对比度由 token 保证）");
+});
+
+step("那么", "对比度门禁覆盖 fg1 与 accent-bg 组合", () => {
+  const gate = fs.readFileSync(path.join(REPO_ROOT, "tools/contrast-check.mjs"), "utf8");
+  if (!/"fg1",\s*"accent-bg",\s*4\.5/.test(gate))
+    throw new Error("对比度门禁应覆盖「文字 fg1 / 背景 accent-bg」组合（选中态与定位高亮共用）");
 });
