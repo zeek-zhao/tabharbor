@@ -41,10 +41,12 @@ export function migrateDefaultWindowTitles(model) {
 // L3（2026-11-24 UI 审计）：排除 TabHarbor 自身扩展页（工具窗口 / 主页 / 侧边栏），
 // 否则用户打开插件工具页时会被同步成模型树里的游离标签。
 // P0-2（2026-11-25 审计）：url 为空时回退 pendingUrl（导航提交前新标签仍有有效 tabId）。
+// P0-3（2026-12-03）：工具页地址常带 ?query / #hash（深链到设置、音乐面板），
+// 只锚定 .html 结尾会漏判，工具页因此被当成普通网页补进模型。口径与 locate.js 对齐。
 const OWN_EXT_PAGES = [
-  /\/window\/window\.html$/i,
-  /\/home\/home\.html$/i,
-  /\/sidebar\/sidebar\.html$/i,
+  /\/window\/window\.html(\?.*|#.*)?$/i,
+  /\/home\/home\.html(\?.*|#.*)?$/i,
+  /\/sidebar\/sidebar\.html(\?.*|#.*)?$/i,
 ];
 const isOwnExtPage = (s) => OWN_EXT_PAGES.some((re) => re.test(s));
 export const pageAddressOf = (t) =>
@@ -75,8 +77,29 @@ function findRepresented(model, winId, tab, matched) {
 //     （URL/标题/备注/父节点位置全部保留；只有移入回收站才移出模型树）；
 // 补——浏览器标签页在窗口后代里找不到代表 → 补入窗口直属；
 // 回写——tabId 精确命中的既有叶子，同步浏览器最新标题/URL/favicon（N6，不覆盖备注）。
+// P0-3（2026-12-03）：模型层守卫——只收「可采集标签」。
+// 候选层（locate.js）已排除自身三页，但宿主可能把全量标签直接喂给对齐流程
+// （bootAlign 降级路径 / 快照反向校验）。工具页一旦被补成叶子并回填 tabId，
+// 树上就会出现「TabHarbor 工具页」游离标签，定位反查也可能命中它。
+const collectibleTabs = (tabs) => (tabs || []).filter((t) => isCollectibleTab(t));
+
+// P0-3：清理历史脏叶子——自动补入时误收的自身工具页叶子。
+// 只删「无备注」的纯工具页叶子（自动生成的垃圾数据）；用户改过备注的节点
+// 视为用户数据，保留节点，仅由对齐流程解除 tabId 绑定并置关闭。
+export function pruneToolPageLeaves(model) {
+  if (!model || !Array.isArray(model.tabs)) return 0;
+  const before = model.tabs.length;
+  model.tabs = model.tabs.filter((t) => {
+    if (t.kind !== "tab") return true;
+    if (String(t.note || "").trim()) return true;
+    return !isOwnExtPage(pageAddressOf(t).trim());
+  });
+  return before - model.tabs.length;
+}
+
 function syncWindowTabs(model, win, openTabs) {
-  const openIds = new Set((openTabs || []).map((t) => t.id).filter((v) => v != null));
+  const tabs = collectibleTabs(openTabs);
+  const openIds = new Set(tabs.map((t) => t.id).filter((v) => v != null));
   const matched = new Set();
   const pool = descendantsOf(model, win.id).filter((n) => n.kind === "tab");
   // 已被 tabId 精确匹配占用的 tabId（避免同 URL 另一个打开标签被 URL 兜底抢到已绑定的叶子）
@@ -89,7 +112,7 @@ function syncWindowTabs(model, win, openTabs) {
     }
   }
   // 第一遍：tabId 精确匹配（优先，已绑定叶子绝不被 URL 兜底抢走）
-  for (const t of openTabs || []) {
+  for (const t of tabs) {
     if (t.id == null) continue;
     const hit = pool.find((leaf) => leaf.tabId === t.id && !matched.has(leaf.id));
     if (!hit) continue;
@@ -103,7 +126,7 @@ function syncWindowTabs(model, win, openTabs) {
   }
   // 第二遍（D17）：仅按 tabId 精确命中；无 tabId 的浏览器标签被视为全新标签补入模型。
   // 不再做 URL 兜底——同一 URL 可开多个标签，按 URL 匹配会串到错误节点。
-  for (const t of openTabs || []) {
+  for (const t of tabs) {
     if (t.id != null && claimedTabIds.has(t.id)) continue;
     const hit = findRepresented(model, win.id, t, matched);
     if (hit) {
@@ -113,7 +136,7 @@ function syncWindowTabs(model, win, openTabs) {
     // 配对中的窗口可能刚从别的 bucket 转来，id 不变但 kind 需按数组归属重新确认
     if (win.kind !== "window" || !model.windows.includes(win)) continue;
     // P0-1（2026-11-25）：新补入叶子插到当前激活标签对应模型叶子之后；锚点不同父/不存在则末尾。
-    const activeTab = (openTabs || []).find(
+    const activeTab = tabs.find(
       (x) =>
         x.active === true &&
         x.id != null &&
@@ -140,7 +163,10 @@ export function bootAlign(model, openTabs) {
   if (!openTabs || openTabs.length === 0) return model;
   let win = model.windows.find((w) => w.title === CURRENT_WINDOW_TITLE);
   if (!win) win = addWindow(model, CURRENT_WINDOW_TITLE);
-  return syncWindowTabs(model, win, openTabs);
+  syncWindowTabs(model, win, openTabs);
+  // P0-3：单窗口降级路径同样清理历史工具页脏叶子
+  pruneToolPageLeaves(model);
+  return model;
 }
 
 // F2：启动时把真实浏览器窗口与模型窗口配对，并逐窗口对齐直属标签。
@@ -309,7 +335,11 @@ export function syncBrowserSnapshot(model, snapshot, opts = {}) {
 
   // 3) 反向校验：D15——浏览器快照已无此标签时只置关闭态、清失效 tabId，保留模型记录
   //    N6：对 tabId 精确命中的既有叶子回写浏览器最新标题/URL/favicon（不覆盖 note）
-  const byTabId = new Map(allTabs.filter((t) => t.id != null).map((t) => [t.id, t]));
+  // P0-3（2026-12-03）：反向校验同样只认可采集标签——工具页 tabId 不算「还开着」，
+  // 否则误收的工具页叶子会被永久点亮（open=true）且 tabId 永不清除。
+  const byTabId = new Map(
+    allTabs.filter((t) => t.id != null && isCollectibleTab(t)).map((t) => [t.id, t])
+  );
   const tabIds = new Set(byTabId.keys());
   for (const t of model.tabs) {
     const actuallyOpen = t.tabId != null && tabIds.has(t.tabId);
@@ -328,6 +358,9 @@ export function syncBrowserSnapshot(model, snapshot, opts = {}) {
     }
   }
 
+  // 3.5) P0-3：清掉历史误收的工具页叶子（无备注才删，有备注只解绑）
+  const pruned = pruneToolPageLeaves(model);
+
   // 4) 不变式校验 + 修复
   const invariant = validateTree(model, {
     fix: !dev, // 开发模式只打印脏节点；生产自动修复
@@ -335,8 +368,10 @@ export function syncBrowserSnapshot(model, snapshot, opts = {}) {
     snapshot: allTabs,
   });
   const changed =
-    titleMigrated > 0 || before !== JSON.stringify([model.windows, model.groups, model.tabs]);
-  return { paired, created, changed, invariant };
+    titleMigrated > 0 ||
+    pruned > 0 ||
+    before !== JSON.stringify([model.windows, model.groups, model.tabs]);
+  return { paired, created, changed, invariant, pruned };
 }
 
 // R5（m10454）：删空重读——模型被删空（无窗口/分组/标签）时重新读取浏览器

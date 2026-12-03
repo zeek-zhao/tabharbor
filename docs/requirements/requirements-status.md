@@ -558,3 +558,12 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | P6 | 折叠/展开性能 | 真机测量：折叠只重建目标 `.node-children`，`#spBody` 顶层节点零替换（`replacedTopLevelNodes: 0`），三端同源 | 已核验（真机） |
 
 证据：`npm test` 536/536（528→536，`features/59` + `features/60`）；`npm run test:e2e` PASS；constraints/compliance/contrast/format:check 全绿。真数据：`playlist?id=971200264` → 名称「先空着」/3 首/封面 https/首曲 257s（fee=0 免费曲）。限制：音乐音频播放需真实浏览器授予可选主机权限，待人工听感签核；Document PiP 内 `chrome.tabs` 无法被 Playwright 读取，PiP 证据取自 DOM。
+
+## 37. 2026-12-03 模型层工具页守卫与脏叶子清理（`ecf9a62` 复核 P0-3）
+
+| 编号 | 项 | 落地内容 | 状态 |
+| --- | --- | --- | --- |
+| P0-3 | 模型层工具页被补成叶子 | `align.js` 新增 `collectibleTabs()`：`syncWindowTabs` 的 `openIds`、两遍循环、锚点选择只读可采集标签；反向校验 `byTabId` 同样只认可采集标签（工具页 tabId 不再算「还开着」）；新增 `pruneToolPageLeaves()` 清理历史误收叶子——无备注删除、有备注只解绑；`bootAlign` 降级路径同步清理 | 已实现（BDD） |
+| P0-3-a | 工具页深链漏判 | `OWN_EXT_PAGES` 三个正则补 `(\?.*\|#.*)?$`，与 `locate.js#OWN_TOOL_PAGE_RE` 同口径；`sidebar.html?from=quickbar#/list`、`window.html#settings` 不再被当成普通网页 | 已实现（BDD） |
+
+证据：`npm test` 542/542（536→542，`features/61_2026_12_03_align_toolpage_guard.feature` +6）；`npm run test:e2e` PASS；constraints/compliance/committer/contrast/format:check 全绿。限制：真机视觉确认（独立窗 + 侧边栏同时开启后树上无自身页）建议手工扫一眼；模型层不变量已由 BDD 锁定。详见 `docs/2026-12-03_TOOLPAGE_GUARD_EXEC_REPORT.md`。

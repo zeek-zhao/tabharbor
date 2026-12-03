@@ -35,3 +35,5 @@
 
 > 另：真实浏览器 E2E 曾两次抓出 mock 测试测不出的接线/位置缺陷（2026-11-20 启动接线、2026-11-22 拖拽落点），
 > 维持「BDD mock + 真机 E2E + 真实 Chrome 手工验收」三层证据口径（见 `docs/testing/test-matrix.md`）。
+
+| 2026-12-03 | 树上莫名出现「TabHarbor」自身工具页标签，且一直显示为打开 | ①`syncWindowTabs` 补入循环缺 `isCollectibleTab` 守卫，`bootAlign` 降级路径把全量标签直接喂进来；②快照反向校验用未过滤的 `allTabs` 建 `byTabId`，工具页 tabId 被当成「还开着」；③`OWN_EXT_PAGES` 只锚 `.html$`，带 `?query`/`#hash` 的工具页深链漏判 | 模型层补可采集守卫（两遍循环 + 锚点 + 反向校验）；新增 `pruneToolPageLeaves()` 清理误收叶子（无备注删、有备注只解绑）；工具页正则容忍查询串与锚点 | 排除规则只写在候选层等于没写：任何「把全量数据喂进模型」的入口都必须自带守卫；`$` 锚定的路径正则遇到深链必漏，工具页地址一律按「路径 + 可选 query/hash」判定 |

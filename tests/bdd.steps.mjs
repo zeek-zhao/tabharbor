@@ -10559,3 +10559,111 @@ step("那么", "定位跳过空白页选真实网页", () => {
   if (!locate.isBlankPage({ url: "about:blank" }) || !locate.isBlankPage({ url: "" }))
     throw new Error("isBlankPage 应识别空地址与 about:blank");
 });
+
+/* ---------- 2026-12-03：模型层工具页守卫（ecf9a62 复核 P0-3） ---------- */
+// 背景：候选层（locate.js）已排除自身三页，但宿主把全量标签直接喂给对齐流程时
+// （bootAlign 降级路径 / 快照反向校验），工具页仍可能被补成叶子并回填 tabId。
+const TOOL_PAGE_URL = "chrome-extension://mockid/sidebar/sidebar.html";
+
+function seedToolLeaf(note) {
+  ctx.m = model.buildModel();
+  model.addWindow(ctx.m, "Window", "w-dirty", 7);
+  const leaf = model.addTab(ctx.m, "TabHarbor", TOOL_PAGE_URL, "w-dirty", "t-dirty");
+  leaf.tabId = 901;
+  leaf.open = true;
+  if (note) leaf.note = note;
+  const tabs = [
+    { id: 901, title: "TabHarbor", url: TOOL_PAGE_URL },
+    { id: 902, title: "示例页", url: "https://example.com/keep" },
+  ];
+  ctx.syncSnapshot = { windows: [{ id: 7, focused: true, tabs }], tabs };
+}
+
+step("假如", "启动标签混入插件工具页与真实网页", () => {
+  ctx.m = model.buildModel();
+  ctx.openTabs = [
+    { id: 901, title: "TabHarbor", url: TOOL_PAGE_URL },
+    { id: 902, title: "示例页", url: "https://example.com/keep" },
+  ];
+});
+
+step("那么", "模型叶子只保留真实网页", () => {
+  if (ctx.m.tabs.length !== 1) {
+    throw new Error(`模型叶子数=${ctx.m.tabs.length}，应只保留 1 个真实网页`);
+  }
+  if (ctx.m.tabs[0].url !== "https://example.com/keep") {
+    throw new Error(`保留的叶子应是真实网页，实际 ${ctx.m.tabs[0].url}`);
+  }
+});
+
+step("那么", "模型里没有工具页 tabId", () => {
+  const bad = ctx.m.tabs.filter((t) => t.tabId === 901);
+  if (bad.length) throw new Error("工具页标签被补成模型叶子并绑定了 tabId");
+});
+
+step("那么", "带查询串的工具页地址不可采集", () => {
+  const cases = [
+    TOOL_PAGE_URL + "?from=quickbar#/list",
+    "chrome-extension://mockid/window/window.html#settings",
+    "chrome-extension://mockid/home/home.html?tab=music",
+  ];
+  for (const url of cases) {
+    if (align.isCollectibleTab({ url })) throw new Error(`工具页地址应不可采集：${url}`);
+  }
+  if (!align.isCollectibleTab({ url: "https://example.com/a?b=1#c" })) {
+    throw new Error("带查询串的真实网页仍应可采集");
+  }
+});
+
+step("假如", "模型含一个无备注且绑定工具页的脏叶子", () => {
+  seedToolLeaf("");
+});
+
+step("假如", "模型含一个带备注且绑定工具页的脏叶子", () => {
+  seedToolLeaf("用户手写备注");
+});
+
+step("那么", "工具页脏叶子已移出模型", () => {
+  if (ctx.m.tabs.some((t) => t.id === "t-dirty")) {
+    throw new Error("无备注的工具页脏叶子应被清理出模型");
+  }
+  if (!ctx.m.tabs.some((t) => t.url === "https://example.com/keep")) {
+    throw new Error("真实网页应照常补入模型");
+  }
+});
+
+step("那么", "带备注的工具页叶子保留但解除绑定", () => {
+  const leaf = ctx.m.tabs.find((t) => t.id === "t-dirty");
+  if (!leaf) throw new Error("带备注的叶子属用户数据，不得删除");
+  if (leaf.tabId != null) throw new Error("带备注叶子应解除工具页 tabId 绑定");
+  if (leaf.open === true) throw new Error("带备注叶子应置为关闭态");
+  if (leaf.note !== "用户手写备注") throw new Error("备注不应被覆盖");
+});
+
+step("假如", "快照只有一个纯工具页窗口", () => {
+  ctx.m = model.buildModel();
+  const tabs = [
+    { id: 901, title: "TabHarbor", url: TOOL_PAGE_URL },
+    { id: 903, title: "TabHarbor", url: "chrome-extension://mockid/window/window.html" },
+  ];
+  ctx.syncSnapshot = { windows: [{ id: 7, focused: true, tabs }], tabs };
+});
+
+step("那么", "模型不新增窗口与叶子", () => {
+  if (ctx.m.windows.length !== 0) throw new Error(`纯工具页窗口不应建模型窗口`);
+  if (ctx.m.tabs.length !== 0) throw new Error(`纯工具页窗口不应补入叶子`);
+});
+
+step("假如", "快照的混合窗口含工具页与真实网页", () => {
+  ctx.m = model.buildModel();
+  const tabs = [
+    { id: 901, title: "TabHarbor", url: TOOL_PAGE_URL + "?x=1" },
+    { id: 902, title: "示例页", url: "https://example.com/keep" },
+  ];
+  ctx.syncSnapshot = { windows: [{ id: 7, focused: true, tabs }], tabs };
+});
+
+step("那么", "混合窗口只补入真实网页", () => {
+  if (ctx.m.tabs.length !== 1) throw new Error(`应只补入 1 个真实网页，实际 ${ctx.m.tabs.length}`);
+  if (ctx.m.tabs.some((t) => t.tabId === 901)) throw new Error("工具页不应补入模型");
+});
