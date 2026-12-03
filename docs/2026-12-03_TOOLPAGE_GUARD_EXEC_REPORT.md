@@ -62,6 +62,7 @@
 | `npm run committer` | 唯一授权邮箱 |
 | `npm run contrast` | 全部达标 |
 | `npm run format:check` | Prettier 通过 |
+| GitHub CI（run [47112613075](https://github.com/zeek-zhao/tabharbor/actions/runs/47112613075)） | `test` + `e2e` 双 job success，提交 `d4cc59c` |
 
 ## 4. 复核文档其余条目现状（基线 `ecf9a62` → 当前 `22f7cd6`）
 
