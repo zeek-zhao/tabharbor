@@ -2158,6 +2158,90 @@ try {
   assert.equal(offlineUrl, "https://example.com/offline-edit", "未打开叶子应只更新模型链接");
   console.log("E2E 修改链接图标/非法协议拒绝/已打开跳转与未打开改模型通过");
 
+  // —— 2026-12-04 P0：嵌套分组内新开标签立即归位（真机：opener 定位父容器 + 刷新不回退）——
+  {
+    const seed = await win.evaluate(async () => {
+      const cur = await chrome.windows.getCurrent();
+      const opener = await chrome.tabs.create({
+        url: "https://example.com/nested-opener",
+        active: false,
+      });
+      await chrome.storage.local.set({
+        windows: [
+          { id: "w_nest", kind: "window", title: "Window", collapsed: false, windowId: cur.id },
+        ],
+        groups: [
+          { id: "g_nest1", kind: "group", title: "G1", parentId: "w_nest", collapsed: false },
+          { id: "g_nest2", kind: "group", title: "G2", parentId: "g_nest1", collapsed: false },
+        ],
+        tabs: [
+          {
+            id: "t_nest",
+            kind: "tab",
+            title: "nested-opener",
+            url: "https://example.com/nested-opener",
+            parentId: "g_nest2",
+            note: "",
+            tabId: opener.id,
+            open: true,
+          },
+        ],
+      });
+      return { winId: cur.id, openerTabId: opener.id };
+    });
+    const childTab = await win.evaluate(
+      (openerId) =>
+        chrome.tabs
+          .create({ url: "https://example.com/nested-child", openerTabId: openerId, active: false })
+          .then((t) => t.id),
+      seed.openerTabId
+    );
+    // 轮询等待 SW 落盘（waitForFunction 不 await 异步谓词，会立刻判真，这里手动轮询）
+    let seeded = false;
+    for (let i = 0; i < 60; i++) {
+      const hit = await win.evaluate(
+        (tabId) =>
+          chrome.storage.local
+            .get("tabs")
+            .then(({ tabs }) => (tabs || []).some((t) => t.tabId === tabId)),
+        childTab
+      );
+      if (hit) {
+        seeded = true;
+        break;
+      }
+      await win.waitForTimeout(250);
+    }
+    assert.ok(seeded, "SW 未在 15s 内把嵌套组新标签落盘");
+    const readNest = () =>
+      win.evaluate(
+        ([childId, openerId]) =>
+          chrome.storage.local.get("tabs").then(({ tabs }) => {
+            const leaf = (tabs || []).find((t) => t.tabId === childId);
+            const opener = (tabs || []).find((t) => t.tabId === openerId);
+            return {
+              parentId: leaf && leaf.parentId,
+              at: leaf ? tabs.indexOf(leaf) : -1,
+              openerAt: opener ? tabs.indexOf(opener) : -1,
+            };
+          }),
+        [childTab, seed.openerTabId]
+      );
+    const first = await readNest();
+    assert.equal(first.parentId, "g_nest2", `嵌套组新标签应挂进 g_nest2，实际 ${first.parentId}`);
+    assert.ok(first.at > first.openerAt, "嵌套组新标签应排在 opener 之后");
+    // 刷新侧边栏/独立窗：位置不得回退（bootAlign 重新对齐后仍在嵌套组内）
+    await win.reload();
+    await win.waitForFunction(() => !!document.querySelector("#spBody"), { timeout: 15000 });
+    const after = await readNest();
+    assert.equal(after.parentId, "g_nest2", `刷新后嵌套组归属回退为 ${after.parentId}`);
+    await win.evaluate(
+      ([a, b]) => chrome.tabs.remove([a, b]).catch(() => {}),
+      [childTab, seed.openerTabId]
+    );
+    console.log("E2E 嵌套分组新标签立即归位 + 刷新不回退通过");
+  }
+
   console.log("E2E PASS — TabHarbor 真实 Chromium 冒烟全部通过");
 } finally {
   await context.close();

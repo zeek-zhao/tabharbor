@@ -3986,12 +3986,17 @@ step("假如", "浏览器新开待导航标签 tabId 88", () => {
   ctx.syncSnapshot.tabs = [...ctx.syncSnapshot.windows[0].tabs];
 });
 
-step("那么", "新叶子补入窗口直属且绑定 tabId 88", () => {
+step("那么", "新叶子补入锚点所在分组末尾且绑定 tabId 88", () => {
   const fresh = ctx.m.tabs.find((t) => t.tabId === 88);
   if (!fresh) throw new Error("tabId 88 未补入模型");
-  const winTabs = ctx.m.tabs.filter((t) => t.parentId === ctx.m.windows[0].id);
-  if (winTabs[winTabs.length - 1].id !== fresh.id)
-    throw new Error("新叶子未在窗口直属末尾（锚点不同父时不得跨组乱挂）");
+  // 2026-12-04 口径变更：锚点（tabId 77）在分组 G 内，新叶子应挂进 G 并紧跟锚点，
+  // 不再「锚点不同父就退回窗口末尾」——那正是嵌套组新标签掉到树底部的原因。
+  if (fresh.parentId !== ctx.anchorLeaf.parentId) {
+    throw new Error(`新叶子应挂进锚点所在分组 ${ctx.anchorLeaf.parentId}，实际 ${fresh.parentId}`);
+  }
+  if (ctx.m.tabs.indexOf(fresh) !== ctx.m.tabs.indexOf(ctx.anchorLeaf) + 1) {
+    throw new Error("新叶子应紧跟在锚点叶子之后");
+  }
 });
 
 /* ========== 2026-11-25 备份三分类（features/21）========== */
@@ -10825,6 +10830,25 @@ step("假如", "窗口含一个离线叶子与两个在线叶子", () => {
   byId.get(402).index = 0;
 });
 
+step("假如", "子组 g2 内两个叶子的浏览器顺序与模型相反", () => {
+  nestLeaf(101, "g-2", 1);
+  nestLeaf(102, "g-2", 0);
+});
+
+step("那么", "子组 g2 内两个叶子按浏览器 index 排列", () => {
+  const got = ctx.m.tabs.filter((t) => t.parentId === "g-2").map((t) => t.tabId);
+  const want = [102, 101];
+  if (JSON.stringify(got) !== JSON.stringify(want)) {
+    throw new Error(`g2 内顺序=${got.join(",")}，应为 ${want.join(",")}`);
+  }
+});
+
+step("那么", "对齐计数记录重排 2 个叶子", () => {
+  if (!ctx.orderResult || ctx.orderResult.reordered !== 2) {
+    throw new Error(`reordered=${ctx.orderResult && ctx.orderResult.reordered}，应为 2`);
+  }
+});
+
 step("那么", "离线叶子仍在原数组槽位", () => {
   const leaf = ctx.m.tabs.find((t) => t.id === "t-off");
   if (ctx.m.tabs.indexOf(leaf) !== ctx.offlineSlot) {
@@ -11122,4 +11146,330 @@ step("那么", "播放器与音源目录保持存在", () => {
     "utf8"
   );
   if (!provider.includes("playlistDetailToQueue")) throw new Error("网易云队列映射应保留");
+});
+
+/* ---------- 2026-12-04 P0：嵌套分组内新开标签归位 ---------- */
+// 背景：syncWindowTabs 补入新标签时锚点只取 active 叶子（新标签自己就是 active → null），
+// 且插入固定用 win.id 作父容器（锚点在组内时 insertTabAfter 必然失配）→ 新叶子固定挂窗口根；
+// alignLeafOrder 吸附段只认窗口直属分组（g.parentId !== win.id 直接跳过）→ 嵌套组永远救不回来。
+const nestLeaf = (tabId, parentId, index, extra) => {
+  const leaf = model.addTab(
+    ctx.m,
+    `T${tabId}`,
+    `https://example.com/${tabId}`,
+    parentId,
+    `t-${tabId}`
+  );
+  if (tabId != null) {
+    leaf.tabId = tabId;
+    leaf.open = true;
+  }
+  ctx.openTabs.push({
+    id: tabId,
+    index,
+    windowId: 7,
+    title: `T${tabId}`,
+    url: leaf.url,
+    ...(extra || {}),
+  });
+  return leaf;
+};
+const nestLeafOf = (tabId) => model.leafByTabId(ctx.m, tabId);
+const nestSnapshot = (winTabs, extraWindows = []) => {
+  const tabs = winTabs.map((t) => ({ ...t }));
+  ctx.syncSnapshot = {
+    windows: [{ id: 7, focused: true, tabs }, ...extraWindows],
+    tabs: [...tabs, ...extraWindows.flatMap((w) => w.tabs)],
+  };
+};
+
+step("假如", "模型窗口含两层嵌套分组 g1 与 g2", () => {
+  ctx.m = model.buildModel();
+  model.addWindow(ctx.m, "Window", "w-nest", 7);
+  model.addGroup(ctx.m, "G1", "w-nest", "g-1");
+  model.addGroup(ctx.m, "G2", "g-1", "g-2");
+  ctx.openTabs = [];
+});
+
+step("假如", "子组 g2 内有两个绑定浏览器的叶子", () => {
+  nestLeaf(101, "g-2", 0);
+  nestLeaf(102, "g-2", 1);
+});
+
+step("假如", "窗口根另有一个绑定浏览器的新叶子排在它们之后", () => {
+  nestLeaf(999, "w-nest", 2);
+});
+
+step("假如", "顶层分组 g1 内有一个绑定浏览器的叶子", () => {
+  nestLeaf(201, "g-1", 0);
+});
+
+step("假如", "窗口根另有一个绑定浏览器的新叶子排在它之后", () => {
+  nestLeaf(999, "w-nest", 1);
+});
+
+step("假如", "窗口根有两个相邻的绑定浏览器散叶", () => {
+  nestLeaf(301, "w-nest", 0);
+  nestLeaf(302, "w-nest", 1);
+});
+
+step("假如", "模型窗口含两个顶层分组 g1 与 g2", () => {
+  ctx.m = model.buildModel();
+  model.addWindow(ctx.m, "Window", "w-nest", 7);
+  model.addGroup(ctx.m, "G1", "w-nest", "g-1");
+  model.addGroup(ctx.m, "G2", "w-nest", "g-2");
+  ctx.openTabs = [];
+});
+
+step("假如", "g1 与 g2 各有一个绑定浏览器的叶子", () => {
+  nestLeaf(101, "g-1", 0);
+  nestLeaf(201, "g-2", 2);
+});
+
+step("假如", "浏览器顺序把新标签夹在两个组的成员之间", () => {
+  nestLeaf(999, "w-nest", 1);
+});
+
+step("假如", "子组 g2 内有一个绑定浏览器的叶子", () => {
+  nestLeaf(101, "g-2", 0);
+});
+
+step("假如", "窗口根另有一个离线叶子", () => {
+  const leaf = model.addTab(ctx.m, "离线", "https://example.com/off", "w-nest", "t-off");
+  ctx.m.tabs = ctx.m.tabs.filter((t) => t.id !== "t-off");
+  const at = ctx.m.tabs.findIndex((t) => t.tabId === 101);
+  ctx.m.tabs.splice(at + 1, 0, leaf);
+  ctx.offlineSlot = ctx.m.tabs.indexOf(leaf);
+});
+
+step("当", "执行顺序对齐", () => {
+  ctx.orderResult = orderOp.alignLeafOrder(ctx.m, ctx.openTabs);
+});
+
+step("那么", "新叶子归入子组 g2", () => {
+  const leaf = nestLeafOf(999);
+  if (!leaf || leaf.parentId !== "g-2") {
+    throw new Error(`嵌套组内的新叶子应归入 g-2，实际 ${leaf && leaf.parentId}`);
+  }
+});
+
+step("那么", "子组 g2 内叶子按浏览器 index 排列", () => {
+  const got = ctx.m.tabs.filter((t) => t.parentId === "g-2").map((t) => t.tabId);
+  const want = [101, 102, 999];
+  if (JSON.stringify(got) !== JSON.stringify(want)) {
+    throw new Error(`g2 内顺序=${got.join(",")}，应为 ${want.join(",")}`);
+  }
+});
+
+step("那么", "对齐计数记录吸收 1 个叶子", () => {
+  if (!ctx.orderResult || ctx.orderResult.absorbed !== 1) {
+    throw new Error(`absorbed=${ctx.orderResult && ctx.orderResult.absorbed}，应为 1`);
+  }
+});
+
+step("那么", "新叶子归入顶层分组 g1", () => {
+  const leaf = nestLeafOf(999);
+  if (!leaf || leaf.parentId !== "g-1") {
+    throw new Error(`顶层分组吸附不应回归，实际 ${leaf && leaf.parentId}`);
+  }
+});
+
+step("那么", "两个散叶仍直挂窗口", () => {
+  for (const id of [301, 302]) {
+    const leaf = nestLeafOf(id);
+    if (!leaf || leaf.parentId !== "w-nest") {
+      throw new Error(`散叶 ${id} 不应被吸附，实际 ${leaf && leaf.parentId}`);
+    }
+  }
+});
+
+step("那么", "模型不新增分组", () => {
+  if (ctx.m.groups.length !== 2) {
+    throw new Error(`不应新建分组，实际 ${ctx.m.groups.length} 个`);
+  }
+});
+
+step("那么", "对齐计数记录吸收 0 个叶子", () => {
+  if (!ctx.orderResult || ctx.orderResult.absorbed !== 0) {
+    throw new Error(`absorbed=${ctx.orderResult && ctx.orderResult.absorbed}，应为 0`);
+  }
+});
+
+step("那么", "新叶子归入前一个分组 g1", () => {
+  const leaf = nestLeafOf(999);
+  if (!leaf || leaf.parentId !== "g-1") {
+    throw new Error(`新叶子应归入前一个分组 g-1，实际 ${leaf && leaf.parentId}`);
+  }
+});
+
+step("那么", "两个分组仍是两个容器", () => {
+  if (ctx.m.groups.length !== 2) {
+    throw new Error(`相邻两组不应被合并，实际 ${ctx.m.groups.length} 个`);
+  }
+});
+
+step("那么", "后一个分组的成员没有迁移", () => {
+  const leaf = nestLeafOf(201);
+  if (!leaf || leaf.parentId !== "g-2") {
+    throw new Error(`已在组内的叶子不因相邻换组，实际 ${leaf && leaf.parentId}`);
+  }
+});
+
+step("那么", "离线叶子仍在原数组槽位", () => {
+  const leaf = ctx.m.tabs.find((t) => t.id === "t-off");
+  if (!leaf || ctx.m.tabs.indexOf(leaf) !== ctx.offlineSlot) {
+    throw new Error(`离线叶子槽位 ${leaf && ctx.m.tabs.indexOf(leaf)} ≠ 原槽位 ${ctx.offlineSlot}`);
+  }
+});
+
+step("那么", "离线叶子仍直挂窗口", () => {
+  const leaf = ctx.m.tabs.find((t) => t.id === "t-off");
+  if (!leaf || leaf.parentId !== "w-nest") throw new Error("离线叶子不应被吸附");
+});
+
+step("当", "浏览器在该叶子后面新开一个带 opener 的标签", () => {
+  nestSnapshot([
+    ...ctx.openTabs,
+    {
+      id: 999,
+      index: 1,
+      windowId: 7,
+      title: "新标签",
+      url: "https://example.com/new",
+      openerTabId: 101,
+    },
+  ]);
+});
+
+step("当", "浏览器在该叶子后面新开一个不带 opener 的标签", () => {
+  nestSnapshot([
+    ...ctx.openTabs,
+    { id: 999, index: 1, windowId: 7, title: "新标签", url: "https://example.com/new" },
+  ]);
+});
+
+step("当", "浏览器在窗口首位新开一个不带 opener 的标签", () => {
+  const shifted = ctx.openTabs.map((t) => ({ ...t, index: Number(t.index) + 1 }));
+  nestSnapshot([
+    { id: 999, index: 0, windowId: 7, title: "新标签", url: "https://example.com/new" },
+    ...shifted,
+  ]);
+});
+
+step("当", "执行快照同步", () => {
+  ctx.syncResult = align.syncBrowserSnapshot(ctx.m, ctx.syncSnapshot);
+});
+
+step("那么", "新叶子挂在子组 g2 下", () => {
+  const leaf = nestLeafOf(999);
+  if (!leaf || leaf.parentId !== "g-2") {
+    throw new Error(`新叶子应在插入阶段就落进 g-2，实际 ${leaf && leaf.parentId}`);
+  }
+});
+
+step("那么", "新叶子紧跟在 opener 叶子之后", () => {
+  const leaf = nestLeafOf(999);
+  const opener = nestLeafOf(101);
+  if (!leaf || !opener) throw new Error("缺新叶子或 opener 叶子");
+  if (ctx.m.tabs.indexOf(leaf) !== ctx.m.tabs.indexOf(opener) + 1) {
+    throw new Error(
+      `新叶子位次 ${ctx.m.tabs.indexOf(leaf)}，应紧跟在 opener 之后（${ctx.m.tabs.indexOf(opener)}）`
+    );
+  }
+});
+
+step("那么", "新叶子直挂窗口", () => {
+  const leaf = nestLeafOf(999);
+  if (!leaf || leaf.parentId !== "w-nest") {
+    throw new Error(`无锚点时新叶子应直挂窗口，实际 ${leaf && leaf.parentId}`);
+  }
+});
+
+step("假如", "模型有两个窗口且各含一个分组", () => {
+  ctx.m = model.buildModel();
+  model.addWindow(ctx.m, "A", "w-a", 7);
+  model.addGroup(ctx.m, "GA", "w-a", "g-a");
+  model.addWindow(ctx.m, "B", "w-b", 8);
+  model.addGroup(ctx.m, "GB", "w-b", "g-b");
+  ctx.openTabs = [];
+});
+
+step("假如", "窗口二的分组内有一个绑定浏览器的叶子", () => {
+  const leaf = model.addTab(ctx.m, "T201", "https://example.com/201", "g-b", "t-201");
+  leaf.tabId = 201;
+  leaf.open = true;
+  ctx.openTabs.push({
+    id: 201,
+    index: 0,
+    windowId: 8,
+    title: "T201",
+    url: leaf.url,
+  });
+});
+
+step("当", "窗口一里的新标签把窗口二的叶子当作 opener", () => {
+  ctx.syncSnapshot = {
+    windows: [
+      {
+        id: 7,
+        focused: true,
+        tabs: [
+          {
+            id: 999,
+            index: 0,
+            windowId: 7,
+            title: "新标签",
+            url: "https://example.com/new",
+            openerTabId: 201,
+          },
+        ],
+      },
+      {
+        id: 8,
+        focused: false,
+        tabs: [{ id: 201, index: 0, windowId: 8, title: "T201", url: "https://example.com/201" }],
+      },
+    ],
+    tabs: [
+      {
+        id: 999,
+        index: 0,
+        windowId: 7,
+        title: "新标签",
+        url: "https://example.com/new",
+        openerTabId: 201,
+      },
+      { id: 201, index: 0, windowId: 8, title: "T201", url: "https://example.com/201" },
+    ],
+  };
+});
+
+step("那么", "新叶子挂在窗口一之下", () => {
+  const leaf = nestLeafOf(999);
+  const top = leaf ? model.topWindowOf(ctx.m, leaf.id) : null;
+  if (!leaf || !top || top.id !== "w-a") {
+    throw new Error(`跨窗口 opener 不应改变归属，实际 ${top && top.id}`);
+  }
+});
+
+step("那么", "树不变式没有脏节点", () => {
+  const report = validateTree(ctx.m);
+  if (!report.ok || report.dirty.length) {
+    throw new Error(`树有脏节点：${JSON.stringify(report.dirty)}`);
+  }
+});
+
+step("那么", "没有叶子跨窗口归属", () => {
+  const tabs = (ctx.syncSnapshot && ctx.syncSnapshot.tabs) || [];
+  const byId = new Map(tabs.filter((t) => t.id != null).map((t) => [t.id, t]));
+  for (const leaf of ctx.m.tabs) {
+    if (leaf.tabId == null) continue;
+    const tab = byId.get(leaf.tabId);
+    if (!tab || tab.windowId == null) continue;
+    const owner = ctx.m.windows.find((w) => w.windowId === tab.windowId);
+    const top = model.topWindowOf(ctx.m, leaf.id);
+    if (!owner || !top || top.id !== owner.id) {
+      throw new Error(`叶子 ${leaf.tabId} 应归属窗口 ${owner && owner.id}，实际 ${top && top.id}`);
+    }
+  }
 });

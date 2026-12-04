@@ -180,6 +180,7 @@ export function initServiceWorker(chromeApi = globalThis.chrome) {
                 pendingUrl: t.pendingUrl,
                 index: t.index,
                 active: !!t.active,
+                openerTabId: t.openerTabId,
                 title: t.title || t.url || t.pendingUrl || "",
               })),
             }));
@@ -195,6 +196,7 @@ export function initServiceWorker(chromeApi = globalThis.chrome) {
             index: t.index,
             active: !!t.active,
             windowId: t.windowId,
+            openerTabId: t.openerTabId,
             title: t.title || t.url || t.pendingUrl || "",
           }));
           const { windows, groups, tabs: modelTabs, trash, settings } = await loadAll(chromeApi);

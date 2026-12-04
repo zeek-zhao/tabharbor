@@ -13,6 +13,7 @@ import {
   leafByTabId,
   childrenOf,
   descendantsOf,
+  topWindowOf,
   DEFAULT_WINDOW_TITLE,
 } from "./model.js";
 import { validateTree } from "./invariants.js";
@@ -97,6 +98,46 @@ export function pruneToolPageLeaves(model) {
   return before - model.tabs.length;
 }
 
+// P0-2（2026-12-04 复核）：补入新标签时的锚点解析（三级回退）。
+// 1) openerTabId 对应叶子——「从哪个标签点开的」是父容器最强的信号；
+// 2) 已表征的 active 叶子；
+// 3) 浏览器上该标签前一个有效标签的叶子（新标签常紧跟在来源标签右侧）。
+// 与文档给的三级顺序差异：这里把 opener 提到 active 之前。文档顺序在「用户点链接」
+// 场景下等价（新标签自己就是 active，leafByTabId 命中不到 → 落到 opener），但后台开标签
+// （ctrl+点击 / 其它来源 create）时 active 常停在别的分组里，先取 active 会把新叶子挂进
+// 错误的分组，而 alignLeafOrder 的重排只在同父容器内生效、纠正不回来。opener 缺失时才看 active。
+// 所有候选都必须与 win 同窗口：跨窗口锚点一律丢弃，否则新叶子会被挂进别的窗口子树。
+function resolveInsertAnchor(model, win, tab, tabs) {
+  const sameWin = (node) => {
+    if (!node) return null;
+    const top = topWindowOf(model, node.id);
+    return top && top.id === win.id ? node : null;
+  };
+  const byOpener = sameWin(tab.openerTabId != null ? leafByTabId(model, tab.openerTabId) : null);
+  if (byOpener) return byOpener;
+  const activeTab = (tabs || []).find(
+    (x) =>
+      x.active === true &&
+      x.id != null &&
+      x.id !== tab.id &&
+      (x.windowId == null || win.windowId == null || x.windowId === win.windowId)
+  );
+  const byActive = sameWin(activeTab ? leafByTabId(model, activeTab.id) : null);
+  if (byActive) return byActive;
+  const selfIndex = Number(tab.index);
+  if (!Number.isFinite(selfIndex)) return null;
+  const before = (tabs || [])
+    .filter((x) => x.id != null && x.id !== tab.id && Number.isFinite(Number(x.index)))
+    .filter((x) => x.windowId == null || win.windowId == null || x.windowId === win.windowId)
+    .filter((x) => Number(x.index) < selfIndex)
+    .sort((a, b) => Number(b.index) - Number(a.index));
+  for (const x of before) {
+    const prev = sameWin(leafByTabId(model, x.id));
+    if (prev) return prev;
+  }
+  return null;
+}
+
 function syncWindowTabs(model, win, openTabs) {
   const tabs = collectibleTabs(openTabs);
   const openIds = new Set(tabs.map((t) => t.id).filter((v) => v != null));
@@ -135,19 +176,16 @@ function syncWindowTabs(model, win, openTabs) {
     }
     // 配对中的窗口可能刚从别的 bucket 转来，id 不变但 kind 需按数组归属重新确认
     if (win.kind !== "window" || !model.windows.includes(win)) continue;
-    // P0-1（2026-11-25）：新补入叶子插到当前激活标签对应模型叶子之后；锚点不同父/不存在则末尾。
-    const activeTab = tabs.find(
-      (x) =>
-        x.active === true &&
-        x.id != null &&
-        (x.windowId == null || win.windowId == null || x.windowId === win.windowId)
-    );
-    const anchor = activeTab ? leafByTabId(model, activeTab.id) : null;
+    // P0-1（2026-11-25）：新补入叶子插到锚点叶子之后；锚点不存在则窗口末尾。
+    // P0-2（2026-12-04 复核）：父容器取锚点自己的 parentId——锚点在嵌套组里时必须挂进该组。
+    // 原来固定传 win.id，而 insertTabAfter 要求 anchor.parentId === parentId，
+    // 锚点在组内时必然失配 → 新叶子永远挂窗口根、排在数组末尾，渲染先组后散叶，视觉上掉到最下面。
+    const anchor = resolveInsertAnchor(model, win, t, tabs);
     const leaf = insertTabAfter(
       model,
       t.title || pageAddressOf(t),
       t.url || "",
-      win.id,
+      anchor ? anchor.parentId : win.id,
       anchor ? anchor.id : null
     );
     if (t.id != null) leaf.tabId = t.id;
@@ -318,9 +356,11 @@ export function syncBrowserSnapshot(model, snapshot, opts = {}) {
     // D17：不再按 URL 兜底命中既有叶子——同 URL 多开无法区分，一律作为新标签补入。
     // 挂到该窗口下首个分组（与 9 格矩阵「标签→窗口」一致），无分组时直挂窗口。
     // P0-1（2026-11-25）：新叶子按激活锚点插到其后；既有已绑定叶子不因浏览器 index 重排。
-    const activeTab = allTabs.find((x) => x.active === true && x.id != null);
-    const anchor = activeTab ? leafByTabId(model, activeTab.id) : null;
-    const parentId = firstGroup ? firstGroup.id : ownerWin.id;
+    // 2026-12-04 复核：这里原来引用了未定义的 firstGroup（游离标签一进来就 ReferenceError，
+    // 被 SW 的 try/catch 吞掉 → 该标签静默不入树）。改为：锚点父容器优先，无锚点才落首个分组/窗口。
+    const anchor = resolveInsertAnchor(model, ownerWin, t, allTabs);
+    const firstGroup = childrenOf(model, ownerWin.id).find((n) => n.kind === "group");
+    const parentId = anchor ? anchor.parentId : firstGroup ? firstGroup.id : ownerWin.id;
     const leaf = insertTabAfter(
       model,
       t.title || pageAddressOf(t),

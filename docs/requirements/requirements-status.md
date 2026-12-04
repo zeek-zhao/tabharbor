@@ -579,3 +579,14 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | P1-2 | 音乐播放 | 按文档要求暂缓：未改 provider/播放器，未新增权限；后续输入条件（m3u8、apikey 明文、域名白名单）已记入执行报告 | 已隔离（零改动确认） |
 
 证据：`npm test` 569/569（552→569，`features/62` +10 / `63` +5 / `64` +8 / `65` +4 中部分为静态契约场景）；`npm run test:e2e` PASS（新增修改链接真机段）；constraints/compliance/committer/contrast/format:check 全绿；GitHub CI run 47289126877（`test` + `e2e` 双 job success）。真机取证：同窗口拖拽 `c` 到 `a` 后浏览器标签条 `a,c,b` 与模型顺序一致（`chrome.tabs.move` 生效）。限制：顺序同步的多标签真机手感待手工确认；分组吸附会使紧贴分组的松散叶子被吸回组内（拍板口径的副作用）。详见 `docs/2026-12-04_ORDER_SYNC_LINK_EDIT_EXEC_REPORT.md`。
+
+## 39. 2026-12-04 嵌套分组内新开标签归位（`7d29643` 复核）
+
+| 编号 | 项 | 落地内容 | 状态 |
+| --- | --- | --- | --- |
+| P0-1 | 嵌套子组内的松散叶子吸不回来 | `order.js` 吸附目标分组从「窗口直属」放开到「同窗口任意层级」（`topWindowOf(model, g.id).id === win.id`）；其余口径不变（只吸附直挂窗口的松散叶子、已在组内不换组、离线不参与、不新建组） | 已实现（BDD） |
+| P0-2 | 新标签插入即落窗口根、排在数组末尾 | 快照补 `openerTabId`（`shell.js` 两处 + SW 两处映射）；新增 `align.js#resolveInsertAnchor`（opener → active → 浏览器前一个有效标签，候选必须同窗口）；插入改用 `anchor.parentId`，无锚点才落 `win.id` 末尾 | 已验证（BDD + 真机 E2E） |
+| P1 | 吸附/插入后可能产生跨窗口归属或环 | `alignLeafOrder` 动过树时跑 `validateTree({fix:true})` 并返回 `invariant`；`absorbed`/`reordered` 改为真实计数（槽位换叶子/分组才 +1） | 已实现（BDD） |
+| 附带 | 游离标签挂靠分支引用未定义 `firstGroup` | 该分支一进入即 `ReferenceError`，被 SW `try/catch` 静默吞掉 → 标签永不入树且无日志；改为锚点父容器优先，无锚点退回首个分组/窗口 | 已修复 |
+
+证据：`npm test` 580/580（569→580，`features/66` 11 场景；`features/20` 一个场景按新口径重写）；`npm run test:e2e` PASS（新增真机段：播种 `w_nest > g_nest1 > g_nest2`，带 opener 开新页 → 新叶子 `parentId=g_nest2`，reload 后不回退）；constraints/compliance/committer/contrast/format:check 全绿。口径变更：锚点在组内时新叶子挂进该组（原「一律落窗口末尾」是新标签掉树底的成因）。与文档差异：锚点顺序把 opener 提到 active 之前（后台开标签时 active 常在别的组，先取 active 会挂错组）。详见 `docs/2026-12-04_NESTED_GROUP_NEW_TAB_EXEC_REPORT.md`。

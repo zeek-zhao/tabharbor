@@ -237,6 +237,8 @@ async function queryOpenTabs() {
       index: t.index,
       active: !!t.active,
       windowId: t.windowId,
+      // P0-2（2026-12-04）：新标签的来源标签——补入时用它定位父容器（可能是嵌套组）。
+      openerTabId: t.openerTabId,
     }));
 }
 
@@ -256,6 +258,7 @@ async function queryRealWindows() {
         pendingUrl: t.pendingUrl,
         index: t.index,
         active: !!t.active,
+        openerTabId: t.openerTabId,
       })),
     }));
   } catch {

@@ -10,6 +10,7 @@
 //    段内成员按 index 排序，组容器仍在首个成员的位置。
 // 4) 只改数组次序与 parentId，不改 tabId 绑定、不按 URL/标题兜底、不新建组。
 import { descendantsOf, topWindowOf } from "./model.js";
+import { validateTree } from "./invariants.js";
 
 const indexOfTab = (tab) => {
   const n = Number(tab && tab.index);
@@ -49,6 +50,9 @@ export function alignLeafOrder(model, openTabs) {
   const byId = new Map(tabs.map((t) => [t.id, t]));
   const before = JSON.stringify([model.groups, model.tabs]);
   let absorbed = 0;
+  // 真实的重排计数（槽位上换了叶子/分组才 +1）——调用方拿它判断「顺序是否真的动过」，
+  // 比 changed 布尔更细：changed 只回答「树变了没」，reordered 回答「顺序动了几个」。
+  let reordered = 0;
 
   // 1) 邻近分组吸附（先定归属，再排序）
   for (const win of model.windows) {
@@ -65,8 +69,13 @@ export function alignLeafOrder(model, openTabs) {
         if (next && next.id !== cur.id) targetGroup = parentGroupIdOf(model, next);
       }
       if (!targetGroup) continue;
+      // P0-1（2026-12-04 复核）：吸附目标分组放开到「同窗口任意层级」。
+      // 原来要求 g.parentId === win.id（只认窗口直属分组），嵌套子组 g2（g1 的子组）里的
+      // 相邻叶子一律被跳过，absorbed 恒为 0——顶层分组能靠下一次同步救回来，嵌套组永远救不回来。
+      // 口径不变：仍然只吸附直挂窗口的松散叶子，只要求分组与本窗口同源（topWindowOf），不跨窗口。
       const g = model.groups.find((x) => x.id === targetGroup);
-      if (!g || g.parentId !== win.id) continue; // 只吸附本窗口下的直属分组，不跨层
+      const gw = g ? topWindowOf(model, g.id) : null;
+      if (!g || !gw || gw.id !== win.id) continue;
       cur.parentId = targetGroup;
       absorbed += 1;
     }
@@ -86,7 +95,11 @@ export function alignLeafOrder(model, openTabs) {
     let k = 0;
     for (const slot of slots) {
       const cur = model.tabs[slot];
-      if (cur.tabId != null && byId.has(cur.tabId)) model.tabs[slot] = online[k++];
+      if (cur.tabId != null && byId.has(cur.tabId)) {
+        const next = online[k++];
+        if (next !== cur) reordered += 1;
+        model.tabs[slot] = next;
+      }
     }
   }
 
@@ -116,12 +129,23 @@ export function alignLeafOrder(model, openTabs) {
     if (online.length < 2) continue;
     let k = 0;
     for (const slot of slots) {
-      if (firstIndex(model.groups[slot]) !== Infinity) model.groups[slot] = online[k++];
+      if (firstIndex(model.groups[slot]) !== Infinity) {
+        const next = online[k++];
+        if (next !== model.groups[slot]) reordered += 1;
+        model.groups[slot] = next;
+      }
     }
   }
 
+  // P1（2026-12-04 复核）：吸附/重排后跑一次不变式校验，禁止跨窗口归属与环。
+  // 只在确实动过树时校验——SW 每 300ms 调一次，空转不该付校验成本。
+  let invariant = null;
+  if (absorbed > 0 || before !== JSON.stringify([model.groups, model.tabs])) {
+    invariant = validateTree(model, { fix: true });
+  }
+
   const changed = before !== JSON.stringify([model.groups, model.tabs]);
-  return { changed, absorbed, reordered: changed ? 1 : 0 };
+  return { changed, absorbed, reordered, invariant };
 }
 
 /**
