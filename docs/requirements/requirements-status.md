@@ -623,4 +623,4 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 - 待下一版发布说明的两条：① 新权限用途——`declarativeNetRequest` + 5 个 GitHub 域与 Worker 域可选主机权限，仅用于把 5 个 GitHub 域的请求重定向到用户自建 Cloudflare Worker；② 若曾安装独立版 GitHub Proxy Redirector，请先卸载再启用本功能，避免规则叠加导致路径双写。
 - 真机边界（诚实声明）：E2E 验证了规则随配置写入/清空与替换目标正确；重定向后的实际网络行为依赖用户自建 Worker 与 host 授权，不在冒烟范围。
 
-证据：`npm test` 608/608（589→608：`features/68` 新增 19 场景）；`npm run test:e2e` PASS（新增真机段：api/raw/gist/codeload 四通道规则写入 + 关闭清空）；constraints/compliance/committer/contrast/format:check 全绿。
+证据：`npm test` 608/608（589→608：`features/68` 新增 19 场景）；`npm run test:e2e` PASS（新增真机段：api/raw/gist/codeload 四通道规则写入 + 关闭清空）；constraints/compliance/committer/contrast/format:check 全绿；GitHub CI run 47322343762（`test` + `e2e` 双 job success，提交 `3884df1`，PR #38）。
