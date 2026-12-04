@@ -590,3 +590,16 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | 附带 | 游离标签挂靠分支引用未定义 `firstGroup` | 该分支一进入即 `ReferenceError`，被 SW `try/catch` 静默吞掉 → 标签永不入树且无日志；改为锚点父容器优先，无锚点退回首个分组/窗口 | 已修复 |
 
 证据：`npm test` 580/580（569→580，`features/66` 11 场景；`features/20` 一个场景按新口径重写）；`npm run test:e2e` PASS（新增真机段：播种 `w_nest > g_nest1 > g_nest2`，带 opener 开新页 → 新叶子 `parentId=g_nest2`，reload 后不回退）；constraints/compliance/committer/contrast/format:check 全绿；GitHub CI run 47303865294（`test` + `e2e` 双 job success，提交 `59d2f90`）。口径变更：锚点在组内时新叶子挂进该组（原「一律落窗口末尾」是新标签掉树底的成因）。与文档差异：锚点顺序把 opener 提到 active 之前（后台开标签时 active 常在别的组，先取 active 会挂错组）。详见 `docs/2026-12-04_NESTED_GROUP_NEW_TAB_EXEC_REPORT.md`。
+
+## 40. 2026-12-04 吸附收敛 / 整组拖拽 / 单一写者（`54821b3` 复核）
+
+| 编号 | 项 | 落地内容 | 状态 |
+| --- | --- | --- | --- |
+| P0 | 吸附过度（拖出组被回吸、级联吞并） | `order.js` 吸附改强信号：前后邻**同属一个分组**才吸附；补入路径打 `AUTO_INSERTED_FLAG`，只对带标记的新叶子允许单侧吸附；`alignLeafOrder` 末尾与 SW 落盘前各清一次标记。口径不变：只吸附直挂窗口的松散叶子、已在组内不换组、离线不参与、不新建组、不跨窗口 | 已验证（BDD + 真机 E2E） |
+| P1 | 整组/多标签拖拽一律移到最前、回滚无效 | 新增 `order.js#targetBrowserIndexBatch`（DFS 连续 index 序列）；shell 多标签分支按计划逐个 move（用返回的真实 index 推进）；移动前记录 `{tabId,windowId,index}`，失败逐个还原并提示「N 个标签未能还原到原位置」 | 已实现（BDD 纯函数 + 静态接线） |
+| P2 | SW 与 UI 双写模型顺序 | 顺序对齐与落盘唯一写者收敛到 SW（`runResync`）；UI 走 `tabharbor:resync`（`reply:true`）→ `reloadModelFromStore` → 重渲染；启动同步/手动刷新/定位兜底均不再由 UI 落盘，降级路径只就地同步不落盘、不做顺序对齐 | 已验证（BDD + 真机 E2E） |
+| P2 | `browserOrderOf` 依赖 `open === true` | 改为 `tabId != null` 判定（open 仅作展示态），刚打开的叶子也能算出拖拽落点 | 已实现（BDD） |
+| P2 | 链接内部空格提示笼统 | `normalizeLinkUrl` 首尾空白照常 trim，内部空白提示「链接不能包含空格，请复制完整地址」 | 已实现（BDD） |
+| 性能 | 每次同步两次全量 `JSON.stringify` | `alignLeafOrder` 改按 `absorbed/reordered` 计数判定 changed（本函数只改 parentId 与数组槽位），省掉两次全量序列化；`syncBrowserSnapshot` 的序列化与全树 `validateTree` 留待取样 | 已实现（BDD 全绿） |
+
+证据：`npm test` 589/589（580→589：`features/62` 净 +3、`63` +1、`67` 新增 5）；`npm run test:e2e` PASS（新增真机段：拖出组的散叶经 SW 同步后仍直挂窗口 + 应答通道 + `_autoInserted` 不入库）；constraints/compliance/committer/contrast/format:check 全绿。结构限制：容器内「组恒在前、散叶恒在后」，顶层组无法拖到散叶之间（需产品先决定是否允许交错、渲染改合并序列）；整组/跨窗口真机拖拽未自动化，按报告清单手工复核。详见 `docs/2026-12-04_ABSORB_SINGLE_WRITER_EXEC_REPORT.md`。

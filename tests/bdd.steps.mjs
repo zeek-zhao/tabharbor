@@ -8525,26 +8525,25 @@ step("假如", "快捷栏存在 refresh-sync 按钮", () => {
   if (!win.includes('data-act="refresh-sync"')) throw new Error("独立窗快捷栏缺 refresh-sync 按钮");
 });
 
-step("那么", "点击后查询真实窗口与打开标签并调用快照同步", () => {
+step("那么", "点击后请求 service worker 执行快照同步", () => {
   const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
   if (!js.includes("const manualResync")) throw new Error("缺 manualResync 动作");
   const i = js.indexOf("const manualResync");
-  const seg = js.slice(i, i + 2200);
-  if (!seg.includes("queryRealWindows()")) throw new Error("manualResync 应查询真实窗口");
-  if (!seg.includes("queryOpenTabs()")) throw new Error("manualResync 应查询打开标签");
-  if (!seg.includes("syncBrowserSnapshot(")) throw new Error("manualResync 应调用快照同步");
+  const seg = js.slice(i, i + 2600);
+  // 2026-12-04 复核 P2：快照同步与落盘的唯一写者是 SW，UI 只发请求并重读存储。
+  if (!seg.includes("requestSwResync()")) throw new Error("manualResync 应请求 SW 同步");
+  if (!seg.includes("reloadModelFromStore()")) throw new Error("manualResync 应重读存储");
   ctx.resyncFn = true;
 });
 
-step("那么", "有变更时保存模型并刷新主宿主与 PiP 视图", () => {
+step("那么", "有变更时刷新主宿主与 PiP 视图且不由 UI 落盘", () => {
   const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
   const i = js.indexOf("const manualResync");
-  const seg = js.slice(i, i + 2200);
-  if (!seg.includes("store.saveModel(")) throw new Error("有变更应保存模型");
-  // P0-2（2026-12-04）：刷新收敛到唯一入口 refreshAllHostViews（内部 applyOpenState + render + pipRefresh），
-  // 断言随之改为「走统一入口」，不再要求分别出现 applyOpenState/pipRefresh。
-  if (!seg.includes("refreshAllHostViews()") && !seg.includes("refreshOpen()"))
-    throw new Error("应刷新打开态派生（统一刷新入口）");
+  const seg = js.slice(i, i + 2600);
+  // P0-2（2026-12-04）：刷新收敛到唯一入口 refreshAllHostViews（内部 applyOpenState + render + pipRefresh）。
+  // P2（2026-12-04 复核）：保存改由 SW 完成，UI 一旦 saveModel 就回到双写竞态。
+  if (!seg.includes("refreshAllHostViews()")) throw new Error("应刷新打开态派生（统一刷新入口）");
+  if (seg.includes("store.saveModel(")) throw new Error("UI 不得在手动刷新里落盘");
 });
 
 step("那么", "toast 展示同步结果或已同步文案", () => {
@@ -10724,19 +10723,9 @@ step("那么", "组内叶子顺序按浏览器 index 排列", () => {
   }
 });
 
-step("假如", "窗口直属叶子紧邻分组 G 的成员之后", () => {
-  seedOrderModel({ groupLeaves: [101], loose: [102] });
-});
-
-step("那么", "该叶子归入分组 G", () => {
-  const leaf = ctx.m.tabs.find((t) => t.tabId === 102);
-  if (!leaf || leaf.parentId !== "g-ord") {
-    throw new Error(`松散叶子应吸附进分组 G，实际 ${leaf && leaf.parentId}`);
-  }
-});
-
-step("假如", "松散叶子前邻是散叶后邻属于分组 G", () => {
-  // 浏览器序：散叶 201 → 散叶 202 → 组 G 成员 101
+// 2026-12-04 复核 P0：吸附强度改为「强信号」——两侧同组才吸附，单侧邻接保持散叶。
+// 下面四个步骤按浏览器 index 顺序显式播种，便于分别验证「两侧」「单侧」「拖出」「级联」。
+function seedAbsorbCase(spec) {
   ctx.m = model.buildModel();
   model.addWindow(ctx.m, "Window", "w-ord", 7);
   model.addGroup(ctx.m, "G", "w-ord", "g-ord");
@@ -10746,16 +10735,69 @@ step("假如", "松散叶子前邻是散叶后邻属于分组 G", () => {
     leaf.open = true;
     return { id, index, windowId: 7, title: `T${id}`, url: leaf.url };
   };
-  ctx.openTabs = [mk(201, "w-ord", 0), mk(202, "w-ord", 1), mk(101, "g-ord", 2)];
+  ctx.openTabs = spec.map(([id, parent], index) => mk(id, parent, index));
+  // 断言对象 = 该场景里唯一直挂窗口的那个叶子（拖出组场景是 103，其余是 102）
+  ctx.absorbTarget = (spec.find(([, parent]) => parent === "w-ord") || [])[0] || null;
+}
+
+step("假如", "松散叶子被分组 G 的两个成员夹在中间", () => {
+  // 浏览器序：组 G 成员 101 → 散叶 102 → 组 G 成员 103
+  seedAbsorbCase([
+    [101, "g-ord"],
+    [102, "w-ord"],
+    [103, "g-ord"],
+  ]);
 });
 
-step("那么", "该叶子仍归入分组 G", () => {
-  const leaf = ctx.m.tabs.find((t) => t.tabId === 202);
+step("那么", "该叶子归入分组 G", () => {
+  const leaf = ctx.m.tabs.find((t) => t.tabId === 102);
   if (!leaf || leaf.parentId !== "g-ord") {
-    throw new Error(`后邻在组内时也应吸附，实际 ${leaf && leaf.parentId}`);
+    throw new Error(`两侧同组时应吸附进分组 G，实际 ${leaf && leaf.parentId}`);
   }
-  const first = ctx.m.tabs.find((t) => t.tabId === 201);
-  if (!first || first.parentId !== "w-ord") throw new Error("前邻是散叶，不应被吸附");
+});
+
+step("假如", "松散叶子只有前邻在分组 G 内", () => {
+  // 浏览器序：组 G 成员 101 → 散叶 102（拖出组后落在组正下方就是这个形态）
+  seedAbsorbCase([
+    [101, "g-ord"],
+    [102, "w-ord"],
+  ]);
+});
+
+step("假如", "松散叶子只有后邻在分组 G 内", () => {
+  // 浏览器序：散叶 102 → 组 G 成员 101
+  seedAbsorbCase([
+    [102, "w-ord"],
+    [101, "g-ord"],
+  ]);
+});
+
+step("那么", "该叶子仍直挂窗口", () => {
+  const leaf = ctx.m.tabs.find((t) => t.tabId === ctx.absorbTarget);
+  if (!leaf || leaf.parentId !== "w-ord") {
+    throw new Error(
+      `单侧邻接分组不应吸附（叶子 ${ctx.absorbTarget}），实际 ${leaf && leaf.parentId}`
+    );
+  }
+});
+
+step("假如", "用户把叶子拖到分组 G 的正下方", () => {
+  // 浏览器序：组 G 两个成员 101/102 → 被拖出的 103（模型里已直挂窗口）
+  seedAbsorbCase([
+    [101, "g-ord"],
+    [102, "g-ord"],
+    [103, "w-ord"],
+  ]);
+});
+
+step("假如", "窗口顺序是散叶、组内成员、散叶、散叶", () => {
+  // 复现文档级联场景：旧规则 absorbed=3，把 L0/L2/L3 逐个吞进 g-ord
+  seedAbsorbCase([
+    [201, "w-ord"],
+    [101, "g-ord"],
+    [202, "w-ord"],
+    [203, "w-ord"],
+  ]);
 });
 
 step("假如", "窗口三个直属叶子相邻", () => {
@@ -10965,18 +11007,33 @@ step("那么", "本地刷新不反向广播", () => {
   }
 });
 
-step("那么", "手动刷新重查真实窗口与全量标签", () => {
-  const seg = segFrom(ctx.shell, "const manualResync", 2400);
-  if (!seg.includes("queryRealWindows()")) throw new Error("手动刷新应重查真实窗口");
-  if (!seg.includes("queryOpenTabs()")) throw new Error("手动刷新应重查全量标签");
-  if (!seg.includes("syncBrowserSnapshot(")) throw new Error("手动刷新应跑快照同步");
+step("那么", "手动刷新请求 service worker 同步", () => {
+  const seg = segFrom(ctx.shell, "const manualResync", 2600);
+  if (!seg.includes("requestSwResync()")) throw new Error("手动刷新应委托 SW 同步");
+  const req = segFrom(ctx.shell, "async function requestSwResync", 500);
+  if (!req.includes('type: "tabharbor:resync"')) throw new Error("请求应走 tabharbor:resync 消息");
+  if (!req.includes("reply: true")) throw new Error("请求应带 reply:true 等待同步结果");
 });
 
-step("那么", "手动刷新跑顺序对齐并保存", () => {
-  const seg = segFrom(ctx.shell, "const manualResync", 2400);
-  if (!seg.includes("orderOp.alignLeafOrder(")) throw new Error("手动刷新应对齐标签顺序");
-  if (!seg.includes("store.saveModel(")) throw new Error("有变更应保存模型");
+step("那么", "手动刷新重读存储后重渲染", () => {
+  const seg = segFrom(ctx.shell, "const manualResync", 2600);
+  if (!seg.includes("reloadModelFromStore()")) throw new Error("应重读存储拿 SW 落盘的结果");
   if (!seg.includes("refreshAllHostViews()")) throw new Error("应刷新主宿主与同源 PiP");
+  if (seg.includes("store.saveModel(")) throw new Error("手动刷新不应由 UI 落盘（双写竞态）");
+});
+
+step("那么", "外壳不再自行对齐标签顺序", () => {
+  if (ctx.shell.includes("alignLeafOrder(")) {
+    throw new Error("UI 不得再自行对齐顺序——顺序对齐的唯一写者是 service worker");
+  }
+});
+
+step("那么", "service worker 负责顺序对齐与落盘", () => {
+  const sw = fs.readFileSync(path.join(REPO_ROOT, "src/background/service-worker.js"), "utf8");
+  if (!sw.includes("alignLeafOrder(model, tabs)")) throw new Error("SW 应做顺序对齐");
+  if (!sw.includes("clearAutoInserted(model)")) throw new Error("SW 落盘前应清补入标记");
+  if (!sw.includes("saveModel(model, chromeApi)")) throw new Error("SW 应对齐后落盘");
+  if (!sw.includes("runResync")) throw new Error("SW 应有可应答的同步入口");
 });
 
 step("那么", "手动刷新后广播其它宿主", () => {
@@ -11196,16 +11253,17 @@ step("假如", "子组 g2 内有两个绑定浏览器的叶子", () => {
   nestLeaf(102, "g-2", 1);
 });
 
-step("假如", "窗口根另有一个绑定浏览器的新叶子排在它们之后", () => {
-  nestLeaf(999, "w-nest", 2);
+step("假如", "窗口根另有一个本轮补入的叶子排在它们之后", () => {
+  // 快照补入路径会打 AUTO_INSERTED 标记：允许单侧吸附（归属信号来自 openerTabId）
+  nestLeaf(999, "w-nest", 2)[orderOp.AUTO_INSERTED_FLAG] = true;
 });
 
 step("假如", "顶层分组 g1 内有一个绑定浏览器的叶子", () => {
   nestLeaf(201, "g-1", 0);
 });
 
-step("假如", "窗口根另有一个绑定浏览器的新叶子排在它之后", () => {
-  nestLeaf(999, "w-nest", 1);
+step("假如", "窗口根另有一个本轮补入的叶子排在它之后", () => {
+  nestLeaf(999, "w-nest", 1)[orderOp.AUTO_INSERTED_FLAG] = true;
 });
 
 step("假如", "窗口根有两个相邻的绑定浏览器散叶", () => {
@@ -11295,10 +11353,11 @@ step("那么", "对齐计数记录吸收 0 个叶子", () => {
   }
 });
 
-step("那么", "新叶子归入前一个分组 g1", () => {
+step("那么", "新叶子仍直挂窗口", () => {
+  // 2026-12-04 复核：两侧分属不同分组属「弱信号」，不再吸附；不并组靠这条兜住
   const leaf = nestLeafOf(999);
-  if (!leaf || leaf.parentId !== "g-1") {
-    throw new Error(`新叶子应归入前一个分组 g-1，实际 ${leaf && leaf.parentId}`);
+  if (!leaf || leaf.parentId !== "w-nest") {
+    throw new Error(`两侧分属不同分组时不应吸附，实际 ${leaf && leaf.parentId}`);
   }
 });
 
@@ -11472,4 +11531,162 @@ step("那么", "没有叶子跨窗口归属", () => {
       throw new Error(`叶子 ${leaf.tabId} 应归属窗口 ${owner && owner.id}，实际 ${top && top.id}`);
     }
   }
+});
+
+/* ---------- 2026-12-04 P1：整组/多标签拖拽落点与回滚 ---------- */
+// 旧实现把多标签一律 move 到 index 0..n-1（不管拖到哪都整组甩到最前），
+// 且 moves 记 windowId:null / index:-1，回滚等于没回滚。
+const batchLeaf = (tabId, parentId, index, windowId = 7) => {
+  const leaf = model.addTab(
+    ctx.m,
+    `T${tabId}`,
+    `https://example.com/${tabId}`,
+    parentId,
+    `t-${tabId}`
+  );
+  leaf.tabId = tabId;
+  leaf.open = true;
+  ctx.openTabs.push({ id: tabId, index, windowId, title: `T${tabId}`, url: leaf.url });
+  return leaf;
+};
+
+step("假如", "窗口有两个分组 G1 与 G2", () => {
+  ctx.m = model.buildModel();
+  model.addWindow(ctx.m, "Window", "w-b", 7);
+  model.addGroup(ctx.m, "G1", "w-b", "g-1");
+  model.addGroup(ctx.m, "G2", "w-b", "g-2");
+  ctx.openTabs = [];
+  batchLeaf(201, "g-1", 2);
+  batchLeaf(202, "g-1", 3);
+  batchLeaf(101, "g-2", 0);
+  batchLeaf(102, "g-2", 1);
+});
+
+step("假如", "浏览器里 G2 的标签排在 G1 之前", () => {
+  // 浏览器序：101(0) 102(1) 201(2) 202(3)；模型分组数组顺序是 G1, G2
+  ctx.browserBefore = ctx.openTabs.map((t) => ({ ...t }));
+});
+
+step("当", "把 G2 拖到 G1 之后", () => {
+  ctx.batch = orderOp.targetBrowserIndexBatch(ctx.m, 7, [101, 102], ctx.openTabs);
+});
+
+step("那么", "批量落点起点紧跟在前一组末位之后", () => {
+  if (!ctx.batch) throw new Error("批量落点计划为空");
+  if (ctx.batch.start !== 4) {
+    throw new Error(`起点=${ctx.batch.start}，应紧跟 202(index 3) 之后 = 4`);
+  }
+});
+
+step("那么", "批次内顺序保持组内 DFS 顺序", () => {
+  const got = ctx.batch ? ctx.batch.order : [];
+  if (JSON.stringify(got) !== JSON.stringify([101, 102])) {
+    throw new Error(`批次顺序=${got.join(",")}，应为 101,102（侧边栏顺序）`);
+  }
+});
+
+step("那么", "落点 index 连续", () => {
+  const got = ctx.batch ? ctx.batch.indexes : [];
+  const want = [4, 5];
+  if (JSON.stringify(got) !== JSON.stringify(want)) {
+    throw new Error(`落点序列=${got.join(",")}，应为 ${want.join(",")}`);
+  }
+});
+
+step("假如", "窗口有一个分组 G 与一个排在它前面的散叶", () => {
+  ctx.m = model.buildModel();
+  model.addWindow(ctx.m, "Window", "w-b", 7);
+  model.addGroup(ctx.m, "G", "w-b", "g-b");
+  ctx.openTabs = [];
+  batchLeaf(201, "w-b", 0);
+  batchLeaf(101, "g-b", 1);
+  batchLeaf(102, "g-b", 2);
+});
+
+step("当", "把分组拖到窗口首位", () => {
+  // 渲染口径：容器内分组恒在前、散叶在后 → 分组本来就在首位
+  ctx.batch = orderOp.targetBrowserIndexBatch(ctx.m, 7, [101, 102], ctx.openTabs);
+});
+
+step("那么", "批量落点起点为窗口首位", () => {
+  if (!ctx.batch || ctx.batch.start !== 0) {
+    throw new Error(`起点=${ctx.batch && ctx.batch.start}，应为 0`);
+  }
+});
+
+step("假如", "源窗口有一个分组 G 与两个组内叶子", () => {
+  ctx.m = model.buildModel();
+  model.addWindow(ctx.m, "W1", "w-1", 7);
+  model.addGroup(ctx.m, "G", "w-1", "g-1");
+  ctx.openTabs = [];
+  batchLeaf(101, "g-1", 0, 7);
+  batchLeaf(102, "g-1", 1, 7);
+});
+
+step("假如", "目标窗口有一个分组 H 与一个散叶", () => {
+  model.addWindow(ctx.m, "W2", "w-2", 8);
+  model.addGroup(ctx.m, "H", "w-2", "g-h");
+  batchLeaf(201, "g-h", 0, 8);
+  batchLeaf(202, "g-h", 1, 8);
+  batchLeaf(301, "w-2", 2, 8);
+});
+
+step("当", "把分组 G 拖到目标窗口的分组 H 之后", () => {
+  // 跨窗口：G 挂到窗口二、分组数组排在 H 之后 → DFS(窗口二)=201,202,101,102,301
+  const g = ctx.m.groups.find((x) => x.id === "g-1");
+  g.parentId = "w-2";
+  ctx.m.groups = [...ctx.m.groups.filter((x) => x.id !== "g-1"), g];
+  ctx.batch = orderOp.targetBrowserIndexBatch(
+    ctx.m,
+    8,
+    [101, 102],
+    ctx.openTabs.filter((t) => t.windowId === 8)
+  );
+});
+
+step("那么", "批量落点起点紧跟目标窗口前一组末位之后", () => {
+  if (!ctx.batch) throw new Error("批量落点计划为空");
+  if (ctx.batch.start !== 2) {
+    throw new Error(`起点=${ctx.batch.start}，应紧跟 202(index 1) 之后 = 2`);
+  }
+});
+
+step("那么", "多标签分支调用批量落点函数", () => {
+  const src = ctx.shell || shellSrc();
+  if (!src.includes("orderOp.targetBrowserIndexBatch("))
+    throw new Error("多标签拖拽应使用批量落点函数");
+  if (!src.includes("for (const tabId of plan.order)"))
+    throw new Error("多标签分支应按计划顺序逐个移动");
+});
+
+step("那么", "多标签分支不再一律移到 index 0", () => {
+  const src = ctx.shell || shellSrc();
+  const seg = segFrom(src, "const plan = winTabs", 1400);
+  if (!seg.includes("cursor = res && res.index != null ? res.index + 1 : cursor + 1")) {
+    throw new Error("应逐个贴在前一个之后（用 move 返回的真实 index 推进）");
+  }
+});
+
+step("那么", "每个标签移动前记录原窗口与原 index", () => {
+  const src = ctx.shell || shellSrc();
+  const seg = segFrom(src, "const beforeOf = new Map", 1000);
+  if (!seg.includes("windowId: destWindowId, index: t.index"))
+    throw new Error("应记录目标窗口内的原 index");
+  if (!seg.includes("windowId: cur.windowId, index: cur.index"))
+    throw new Error("跨窗口拖拽应记录原窗口句柄与原 index");
+});
+
+step("那么", "回滚使用记录的原窗口与原 index", () => {
+  const src = ctx.shell || shellSrc();
+  const seg = segFrom(src, "let restoreFailed = 0", 700);
+  if (!seg.includes("windowId: mv.windowId, index: mv.index"))
+    throw new Error("回滚应使用记录的原位置");
+  if (seg.includes("windowId: null, index: -1")) throw new Error("不应再写无效回滚记录");
+});
+
+step("那么", "回滚失败只提示不抛", () => {
+  const src = ctx.shell || shellSrc();
+  const seg = segFrom(src, "let restoreFailed = 0", 900);
+  if (!seg.includes("restoreFailed += 1")) throw new Error("回滚失败应计数");
+  if (!seg.includes("个标签未能还原到原位置")) throw new Error("回滚失败应给可读提示");
 });

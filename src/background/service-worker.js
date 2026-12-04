@@ -2,7 +2,7 @@
 import { DEFAULT_SETTINGS, loadAll, saveSettings, saveModel } from "../core/store.js";
 import { registerAutoBackup, runAutoBackup } from "../core/import-export.js";
 import { syncBrowserSnapshot } from "../core/align.js";
-import { alignLeafOrder } from "../core/order.js";
+import { alignLeafOrder, clearAutoInserted } from "../core/order.js";
 import { fetchNeteasePlaylistDetail } from "../core/music-provider/netease.js";
 
 // U3 / Q3（2026-11-24 UI 审计）：点击图标/快捷键开窗时——
@@ -163,64 +163,69 @@ export function initServiceWorker(chromeApi = globalThis.chrome) {
   // 在 service worker（而非 UI）做，避免定时器重渲染与拖拽/折叠交互竞态；
   // 结果写入 storage，UI 通过 storage.onChanged 订阅刷新。
   let syncTimer = 0;
+  // P2（2026-12-04 复核）：顺序对齐 + 落盘的**唯一写者**就是这里。
+  // UI（启动同步 / 手动刷新）不再自己算顺序再写盘——两边各持一份副本、后写者覆盖先写者，
+  // 表现为「刚整理好又跳回去」。UI 改成「请求同步 → 重读存储 → 重渲染」。
+  const runResync = async () => {
+    const ws = await chromeApi.windows.getAll({ populate: true });
+    const realWindows = (ws || [])
+      .filter((w) => w && w.id != null && Array.isArray(w.tabs))
+      .map((w) => ({
+        id: w.id,
+        focused: !!w.focused,
+        tabs: w.tabs.map((t) => ({
+          id: t.id,
+          url: t.url,
+          pendingUrl: t.pendingUrl,
+          index: t.index,
+          active: !!t.active,
+          openerTabId: t.openerTabId,
+          title: t.title || t.url || t.pendingUrl || "",
+        })),
+      }));
+    // L2（2026-11-24 UI 审计）：旧实现在无真实窗口时早退，导致浏览器标签全关后
+    // 模型的失效 open/tabId 永远不清。改为空窗口列表也照常跑反向校验
+    // （pairWindows 对空列表安全返回；syncBrowserSnapshot 的反向校验仍执行），
+    // 仅当模型确有变更时才落盘，避免空转写盘。
+    const allTabs = await chromeApi.tabs.query({});
+    const tabs = (allTabs || []).map((t) => ({
+      id: t.id,
+      url: t.url,
+      pendingUrl: t.pendingUrl,
+      index: t.index,
+      active: !!t.active,
+      windowId: t.windowId,
+      openerTabId: t.openerTabId,
+      title: t.title || t.url || t.pendingUrl || "",
+    }));
+    const { windows, groups, tabs: modelTabs, trash, settings } = await loadAll(chromeApi);
+    const model = {
+      version: 1,
+      windows: windows || [],
+      groups: groups || [],
+      tabs: modelTabs || [],
+      trash: trash || [],
+      settings: settings || {},
+    };
+    const result = syncBrowserSnapshot(model, { windows: realWindows, tabs });
+    // P0-1（2026-12-04）：浏览器侧移动/挂靠/分离后按 index 对齐模型顺序 + 邻近分组吸附。
+    // 放在 SW 做，UI 关闭时顺序也能落盘；UI 通过 storage.onChanged 拿到新顺序。
+    const order = alignLeafOrder(model, tabs);
+    // 补入标记只服务本轮吸附判定，落盘前清干净（内部字段不入库）
+    clearAutoInserted(model);
+    // P0-2（2026-11-23）：只要模型发生任何变更就落盘（新增标签/改挂父节点/
+    // 校正 open 都可能不体现在 repaired/created 上），否则 UI 不刷新、要重开才见。
+    const changed = result.changed || result.invariant.repaired || result.created || order.changed;
+    if (changed) {
+      await saveModel(model, chromeApi);
+    }
+    return { changed, absorbed: order.absorbed, reordered: order.reordered };
+  };
   const resyncFromBrowser = () => {
     clearTimeout(syncTimer);
     syncTimer = setTimeout(() => {
-      void (async () => {
-        try {
-          const ws = await chromeApi.windows.getAll({ populate: true });
-          const realWindows = (ws || [])
-            .filter((w) => w && w.id != null && Array.isArray(w.tabs))
-            .map((w) => ({
-              id: w.id,
-              focused: !!w.focused,
-              tabs: w.tabs.map((t) => ({
-                id: t.id,
-                url: t.url,
-                pendingUrl: t.pendingUrl,
-                index: t.index,
-                active: !!t.active,
-                openerTabId: t.openerTabId,
-                title: t.title || t.url || t.pendingUrl || "",
-              })),
-            }));
-          // L2（2026-11-24 UI 审计）：旧实现在无真实窗口时早退，导致浏览器标签全关后
-          // 模型的失效 open/tabId 永远不清。改为空窗口列表也照常跑反向校验
-          // （pairWindows 对空列表安全返回；syncBrowserSnapshot 的反向校验仍执行），
-          // 仅当模型确有变更时才落盘，避免空转写盘。
-          const allTabs = await chromeApi.tabs.query({});
-          const tabs = (allTabs || []).map((t) => ({
-            id: t.id,
-            url: t.url,
-            pendingUrl: t.pendingUrl,
-            index: t.index,
-            active: !!t.active,
-            windowId: t.windowId,
-            openerTabId: t.openerTabId,
-            title: t.title || t.url || t.pendingUrl || "",
-          }));
-          const { windows, groups, tabs: modelTabs, trash, settings } = await loadAll(chromeApi);
-          const model = {
-            version: 1,
-            windows: windows || [],
-            groups: groups || [],
-            tabs: modelTabs || [],
-            trash: trash || [],
-            settings: settings || {},
-          };
-          const result = syncBrowserSnapshot(model, { windows: realWindows, tabs });
-          // P0-1（2026-12-04）：浏览器侧移动/挂靠/分离后按 index 对齐模型顺序 + 邻近分组吸附。
-          // 放在 SW 做，UI 关闭时顺序也能落盘；UI 通过 storage.onChanged 拿到新顺序。
-          const order = alignLeafOrder(model, tabs);
-          // P0-2（2026-11-23）：只要模型发生任何变更就落盘（新增标签/改挂父节点/
-          // 校正 open 都可能不体现在 repaired/created 上），否则 UI 不刷新、要重开才见。
-          if (result.changed || result.invariant.repaired || result.created || order.changed) {
-            await saveModel(model, chromeApi);
-          }
-        } catch {
-          // 动态同步失败不影响浏览器；下次事件会重试
-        }
-      })();
+      // 动态同步失败不影响浏览器；下次事件会重试
+      void runResync().catch(() => {});
     }, 300);
   };
   // P0-2（2026-11-23）：补齐全部标签/窗口变动事件——
@@ -239,7 +244,17 @@ export function initServiceWorker(chromeApi = globalThis.chrome) {
   chromeApi.windows?.onRemoved?.addListener?.(resyncFromBrowser);
   // D13a：面板激活/聚焦时由 UI 请求的一次性快照兜底（事件漏发/SW 未唤醒时使用）。
   chromeApi.runtime?.onMessage?.addListener?.((msg, sender, sendResponse) => {
-    if (msg?.type === "tabharbor:resync") resyncFromBrowser();
+    if (msg?.type === "tabharbor:resync") {
+      // reply:true → 同步执行并把结果回给调用方（UI 手动刷新/启动要等结果再重读存储）；
+      // 否则走 300ms 去抖的被动路径（旧行为，兼容既有调用点）。
+      if (msg.reply === true) {
+        void runResync()
+          .then((r) => sendResponse?.({ ok: true, changed: !!r.changed }))
+          .catch((e) => sendResponse?.({ ok: false, message: (e && e.message) || "同步失败" }));
+        return true; // 保持消息通道，等异步 sendResponse
+      }
+      resyncFromBrowser();
+    }
     // 2026-11-28 复核 G2：focus-panel 在面板未打开的上下文（独立窗口/主页等）按 ← 时，
     // 通过消息桥调起侧边栏：SW 侧执行 sidePanel.open（keydown 属用户手势，满足调用前提）。
     // 2026-11-28 二次复核 P2-4：失败不再静默——回传可读提示，UI 侧 toast 告知手动入口。

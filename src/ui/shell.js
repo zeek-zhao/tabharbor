@@ -266,6 +266,20 @@ async function queryRealWindows() {
   }
 }
 
+// P2（2026-12-04 复核）：顺序对齐与落盘的唯一写者是 service worker。
+// UI 只做「请求同步 → 重读存储 → 重渲染」：两边各持一份模型副本、各自算完再写盘时，
+// 后写者会用自己较旧的副本覆盖对方刚算出的顺序（表现为「刚整理好又跳回去」）。
+async function requestSwResync() {
+  if (typeof chrome === "undefined" || typeof chrome.runtime?.sendMessage !== "function")
+    return null;
+  try {
+    const res = await chrome.runtime.sendMessage({ type: "tabharbor:resync", reply: true });
+    return res && res.ok ? res : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function bootShell(root) {
   const initial = await store.loadAll();
   let m = {
@@ -667,20 +681,33 @@ export async function bootShell(root) {
   // R1：入参携带浏览器 tabId，叶子落库固化 tabId 识别依据。
   // F2（m11442）：有 windows API 时先做「真实窗口 ↔ 模型窗口」配对，再逐窗口对齐直属标签；
   // 无 API（测试环境）时退回旧 bootAlign。
+  // P2（2026-12-04 复核）：启动同步交给 SW 写盘，UI 只重读结果。
+  // 降级路径（无 runtime 消息通道：测试环境/极旧内核）才由 UI 自己同步，且**不**做顺序对齐、
+  // 不落盘——顺序对齐的唯一写者始终是 SW，避免双写竞态。
+  const reloadModelFromStore = async () => {
+    const next = await store.loadAll();
+    m.windows = next.windows;
+    m.groups = next.groups;
+    m.tabs = next.tabs;
+    m.trash = next.trash;
+    if (next.settings) settings = next.settings;
+    return next;
+  };
   try {
     const realWindows = await queryRealWindows();
     const snap = () => JSON.stringify([m.windows, m.groups, m.tabs]);
     const before = snap();
-    if (realWindows) {
-      // P0（m11790）：启动快照同步 = 窗口配对 + 标签挂靠 + 不变式校验/自动修复
+    const sw = realWindows ? await requestSwResync() : null;
+    if (sw) {
+      await reloadModelFromStore();
+    } else if (realWindows) {
+      // 降级：就地同步（不落盘），只保证本次渲染能看到浏览器现状
       const openTabs = await queryOpenTabs();
       const snapshot = {
         windows: realWindows,
         tabs: openTabs.length ? openTabs : realWindows.flatMap((w) => w.tabs || []),
       };
       const result = syncBrowserSnapshot(m, snapshot);
-      // P0-1：快照同步后按浏览器 index 对齐模型顺序（含分组吸附）
-      orderOp.alignLeafOrder(m, openTabs);
       if (result.invariant.dirty.length && !result.invariant.repaired) {
         console.warn("[TabHarbor] 启动同步后仍有脏节点", result.invariant.dirty);
       }
@@ -689,7 +716,6 @@ export async function bootShell(root) {
       if (openTabs.length) bootAlign(m, openTabs);
     }
     if (snap() !== before) {
-      await store.saveModel(m);
       await applyOpenState();
     }
   } catch {
@@ -1281,8 +1307,7 @@ export async function bootShell(root) {
       // P0-1（2026-12-04）：单标签拖拽按「模型顺序」算目标 index，不再一律 index 0..n-1。
       // 同窗口内前后换位此前只改模型数组，浏览器原生顺序不动，用户看到两处不一致。
       if (tabIdsBefore.length && destWindowId != null) {
-        if (tabIdsBefore.length === 1 && typeof chrome?.tabs?.query === "function") {
-          const tabId = tabIdsBefore[0];
+        if (typeof chrome?.tabs?.query === "function") {
           let winTabs = null;
           try {
             winTabs = (await chrome.tabs.query({ windowId: destWindowId })).map((t) => ({
@@ -1292,21 +1317,77 @@ export async function bootShell(root) {
           } catch {
             winTabs = null;
           }
-          const targetIndex = winTabs
-            ? orderOp.targetBrowserIndex(m, destWindowId, tabId, winTabs)
-            : null;
-          if (targetIndex != null) {
-            const before = winTabs.find((t) => t.id === tabId);
-            const res = await chrome.tabs.move(tabId, {
-              windowId: destWindowId,
-              index: targetIndex,
-            });
-            moves.push({
-              tabId,
-              windowId: destWindowId,
-              index: before ? before.index : -1,
-              res,
-            });
+          // 移动前位置快照：回滚要用真实的原窗口句柄与原 index。
+          // 旧实现给多标签分支记 windowId:null / index:-1，回滚时等于没回滚。
+          const beforeOf = new Map(
+            (winTabs || []).map((t) => [t.id, { windowId: destWindowId, index: t.index }])
+          );
+          for (const tabId of tabIdsBefore) {
+            if (beforeOf.has(tabId)) continue;
+            try {
+              const cur = await chrome.tabs.get(tabId);
+              if (cur && cur.id != null) {
+                beforeOf.set(tabId, { windowId: cur.windowId, index: cur.index });
+              }
+            } catch {
+              // 拿不到原位置：记 null，回滚时跳过该标签（尽力而为）
+            }
+          }
+          if (tabIdsBefore.length === 1) {
+            const tabId = tabIdsBefore[0];
+            const targetIndex = winTabs
+              ? orderOp.targetBrowserIndex(m, destWindowId, tabId, winTabs)
+              : null;
+            if (targetIndex != null) {
+              const before = beforeOf.get(tabId) || null;
+              const res = await chrome.tabs.move(tabId, {
+                windowId: destWindowId,
+                index: targetIndex,
+              });
+              moves.push({
+                tabId,
+                windowId: before ? before.windowId : null,
+                index: before ? before.index : -1,
+                res,
+              });
+            }
+          } else {
+            // P1（2026-12-04 复核）：整组/多标签拖拽按「模型 DFS 顺序」落位。
+            // 旧实现一律 move 到 index 0..n-1，等于不管拖到哪里都把整组甩到窗口最前面。
+            const plan = winTabs
+              ? orderOp.targetBrowserIndexBatch(m, destWindowId, tabIdsBefore, winTabs)
+              : null;
+            if (plan) {
+              let cursor = plan.start;
+              for (const tabId of plan.order) {
+                const before = beforeOf.get(tabId) || null;
+                const res = await chrome.tabs.move(tabId, {
+                  windowId: destWindowId,
+                  index: cursor,
+                });
+                moves.push({
+                  tabId,
+                  windowId: before ? before.windowId : null,
+                  index: before ? before.index : -1,
+                  res,
+                });
+                // 逐个「贴在前一个后面」：每次移动都会让后续标签位移，
+                // 用 move 返回的真实 index 推进，避免累计偏移。
+                cursor = res && res.index != null ? res.index + 1 : cursor + 1;
+              }
+            } else {
+              for (let i = 0; i < tabIdsBefore.length; i++) {
+                const tabId = tabIdsBefore[i];
+                const before = beforeOf.get(tabId) || null;
+                const res = await chrome.tabs.move(tabId, { windowId: destWindowId, index: i });
+                moves.push({
+                  tabId,
+                  windowId: before ? before.windowId : null,
+                  index: before ? before.index : -1,
+                  res,
+                });
+              }
+            }
           }
         } else {
           for (let i = 0; i < tabIdsBefore.length; i++) {
@@ -1328,14 +1409,21 @@ export async function bootShell(root) {
       // D21：整体回滚 —— 模型恢复快照，已移动的 tab 尽量还原到原窗口。
       Object.keys(m).forEach((k) => delete m[k]);
       Object.assign(m, JSON.parse(snapshot));
+      let restoreFailed = 0;
       for (const mv of moves) {
+        if (mv.windowId == null || mv.index == null || mv.index < 0) {
+          restoreFailed += 1;
+          continue;
+        }
         try {
           await chrome.tabs.move(mv.tabId, { windowId: mv.windowId, index: mv.index });
         } catch {
-          // 回滚移动失败只能尽力而为，原错误已在上层提示
+          // P1：回滚失败只提示不抛——原错误已在提示里，二次抛错会盖掉真实原因
+          restoreFailed += 1;
         }
       }
-      toast(`拖拽失败，已回滚：${e && e.message ? e.message : String(e)}`);
+      const tail = restoreFailed ? `（${restoreFailed} 个标签未能还原到原位置）` : "";
+      toast(`拖拽失败，已回滚${tail}：${e && e.message ? e.message : String(e)}`);
       return false;
     }
   };
@@ -2228,19 +2316,25 @@ export async function bootShell(root) {
     let target = locateOp.pickLocateLeaf(m, activeId);
     if (!target) {
       try {
-        const realWindows = await queryRealWindows();
-        const openTabs = await queryOpenTabs();
-        if (realWindows || openTabs.length) {
-          const snapshot = {
-            windows: realWindows || [],
-            tabs: openTabs.length ? openTabs : (realWindows || []).flatMap((w) => w.tabs || []),
-          };
-          const result = syncBrowserSnapshot(m, snapshot);
-          if (result && result.changed) {
-            await store.saveModel(m);
-            await applyOpenState();
-          }
+        // P2（2026-12-04 复核）：未命中时请 SW 同步并落盘，UI 重读后再反查——
+        // UI 不再自己写模型，避免与 SW 的同步结果互相覆盖。
+        const sw = await requestSwResync();
+        if (sw) {
+          await reloadModelFromStore();
+          await applyOpenState();
           target = locateOp.pickLocateLeaf(m, activeId);
+        } else {
+          const realWindows = await queryRealWindows();
+          const openTabs = await queryOpenTabs();
+          if (realWindows || openTabs.length) {
+            const snapshot = {
+              windows: realWindows || [],
+              tabs: openTabs.length ? openTabs : (realWindows || []).flatMap((w) => w.tabs || []),
+            };
+            syncBrowserSnapshot(m, snapshot);
+            await applyOpenState();
+            target = locateOp.pickLocateLeaf(m, activeId);
+          }
         }
       } catch {
         // 无浏览器 API（测试环境）时跳过同步，继续下面的明确原因分支
@@ -2425,25 +2519,30 @@ export async function bootShell(root) {
   // 无变更也给出「已同步」反馈；错误路径可读提示，不静默失败。
   const manualResync = async () => {
     try {
+      // P2（2026-12-04 复核）：手动刷新走 SW 同步（唯一写者），UI 重读结果后重渲染。
+      const sw = await requestSwResync();
+      if (sw) {
+        await reloadModelFromStore();
+        await refreshAllHostViews();
+        if (sw.changed) {
+          // P0-2：通知其它扩展文档（侧边栏 / 独立窗 / 主页）重拉视图，不只刷当前 DOM。
+          broadcastRefresh("manual-resync");
+          toast("浏览器标签与插件视图已同步（检测到变更并已应用）");
+        } else {
+          toast("浏览器标签与插件视图已同步");
+        }
+        return;
+      }
+      // 降级：无 runtime 消息通道时 UI 自己同步（不落盘，顺序对齐仍归 SW）
       const realWindows = await queryRealWindows();
       const openTabs = await queryOpenTabs();
       const snapshot = {
         windows: realWindows || [],
         tabs: openTabs.length ? openTabs : (realWindows || []).flatMap((w) => w.tabs || []),
       };
-      const result = syncBrowserSnapshot(m, snapshot);
-      // P0-1：手动刷新同样重算顺序（含分组吸附）——只重绘 DOM 不算同步。
-      const order = orderOp.alignLeafOrder(m, openTabs);
-      if ((result && result.changed) || order.changed) {
-        await store.saveModel(m);
-        await refreshAllHostViews();
-        // P0-2：通知其它扩展文档（侧边栏 / 独立窗 / 主页）重拉视图，不只刷当前 DOM。
-        broadcastRefresh("manual-resync");
-        toast("浏览器标签与插件视图已同步（检测到变更并已应用）");
-      } else {
-        await refreshAllHostViews();
-        toast("浏览器标签与插件视图已同步");
-      }
+      syncBrowserSnapshot(m, snapshot);
+      await refreshAllHostViews();
+      toast("浏览器标签与插件视图已同步（本次仅更新当前视图）");
     } catch (err) {
       toast("同步失败：" + (err && err.message ? err.message : "未知错误，请重试"));
     }

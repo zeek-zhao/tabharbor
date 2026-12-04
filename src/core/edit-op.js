@@ -134,7 +134,9 @@ export function normalizeLinkUrl(raw) {
   if (!input) return { ok: false, reason: "链接不能为空" };
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f]/.test(input)) return { ok: false, reason: "链接含控制字符，已拒绝" };
-  if (/\s/.test(input)) return { ok: false, reason: "链接不能包含空格" };
+  // 2026-12-04 复核 P2：首尾空白已在上面 trim 掉（粘贴带空格的地址不再被拒），
+  // 这里只剩内部空白——给可操作的提示，而不是一句「不能包含空格」。
+  if (/\s/.test(input)) return { ok: false, reason: "链接不能包含空格，请复制完整地址" };
   if (LINK_BAD_SCHEME_RE.test(input))
     return { ok: false, reason: "不支持该协议（javascript/data/file 等已禁用）" };
   const candidate = LINK_HAS_SCHEME_RE.test(input) ? input : LINK_HTTPS_PREFIX + input;

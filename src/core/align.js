@@ -17,6 +17,7 @@ import {
   DEFAULT_WINDOW_TITLE,
 } from "./model.js";
 import { validateTree } from "./invariants.js";
+import { AUTO_INSERTED_FLAG } from "./order.js";
 
 // D14（2026-11-23）：系统自动建立、未命名的模型窗口标题统一为英文 Window，
 // 不自动编号、不取网页标题/URL。常量定义在 model.js（无循环依赖），此处 re-export 兼容。
@@ -190,6 +191,9 @@ function syncWindowTabs(model, win, openTabs) {
     );
     if (t.id != null) leaf.tabId = t.id;
     leaf.open = true;
+    // 2026-12-04 复核 P0：标记「本轮补入」——alignLeafOrder 只对带标记的新叶子做单侧吸附
+    // （紧邻 opener，归属信号足够强），用户手动拖出的散叶不受单侧吸附影响。落盘前清除。
+    leaf[AUTO_INSERTED_FLAG] = true;
   }
   return model;
 }
@@ -370,6 +374,7 @@ export function syncBrowserSnapshot(model, snapshot, opts = {}) {
     );
     leaf.tabId = t.id;
     leaf.open = true;
+    leaf[AUTO_INSERTED_FLAG] = true; // 同上：本轮补入标记，alignLeafOrder 用完即清
     usedTabIds.add(t.id);
   }
 

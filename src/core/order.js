@@ -2,15 +2,37 @@
 // 背景：渲染顺序来自模型数组（windows[]/groups[]/tabs[]），浏览器 index 只是快照元数据，
 // 用户在两处看到的顺序长期不一致；同窗口内拖拽叶子也只改模型、不调 chrome.tabs.move。
 //
-// 口径（2026-12-04 拍板）：
+// 口径（2026-12-04 拍板，2026-12-04 复核修正吸附强度）：
 // 1) 全部按浏览器 index 重排（含分组内叶子）；离线/无 tabId 叶子原位保留（只换在线叶子占的槽位）。
-// 2) 邻近分组吸附：松散叶子（直挂窗口）的浏览器前邻属于某组 → 归入该组；前邻是散叶/离线时才看后邻。
+// 2) 邻近分组吸附只认**强信号**：前邻与后邻同属一个分组才吸附（用户把它夹在该组中间）。
+//    单侧邻接分组一律保持散叶——旧规则「前邻在组内就归入该组」会把「拖出组放到组正下方」
+//    立刻吸回去（用户永远拖不出分组），吸附后的叶子又算组内邻接，形成级联：窗口里只要有一个
+//    分组，根散叶会被逐个吞进去。
+//    例外：本次快照同步补入的新叶子（AUTO_INSERTED_FLAG）允许单侧吸附——它紧邻 opener，
+//    归属信号来自浏览器 openerTabId，比邻接更强；标记在落盘前清除，不污染数据。
 //    只吸附「本来没有组」的叶子——已在组内的叶子不因相邻而换组（否则相邻两组会被并成一组）。
 // 3) 组按「首次出现位置」排序（组内最小 index），不拆组：组在浏览器里被拆成多段时，
 //    段内成员按 index 排序，组容器仍在首个成员的位置。
 // 4) 只改数组次序与 parentId，不改 tabId 绑定、不按 URL/标题兜底、不新建组。
 import { descendantsOf, topWindowOf } from "./model.js";
 import { validateTree } from "./invariants.js";
+
+// 快照补入标记：align.syncWindowTabs / syncBrowserSnapshot 补入新叶子时打上，
+// alignLeafOrder 用完即清（落盘前必须清干净，否则内部字段会写进存储）。
+export const AUTO_INSERTED_FLAG = "_autoInserted";
+
+/** 清除所有补入标记（落盘前的收尾；返回清掉的个数）。 */
+export function clearAutoInserted(model) {
+  if (!model || !Array.isArray(model.tabs)) return 0;
+  let n = 0;
+  for (const t of model.tabs) {
+    if (t && t[AUTO_INSERTED_FLAG]) {
+      delete t[AUTO_INSERTED_FLAG];
+      n += 1;
+    }
+  }
+  return n;
+}
 
 const indexOfTab = (tab) => {
   const n = Number(tab && tab.index);
@@ -48,7 +70,6 @@ export function alignLeafOrder(model, openTabs) {
   const tabs = (openTabs || []).filter((t) => t && t.id != null && indexOfTab(t) != null);
   if (!tabs.length) return { changed: false, absorbed: 0, reordered: 0 };
   const byId = new Map(tabs.map((t) => [t.id, t]));
-  const before = JSON.stringify([model.groups, model.tabs]);
   let absorbed = 0;
   // 真实的重排计数（槽位上换了叶子/分组才 +1）——调用方拿它判断「顺序是否真的动过」，
   // 比 changed 布尔更细：changed 只回答「树变了没」，reordered 回答「顺序动了几个」。
@@ -61,12 +82,17 @@ export function alignLeafOrder(model, openTabs) {
       const cur = online[i].leaf;
       // 只吸附直挂窗口的松散叶子；已在组内的叶子保持原组（避免相邻两组被并组）
       if (cur.parentId !== win.id) continue;
-      let targetGroup = null;
       const prev = online[i - 1] && online[i - 1].leaf;
-      if (prev && prev.id !== cur.id) targetGroup = parentGroupIdOf(model, prev);
-      if (!targetGroup) {
-        const next = online[i + 1] && online[i + 1].leaf;
-        if (next && next.id !== cur.id) targetGroup = parentGroupIdOf(model, next);
+      const next = online[i + 1] && online[i + 1].leaf;
+      const prevGroup = prev && prev.id !== cur.id ? parentGroupIdOf(model, prev) : null;
+      const nextGroup = next && next.id !== cur.id ? parentGroupIdOf(model, next) : null;
+      let targetGroup = null;
+      if (prevGroup && nextGroup && prevGroup === nextGroup) {
+        // 强信号：被同一个分组夹在中间 → 归入该组
+        targetGroup = prevGroup;
+      } else if (cur[AUTO_INSERTED_FLAG] === true) {
+        // 新补入的标签：紧邻 opener，单侧信号即可（openerTabId 比邻接更强）
+        targetGroup = prevGroup || nextGroup;
       }
       if (!targetGroup) continue;
       // P0-1（2026-12-04 复核）：吸附目标分组放开到「同窗口任意层级」。
@@ -139,12 +165,16 @@ export function alignLeafOrder(model, openTabs) {
 
   // P1（2026-12-04 复核）：吸附/重排后跑一次不变式校验，禁止跨窗口归属与环。
   // 只在确实动过树时校验——SW 每 300ms 调一次，空转不该付校验成本。
-  let invariant = null;
-  if (absorbed > 0 || before !== JSON.stringify([model.groups, model.tabs])) {
-    invariant = validateTree(model, { fix: true });
-  }
+  // 2026-12-04 二次复核（性能）：本函数只改 parentId 与数组槽位，两者都已计入
+  // absorbed / reordered，因此「是否变更」不必再序列化整棵树比对（原来每次同步
+  // 前后各 JSON.stringify 一次全模型）；改为按计数判定，语义等价且省掉两次全量序列化。
+  const touched = absorbed > 0 || reordered > 0;
+  const invariant = touched ? validateTree(model, { fix: true }) : null;
 
-  const changed = before !== JSON.stringify([model.groups, model.tabs]);
+  // 标记只服务本轮吸附判定，落盘前必须清干净（内部字段不入库）
+  clearAutoInserted(model);
+
+  const changed = touched || !!(invariant && invariant.repaired);
   return { changed, absorbed, reordered, invariant };
 }
 
@@ -163,11 +193,48 @@ export function browserOrderOf(model, windowId) {
   const walk = (pid) => {
     for (const g of model.groups) if (g.parentId === pid) walk(g.id);
     for (const t of model.tabs) {
-      if (t.parentId === pid && t.open === true && t.tabId != null) out.push(t.tabId);
+      // 2026-12-04 复核 P2：只按 tabId 判定「有浏览器标签」，open 仅作展示态。
+      // 旧实现要求 open === true，刚打开、模型尚未同步的叶子会被漏掉 → 拖拽落点算不出来、
+      // 浏览器标签不移动且静默不同步。
+      if (t.parentId === pid && t.tabId != null) out.push(t.tabId);
     }
   };
   walk(win.id);
   return out;
+}
+
+/**
+ * 整组/多标签拖拽的落点计划（P1，2026-12-04 复核）。
+ * 旧实现把多标签一律 move 到 index 0..n-1 —— 不管拖到哪里都整组甩到窗口最前面。
+ * 这里按「模型 DFS 顺序」给出连续的 index 序列：批次内相对顺序 = 侧边栏里看到的顺序。
+ * @param {object} model 已应用拖拽变更的模型
+ * @param {number} windowId 目标真实窗口句柄
+ * @param {number[]} tabIds 被拖拽的标签（顺序不重要，函数内按 DFS 重排）
+ * @param {Array} openTabs 目标窗口的浏览器快照 [{id,index}]
+ * @returns {{start:number, order:number[], indexes:number[]}|null}
+ *   start = 批次首个标签的落点；order = 批次内按 DFS 的顺序；indexes = 计划中的连续 index 序列
+ */
+export function targetBrowserIndexBatch(model, windowId, tabIds, openTabs) {
+  const ids = (tabIds || []).filter((v) => v != null);
+  if (!ids.length) return null;
+  const order = browserOrderOf(model, windowId);
+  const want = new Set(ids);
+  const seq = order.filter((id) => want.has(id));
+  if (!seq.length) return null;
+  const indexOf = new Map(
+    (openTabs || []).filter((t) => t && t.id != null).map((t) => [t.id, Number(t.index)])
+  );
+  const inBatch = new Set(seq);
+  // 起点：DFS 里批次首个成员之前、最近一个「不在批次里且浏览器可见」的标签之后
+  let start = 0;
+  for (let i = order.indexOf(seq[0]) - 1; i >= 0; i--) {
+    if (inBatch.has(order[i])) continue;
+    const at = indexOf.get(order[i]);
+    if (at == null || Number.isNaN(at)) continue;
+    start = at + 1;
+    break;
+  }
+  return { start, order: seq, indexes: seq.map((_, k) => start + k) };
 }
 
 /**

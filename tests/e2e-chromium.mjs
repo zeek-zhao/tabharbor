@@ -2242,6 +2242,89 @@ try {
     console.log("E2E 嵌套分组新标签立即归位 + 刷新不回退通过");
   }
 
+  // —— 2026-12-04 P0/P2：拖出组的散叶不被回吸 + SW 同步应答通道（真机）——
+  {
+    const seed = await win.evaluate(async () => {
+      const cur = await chrome.windows.getCurrent();
+      const mk = (url) => chrome.tabs.create({ url, active: false });
+      const t1 = await mk("https://example.com/keep-a");
+      const t2 = await mk("https://example.com/keep-b");
+      const t3 = await mk("https://example.com/keep-out");
+      await chrome.storage.local.set({
+        windows: [
+          { id: "w_p0", kind: "window", title: "Window", collapsed: false, windowId: cur.id },
+        ],
+        groups: [
+          { id: "g_p0", kind: "group", title: "G", parentId: "w_p0", collapsed: false, note: "" },
+        ],
+        tabs: [
+          {
+            id: "t_a",
+            kind: "tab",
+            title: "keep-a",
+            url: "https://example.com/keep-a",
+            parentId: "g_p0",
+            note: "",
+            tabId: t1.id,
+            open: true,
+          },
+          {
+            id: "t_b",
+            kind: "tab",
+            title: "keep-b",
+            url: "https://example.com/keep-b",
+            parentId: "g_p0",
+            note: "",
+            tabId: t2.id,
+            open: true,
+          },
+          // 用户把叶子拖到分组正下方（模型里已直挂窗口）——旧吸附规则 300ms 后会把它吸回去
+          {
+            id: "t_out",
+            kind: "tab",
+            title: "keep-out",
+            url: "https://example.com/keep-out",
+            parentId: "w_p0",
+            note: "",
+            tabId: t3.id,
+            open: true,
+          },
+        ],
+      });
+      return { winId: cur.id, tabs: [t1.id, t2.id, t3.id] };
+    });
+    // 走 SW 的同步应答通道（P2：UI 不再自己写模型）
+    const reply = await win.evaluate(() =>
+      chrome.runtime.sendMessage({ type: "tabharbor:resync", reply: true })
+    );
+    assert.ok(reply && reply.ok === true, `SW 同步应答异常：${JSON.stringify(reply)}`);
+    const outParent = await win.evaluate(() =>
+      chrome.storage.local
+        .get("tabs")
+        .then(({ tabs }) => (tabs || []).find((t) => t.id === "t_out")?.parentId)
+    );
+    assert.equal(outParent, "w_p0", `拖出组的散叶被回吸进 ${outParent}`);
+    const inGroup = await win.evaluate(() =>
+      chrome.storage.local
+        .get("tabs")
+        .then(({ tabs }) =>
+          (tabs || [])
+            .filter((t) => t.id === "t_a" || t.id === "t_b")
+            .every((t) => t.parentId === "g_p0")
+        )
+    );
+    assert.ok(inGroup, "组内叶子被误移出分组");
+    // 补入标记不得入库（内部字段）
+    const leaked = await win.evaluate(() =>
+      chrome.storage.local
+        .get("tabs")
+        .then(({ tabs }) => (tabs || []).some((t) => Object.keys(t).some((k) => k.startsWith("_"))))
+    );
+    assert.equal(leaked, false, "补入标记 _autoInserted 被写进了存储");
+    await win.evaluate((ids) => chrome.tabs.remove(ids).catch(() => {}), seed.tabs);
+    console.log("E2E 拖出组的散叶不被回吸 + SW 应答通道 + 标记不入库通过");
+  }
+
   console.log("E2E PASS — TabHarbor 真实 Chromium 冒烟全部通过");
 } finally {
   await context.close();
