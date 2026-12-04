@@ -603,3 +603,24 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | 性能 | 每次同步两次全量 `JSON.stringify` | `alignLeafOrder` 改按 `absorbed/reordered` 计数判定 changed（本函数只改 parentId 与数组槽位），省掉两次全量序列化；`syncBrowserSnapshot` 的序列化与全树 `validateTree` 留待取样 | 已实现（BDD 全绿） |
 
 证据：`npm test` 589/589（580→589：`features/62` 净 +3、`63` +1、`67` 新增 5）；`npm run test:e2e` PASS（新增真机段：拖出组的散叶经 SW 同步后仍直挂窗口 + 应答通道 + `_autoInserted` 不入库）；constraints/compliance/committer/contrast/format:check 全绿；GitHub CI run 47309021877（`test` + `e2e` 双 job success，提交 `91fa1b8`）。结构限制：容器内「组恒在前、散叶恒在后」，顶层组无法拖到散叶之间（需产品先决定是否允许交错、渲染改合并序列）；整组/跨窗口真机拖拽未自动化，按报告清单手工复核。详见 `docs/2026-12-04_ABSORB_SINGLE_WRITER_EXEC_REPORT.md`。
+
+## 41. 2026-12-04 GitHub 加速集成（来源：ai-tools/proxy/cloudflare-github-proxy/extension）
+
+> 已定口径（用户拍板）：只支持 `*.workers.dev`（不做自定义域名）；`passBackup` 默认关；
+> 集成后下线独立扩展（ai-tools 仓库该目录标 deprecated，不再维护双轨）。
+
+| 编号 | 项 | 落地内容 | 状态 |
+| --- | --- | --- | --- |
+| P0 | 纯函数层 | `src/core/gh-proxy.js`【新增】：`normalizeProxyHost`（只接受 `*.workers.dev`）、`validateProxyKey`（32 位 hex）、`normalizeGhProxyConfig`（字段白名单）、`buildProxyRules`（号段 9101–9105，resourceTypes 不含 websocket）、`authUrlOf`、`proxyStateOf`（off/invalid/unauthorized/error/active）、`toStoredGhProxy` / `sanitizeGhProxyForExport`。零 DOM、零 chrome API、零网络 | 已验证（BDD） |
+| P0 | DNR 薄封装 | `src/core/gh-proxy-dnr.js`【新增】：`applyProxyRules` / `clearProxyRules`（只删 9101–9105）/ `readAppliedRules` / `syncProxyRules` / `hasProxyHosts` / `requestProxyHosts`，全部 try/catch 回传 `{ok,error}` | 已验证（BDD） |
+| P1 | 设置分区 | 设置「备份」分类新增「GitHub 加速」卡片：总开关、代理地址（含恢复默认）、Cookie/路径模式、PROXY_KEY（password）、五通道开关、打开认证页、`passBackup` 开关（默认关）、状态徽标（已生效 N 条 / 未授权 / 配置不完整 / 规则应用失败 + 重新应用）；侧边栏/独立窗/PiP 三端复用同一 DOM 与绑定 | 已实现（BDD 静态契约 + 真机加载） |
+| P2 | 权限 | manifest 仅新增 `declarativeNetRequest`（permissions）与 5 个 host 权限（`optional_host_permissions`：github.com / raw / gist / codeload / `*.workers.dev`）；UI 走 `chrome.permissions.request`，用户拒绝即保存配置但不写规则、状态「未授权」，不影响其它功能 | 已实现（真机：动态规则写入成功，Chrome 仅在授权后执行重定向） |
+| P2 | passBackup | 关闭时规则 `condition.excludedInitiatorDomains` 含本扩展（Token 不经代理）；开启时不含 | 已验证（BDD） |
+| P2 | KEY 不出本机 | 导出三路径（明文 JSON / 加密信封 / Gist 上传）统一经 `settingsForExport` 剔除 `ghProxy.key`；导入经 `normalizeImportedSettings` 白名单收敛、KEY 缺失置空 | 已验证（BDD） |
+| P3 | SW 写规则 | service worker 启动/安装/设置变更时按配置同步规则（signature 去重；失败不抛异常，不影响标签同步与备份） | 已验证（真机 E2E：写入 4 条 / 关闭清空） |
+
+- 红线口径变更：C12 白名单新增 `github.com` / `raw` / `gist` / `codeload` / `*.workers.dev` 五个域，并豁免 `src/core/gh-proxy.js`——**仅限 declarativeNetRequest 重定向规则与 manifest 主机权限字面量，不是代码主动出站**；代码主动出站仍由 C11 限制在原有四个文件内（gh-proxy 不发起任何网络请求）。
+- 待下一版发布说明的两条：① 新权限用途——`declarativeNetRequest` + 5 个 GitHub 域与 Worker 域可选主机权限，仅用于把 5 个 GitHub 域的请求重定向到用户自建 Cloudflare Worker；② 若曾安装独立版 GitHub Proxy Redirector，请先卸载再启用本功能，避免规则叠加导致路径双写。
+- 真机边界（诚实声明）：E2E 验证了规则随配置写入/清空与替换目标正确；重定向后的实际网络行为依赖用户自建 Worker 与 host 授权，不在冒烟范围。
+
+证据：`npm test` 608/608（589→608：`features/68` 新增 19 场景）；`npm run test:e2e` PASS（新增真机段：api/raw/gist/codeload 四通道规则写入 + 关闭清空）；constraints/compliance/committer/contrast/format:check 全绿。

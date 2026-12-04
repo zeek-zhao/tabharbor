@@ -4,6 +4,8 @@ import { registerAutoBackup, runAutoBackup } from "../core/import-export.js";
 import { syncBrowserSnapshot } from "../core/align.js";
 import { alignLeafOrder, clearAutoInserted } from "../core/order.js";
 import { fetchNeteasePlaylistDetail } from "../core/music-provider/netease.js";
+// 2026-12-04 GitHub 加速集成：DNR 规则由 service worker 统一写（配置变更/启动/安装各同步一次）。
+import { syncProxyRules } from "../core/gh-proxy-dnr.js";
 
 // U3 / Q3（2026-11-24 UI 审计）：点击图标/快捷键开窗时——
 // 先找已存在的 window/window.html 实例；命中则聚焦该窗口与其内工具标签，不重复弹窗；
@@ -62,6 +64,22 @@ async function syncAutoBackupAlarm(chromeApi) {
   await registerAutoBackup(chromeApi, settings || DEFAULT_SETTINGS);
 }
 
+// 2026-12-04 GitHub 加速：把 settings.ghProxy 同步成 DNR 动态规则。
+// - 配置未变时跳过（signature 比对），避免任意设置变更都重写规则；
+// - 失败不抛异常：规则写不进去只影响加速本身，不影响标签同步与备份。
+let lastProxySignature = "";
+async function syncProxyRulesFromSettings(chromeApi) {
+  const { settings } = await loadAll(chromeApi).catch(() => ({ settings: null }));
+  const cfg = settings && settings.ghProxy;
+  if (!cfg) return { ok: true, skipped: true };
+  const extensionId = (chromeApi.runtime && chromeApi.runtime.id) || "";
+  const signature = JSON.stringify(cfg) + "|" + extensionId;
+  if (signature === lastProxySignature) return { ok: true, skipped: true };
+  const result = await syncProxyRules(cfg, chromeApi, { extensionId });
+  if (result.ok) lastProxySignature = signature;
+  return result;
+}
+
 async function saveBackupSettings(chromeApi, patch) {
   const next = await saveSettings(patch, chromeApi);
   await registerAutoBackup(chromeApi, next);
@@ -99,12 +117,22 @@ export function initServiceWorker(chromeApi = globalThis.chrome) {
       await chromeApi.storage.local.set({ settings: { ...DEFAULT_SETTINGS } });
     }
     await syncAutoBackupAlarm(chromeApi);
+    // 升级/安装后按当前配置重建一次加速规则（动态规则本身跨重启保留，这里只做自愈）。
+    lastProxySignature = "";
+    await syncProxyRulesFromSettings(chromeApi);
   });
-  chromeApi.runtime.onStartup?.addListener(() => syncAutoBackupAlarm(chromeApi));
+  chromeApi.runtime.onStartup?.addListener(() => {
+    void syncAutoBackupAlarm(chromeApi);
+    void syncProxyRulesFromSettings(chromeApi);
+  });
   chromeApi.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && changes.settings) void syncAutoBackupAlarm(chromeApi);
+    if (area === "local" && changes.settings) {
+      void syncAutoBackupAlarm(chromeApi);
+      void syncProxyRulesFromSettings(chromeApi);
+    }
   });
   void syncAutoBackupAlarm(chromeApi);
+  void syncProxyRulesFromSettings(chromeApi);
 
   // 2026-11-25 备份重构：无人值守定时备份恢复可用——加密密码由 Token 对应的 GitHub login
   // 在 alarm 触发时实时派生，不读取、不持久化任何 ghBackupPassword（密码不落盘红线保持）。

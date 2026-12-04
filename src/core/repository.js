@@ -22,6 +22,7 @@ import {
   needsHomepageMigration,
 } from "./homepage.js";
 import { defaultKeymap, normalizeKeymap } from "./keymap.js";
+import { DEFAULT_GH_PROXY, toStoredGhProxy } from "./gh-proxy.js";
 
 export const MODEL_KEYS = ["windows", "groups", "tabs"];
 export const ALL_KEYS = [
@@ -62,6 +63,9 @@ export const DEFAULT_SETTINGS = {
   ghPrivate: true,
   ghBackupFreq: "off",
   onboarded: false,
+  // 2026-12-04 GitHub 加速集成：DNR 重定向配置（默认关；KEY 明文存本机但绝不进备份导出）。
+  // 字段白名单与归一化统一走 core/gh-proxy.js，写库前不留派生字段。
+  ghProxy: toStoredGhProxy(DEFAULT_GH_PROXY),
   // H3：扩展内部主页配置（搜索引擎 / 自定义引擎 / 常用网址列表）
   homepage: {
     ...DEFAULT_HOMEPAGE,
@@ -101,6 +105,9 @@ export function migrateSettings(rawSettings) {
     merged.openTabMode = "foreground";
   // AI 任务：键位映射规范化（非法条目回退默认键）。
   merged.keymap = normalizeKeymap(merged.keymap);
+  // 2026-12-04：GitHub 加速配置迁移——字段白名单收敛，旧版本无此字段时补默认；
+  // 非法 host/mode/channels 回退默认（不阻断其它设置加载），KEY 格式不合法保留原文由 UI 提示。
+  merged.ghProxy = toStoredGhProxy(merged.ghProxy);
   if (rawSettings && rawSettings.homepage && typeof rawSettings.homepage === "object") {
     merged.homepage =
       rawSettings.homepageDefaultsVersion !== HOMEPAGE_DEFAULTS_VERSION

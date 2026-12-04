@@ -2325,6 +2325,70 @@ try {
     console.log("E2E 拖出组的散叶不被回吸 + SW 应答通道 + 标记不入库通过");
   }
 
+  // —— 2026-12-04 GitHub 加速（DNR 重定向）：规则随配置写入/清空（真机） ——
+  // 仅验证规则写入与号段清理；重定向后的真实网络行为依赖用户自建 Worker，不在冒烟范围。
+  {
+    const ourIds = (rules) =>
+      (rules || [])
+        .map((r) => r.id)
+        .filter((id) => id >= 9101 && id <= 9105)
+        .sort((a, b) => a - b);
+    const getRules = () => win.evaluate(() => chrome.declarativeNetRequest.getDynamicRules());
+    // 开启（api/raw/gist/codeload 四通道；github 网页通道按上游限制默认演示关闭）。
+    await win.evaluate(() =>
+      chrome.storage.local.get("settings").then(({ settings }) =>
+        chrome.storage.local.set({
+          settings: {
+            ...(settings || {}),
+            ghProxy: {
+              enabled: true,
+              host: "tabharbor-e2e.zeek-zhao.workers.dev",
+              mode: "cookie",
+              key: "",
+              channels: { gh: false, api: true, raw: true, gist: true, codeload: true },
+              passBackup: false,
+              lastError: "",
+            },
+          },
+        })
+      )
+    );
+    let applied = [];
+    for (let i = 0; i < 20; i++) {
+      applied = ourIds(await getRules());
+      if (applied.length === 4) break;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    assert.deepEqual(applied, [9102, 9103, 9104, 9105], `规则未按通道写入：${applied}`);
+    const rule0 = await win.evaluate(() =>
+      chrome.declarativeNetRequest.getDynamicRules().then((rs) => rs.find((r) => r.id === 9102))
+    );
+    assert.equal(
+      rule0.action.redirect.regexSubstitution,
+      "https://tabharbor-e2e.zeek-zhao.workers.dev/api\\1"
+    );
+    assert.ok(!rule0.condition.resourceTypes.includes("websocket"), "resourceTypes 误含 websocket");
+    // 关闭 → 号段清空（只删 9101–9105）。
+    await win.evaluate(() =>
+      chrome.storage.local.get("settings").then(({ settings }) =>
+        chrome.storage.local.set({
+          settings: {
+            ...(settings || {}),
+            ghProxy: { ...(settings.ghProxy || {}), enabled: false },
+          },
+        })
+      )
+    );
+    let cleared = applied;
+    for (let i = 0; i < 20; i++) {
+      cleared = ourIds(await getRules());
+      if (cleared.length === 0) break;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    assert.deepEqual(cleared, [], "关闭后 9101-9105 号段未清空");
+    console.log("E2E GitHub 加速 DNR 规则随配置写入/清空（api/raw/gist/codeload 四通道）通过");
+  }
+
   console.log("E2E PASS — TabHarbor 真实 Chromium 冒烟全部通过");
 } finally {
   await context.close();

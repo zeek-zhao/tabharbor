@@ -17,6 +17,9 @@ import * as trashOp from "../src/core/trash-op.js";
 import { entryLabel } from "../src/core/trash-op.js";
 import { levelOf, kindByMembership, kindConsistent, conversionRule } from "../src/core/levels.js";
 import { validateTree } from "../src/core/invariants.js";
+// 2026-12-04 GitHub 加速集成：纯函数与 DNR 薄封装（无 chrome 依赖的纯函数直测）。
+import * as ghProxy from "../src/core/gh-proxy.js";
+import * as ghProxyDnr from "../src/core/gh-proxy-dnr.js";
 
 /* ---------- 样例文件合同（真实导入器，不依赖 Chrome） ---------- */
 const SAMPLE_DIR = path.resolve(
@@ -3315,7 +3318,9 @@ step("那么", "完整快照打包书签与主页配置且本地/Gist 均加密"
   if (!src.includes("buildFullSnapshot")) throw new Error("缺完整快照封装");
   if (!src.includes("sealSnapshot") || !src.includes("unsealSnapshot"))
     throw new Error("缺加密/解密封装");
-  if (!src.includes("settings: settings || model.settings"))
+  // 2026-12-04 GitHub 加速：导出设置经 settingsForExport 脱敏（剔除 ghProxy.key），
+  // 但完整快照仍打包设置本体（含主页配置）——断言改为指向脱敏后的字段。
+  if (!src.includes("settings: settingsForExport(settings || model.settings"))
     throw new Error("快照未含设置（含主页配置）");
   if (!src.includes("uploadGist")) throw new Error("Gist 上传未实现");
   const shell = repoFile("src/ui/shell.js");
@@ -4250,6 +4255,12 @@ step(
       "https://w.wallhaven.cc/*",
       "https://nekos.best/*",
       "https://music.163.com/*",
+      // 2026-12-04 GitHub 加速：5 个 GitHub 域 + Worker 通配域（DNR 重定向 + 运行时申请）。
+      "https://github.com/*",
+      "https://raw.githubusercontent.com/*",
+      "https://gist.githubusercontent.com/*",
+      "https://codeload.github.com/*",
+      "https://*.workers.dev/*",
     ];
     if (hosts.some((h) => !allowed.includes(h)))
       throw new Error("存在非白名单出站：" + hosts.join(","));
@@ -11689,4 +11700,353 @@ step("那么", "回滚失败只提示不抛", () => {
   const seg = segFrom(src, "let restoreFailed = 0", 900);
   if (!seg.includes("restoreFailed += 1")) throw new Error("回滚失败应计数");
   if (!seg.includes("个标签未能还原到原位置")) throw new Error("回滚失败应给可读提示");
+});
+
+/* ==========================================================================
+ * 2026-12-04 GitHub 加速（DNR 重定向）集成 · features/68_2026_12_04_github_proxy.feature
+ * 来源实现：ai-tools/proxy/cloudflare-github-proxy/extension（5 条固定规则 id 1–5）
+ * 本组步骤只测纯函数与静态契约；真机重定向效果在 e2e 段验证。
+ * ========================================================================== */
+const GH_TEST_KEY = "0123456789abcdef0123456789abcdef";
+const GH_TEST_HOST = "cloudflare-github-proxy.zeek-zhao.workers.dev";
+const GH_EXT_ID = "abcdefghijklmnopabcdefghijklmnop";
+
+const ghBaseCfg = (patch = {}) => ({
+  enabled: true,
+  host: GH_TEST_HOST,
+  mode: "cookie",
+  key: GH_TEST_KEY,
+  channels: { gh: true, api: true, raw: true, gist: true, codeload: true },
+  passBackup: false,
+  ...patch,
+});
+
+step("当", "归一化代理地址 {}", (value) => {
+  ctx.ghHostCheck = ghProxy.normalizeProxyHost(value);
+});
+
+step("那么", "归一化主机为 {}", (value) => {
+  const res = ctx.ghHostCheck;
+  if (!res || !res.ok) throw new Error("归一化失败：" + (res && res.error));
+  if (res.host !== value) throw new Error(`归一化主机=${res.host}，应为 ${value}`);
+});
+
+step("那么", "代理地址 {} 被判非法", (value) => {
+  const res = ghProxy.normalizeProxyHost(value);
+  if (res.ok) throw new Error(`应判非法却通过：${value} → ${res.host}`);
+  if (!res.error) throw new Error("非法地址应给出可读原因");
+});
+
+step("那么", "PROXY_KEY {} 校验通过", (value) => {
+  if (!ghProxy.validateProxyKey(value)) throw new Error(`应通过：${value}`);
+});
+
+step("那么", "PROXY_KEY {} 校验失败", (value) => {
+  if (ghProxy.validateProxyKey(value)) throw new Error(`应失败：${value}`);
+});
+
+step("假如", "GitHub 加速配置为已启用且通道全开", () => {
+  ctx.ghCfg = ghBaseCfg();
+});
+
+step("假如", "GitHub 加速配置为已启用且通道全关", () => {
+  ctx.ghCfg = ghBaseCfg({
+    channels: { gh: false, api: false, raw: false, gist: false, codeload: false },
+  });
+});
+
+step("假如", "GitHub 加速配置为已启用且只开 api 通道", () => {
+  ctx.ghCfg = ghBaseCfg({
+    channels: { gh: false, api: true, raw: false, gist: false, codeload: false },
+  });
+});
+
+step("假如", "GitHub 加速配置为已启用且通道全开并允许备份走代理", () => {
+  ctx.ghCfg = ghBaseCfg({ passBackup: true });
+});
+
+step("假如", "GitHub 加速配置为未启用", () => {
+  ctx.ghCfg = ghBaseCfg({ enabled: false });
+});
+
+step("假如", "GitHub 加速配置使用非法代理地址 {}", (host) => {
+  ctx.ghCfg = ghBaseCfg({ host });
+});
+
+step("假如", "GitHub 加速配置为已启用且通道全开并带写入错误", () => {
+  ctx.ghCfg = ghBaseCfg({ lastError: "updateDynamicRules 失败" });
+});
+
+step("当", "以 cookie 模式构造重定向规则", () => {
+  ctx.ghRules = ghProxy.buildProxyRules(
+    { ...ctx.ghCfg, mode: "cookie" },
+    { extensionId: GH_EXT_ID }
+  );
+});
+
+step("当", "以 path 模式构造重定向规则", () => {
+  ctx.ghRules = ghProxy.buildProxyRules({ ...ctx.ghCfg, mode: "path" }, { extensionId: GH_EXT_ID });
+});
+
+step("那么", "生成 5 条规则且号段为 9101 到 9105", () => {
+  const rules = ctx.ghRules || [];
+  if (rules.length !== 5) throw new Error(`规则数=${rules.length}，应为 5`);
+  const ids = rules.map((r) => r.id).join(",");
+  if (ids !== "9101,9102,9103,9104,9105") throw new Error("规则号段错误：" + ids);
+});
+
+step("那么", "生成 1 条规则且规则 id 为 9102", () => {
+  const rules = ctx.ghRules || [];
+  if (rules.length !== 1) throw new Error(`规则数=${rules.length}，应为 1`);
+  if (rules[0].id !== 9102) throw new Error(`id=${rules[0].id}，应为 9102（api 通道）`);
+});
+
+step("那么", "github 通道替换目标为 {}", (expected) => {
+  const rule = (ctx.ghRules || []).find((r) => r.id === 9101);
+  if (!rule) throw new Error("缺 github 通道规则（id 9101）");
+  const got = rule.action.redirect.regexSubstitution;
+  if (got !== expected) throw new Error(`替换目标=${got}，应为 ${expected}`);
+});
+
+step("那么", "规则替换目标均不含 PROXY_KEY", () => {
+  for (const rule of ctx.ghRules || []) {
+    const got = rule.action.redirect.regexSubstitution;
+    if (got.includes(GH_TEST_KEY)) throw new Error("Cookie 模式替换目标不应含 KEY：" + got);
+  }
+});
+
+step("那么", "通道全关时生成 0 条规则且状态为配置不完整", () => {
+  const rules = ctx.ghRules || [];
+  if (rules.length !== 0) throw new Error(`规则数=${rules.length}，应为 0`);
+  const state = ghProxy.proxyStateOf(ctx.ghCfg, true);
+  if (!state.text.startsWith("配置不完整")) throw new Error("状态文案=" + state.text);
+});
+
+step("那么", "所有规则的 resourceTypes 均不含 websocket", () => {
+  for (const rule of ctx.ghRules || []) {
+    const types = rule.condition.resourceTypes || [];
+    if (types.includes("websocket"))
+      throw new Error(`规则 ${rule.id} 含 websocket（redirect 不支持，会导致整批规则失效）`);
+  }
+});
+
+step("那么", "所有规则均带 regexFilter 与 priority", () => {
+  for (const rule of ctx.ghRules || []) {
+    if (!rule.condition.regexFilter) throw new Error(`规则 ${rule.id} 缺 regexFilter`);
+    if (rule.priority !== 1) throw new Error(`规则 ${rule.id} priority=${rule.priority}`);
+    if (!rule.action || rule.action.type !== "redirect") throw new Error("动作应为 redirect");
+  }
+});
+
+step("那么", "所有规则均排除扩展发起者", () => {
+  const rules = ctx.ghRules || [];
+  if (!rules.length) throw new Error("规则为空");
+  for (const rule of rules) {
+    const list = rule.condition.excludedInitiatorDomains || [];
+    if (!list.includes(GH_EXT_ID)) throw new Error(`规则 ${rule.id} 未排除扩展自身发起者`);
+  }
+});
+
+step("那么", "规则条件不含 excludedInitiatorDomains", () => {
+  for (const rule of ctx.ghRules || []) {
+    if ("excludedInitiatorDomains" in rule.condition)
+      throw new Error(`规则 ${rule.id} 不应排除扩展发起者（passBackup 已开启）`);
+  }
+});
+
+step("那么", "状态文案为未启用且规则数为 0", () => {
+  const rules = ghProxy.buildProxyRules(ctx.ghCfg, { extensionId: GH_EXT_ID });
+  if (rules.length !== 0) throw new Error("未启用仍生成规则");
+  const state = ghProxy.proxyStateOf(ctx.ghCfg, true);
+  if (state.text !== "未启用" || state.state !== "off") throw new Error("状态=" + state.text);
+});
+
+step("那么", "状态文案以配置不完整开头", () => {
+  const state = ghProxy.proxyStateOf(ctx.ghCfg, true);
+  if (state.state !== "invalid") throw new Error("状态应为 invalid，实际 " + state.state);
+  if (!state.text.startsWith("配置不完整")) throw new Error("文案=" + state.text);
+});
+
+step("那么", "未授予主机权限时状态为未授权", () => {
+  const state = ghProxy.proxyStateOf(ctx.ghCfg, false);
+  if (state.state !== "unauthorized") throw new Error("状态=" + state.state);
+  if (!state.text.includes("未授权")) throw new Error("文案=" + state.text);
+});
+
+step("那么", "状态为规则应用失败且文案可读", () => {
+  const state = ghProxy.proxyStateOf(ctx.ghCfg, true);
+  if (state.state !== "error") throw new Error("状态=" + state.state);
+  if (!state.text.includes("规则应用失败")) throw new Error("文案=" + state.text);
+});
+
+step("假如", "设置含已配置的 PROXY_KEY", () => {
+  ctx.ghSettings = {
+    ...JSON.parse(JSON.stringify(ctx.store?.DEFAULT_SETTINGS || {})),
+    ghProxy: ghBaseCfg(),
+  };
+  ctx.ghModel = { windows: [], groups: [], tabs: [], trash: [], settings: ctx.ghSettings };
+});
+
+step("当", "构造完整快照与明文导出", async () => {
+  const snap = io.buildFullSnapshot(ctx.ghModel, ctx.ghSettings);
+  const plain = await io.exportJSON(ctx.ghModel, ctx.ghSettings);
+  ctx.ghExports = { snap: JSON.stringify(snap), plain };
+});
+
+step("那么", "两份导出内容均不含 PROXY_KEY", () => {
+  const { snap, plain } = ctx.ghExports || {};
+  if (!snap || !plain) throw new Error("导出内容为空");
+  if (snap.includes(GH_TEST_KEY)) throw new Error("完整快照泄漏 PROXY_KEY");
+  if (plain.includes(GH_TEST_KEY)) throw new Error("明文导出泄漏 PROXY_KEY");
+});
+
+step("那么", "本机设置仍保留 PROXY_KEY", () => {
+  if (ctx.ghSettings.ghProxy.key !== GH_TEST_KEY) throw new Error("导出不应改写本机设置中的 KEY");
+});
+
+step("当", "导入含未知字段且无 KEY 的加速配置", () => {
+  ctx.ghImported = io.normalizeImportedSettings({
+    theme: "dark",
+    ghProxy: {
+      enabled: true,
+      host: GH_TEST_HOST,
+      mode: "path",
+      channels: { gh: true, api: false, raw: true, gist: true, codeload: true },
+      passBackup: true,
+      evil: "drop-me",
+      __proto__: { polluted: true },
+    },
+  });
+});
+
+step("那么", "导入结果的加速配置不含未知字段", () => {
+  const cfg = ctx.ghImported && ctx.ghImported.ghProxy;
+  if (!cfg) throw new Error("导入结果缺 ghProxy");
+  if ("evil" in cfg) throw new Error("未知字段未被丢弃");
+  const allowed = ["enabled", "host", "mode", "key", "channels", "passBackup", "lastError"];
+  for (const k of Object.keys(cfg)) if (!allowed.includes(k)) throw new Error("多出字段：" + k);
+  if (cfg.passBackup !== true || cfg.enabled !== true) throw new Error("已知字段应保留");
+});
+
+step("那么", "导入结果的 PROXY_KEY 为空", () => {
+  if (ctx.ghImported.ghProxy.key !== "") throw new Error("缺 KEY 时应置空");
+});
+
+step("当", "清理加速规则且存在他人规则", async () => {
+  const calls = [];
+  const store = [
+    { id: 1, action: { type: "block" } },
+    { id: 9101, action: { type: "redirect" } },
+    { id: 9105, action: { type: "redirect" } },
+    { id: 42, action: { type: "block" } },
+  ];
+  const fake = {
+    declarativeNetRequest: {
+      getDynamicRules: async () => store.map((r) => ({ ...r })),
+      updateDynamicRules: async (opts) => {
+        calls.push(opts);
+      },
+    },
+  };
+  ctx.ghDnrClear = await ghProxyDnr.clearProxyRules(fake);
+  ctx.ghDnrCalls = calls;
+});
+
+step("那么", "只删除 9101 到 9105 号段", () => {
+  if (!ctx.ghDnrClear.ok) throw new Error("清理失败：" + ctx.ghDnrClear.error);
+  const removed = (ctx.ghDnrCalls[0] && ctx.ghDnrCalls[0].removeRuleIds) || [];
+  if (removed.slice().sort().join(",") !== "9101,9105")
+    throw new Error("删除号段错误：" + removed.join(","));
+  if (removed.includes(1) || removed.includes(42)) throw new Error("误删他人规则");
+});
+
+step("那么", "他人规则保持原样", () => {
+  const added = (ctx.ghDnrCalls[0] && ctx.ghDnrCalls[0].addRules) || [];
+  if (added.length !== 0) throw new Error("清理不应新增规则");
+  if (ctx.ghDnrClear.removed !== 2) throw new Error("removed=" + ctx.ghDnrClear.removed);
+});
+
+step("当", "写入加速规则但接口抛错", async () => {
+  const fake = {
+    declarativeNetRequest: {
+      getDynamicRules: async () => [],
+      updateDynamicRules: async () => {
+        throw new Error("Rule with id 9101 does not exist");
+      },
+    },
+  };
+  ctx.ghDnrApply = await ghProxyDnr.syncProxyRules(ghBaseCfg(), fake, { extensionId: GH_EXT_ID });
+});
+
+step("那么", "封装返回失败且错误可读", () => {
+  const res = ctx.ghDnrApply;
+  if (!res || res.ok !== false) throw new Error("应返回 ok:false");
+  if (!res.error || typeof res.error !== "string") throw new Error("缺可读错误");
+  if (!/does not exist/.test(res.error)) throw new Error("错误原文丢失：" + res.error);
+});
+
+step("那么", "manifest 含 declarativeNetRequest 权限", () => {
+  const mf = JSON.parse(repoFile("src/manifest.json"));
+  if (!(mf.permissions || []).includes("declarativeNetRequest"))
+    throw new Error("缺 declarativeNetRequest 权限");
+});
+
+step("那么", "manifest 含 5 个 GitHub 域与 workers.dev 可选主机权限", () => {
+  const mf = JSON.parse(repoFile("src/manifest.json"));
+  const hosts = mf.optional_host_permissions || [];
+  for (const h of [
+    "https://github.com/*",
+    "https://api.github.com/*",
+    "https://raw.githubusercontent.com/*",
+    "https://gist.githubusercontent.com/*",
+    "https://codeload.github.com/*",
+    "https://*.workers.dev/*",
+  ]) {
+    if (!hosts.includes(h)) throw new Error("缺可选主机权限：" + h);
+  }
+});
+
+step("那么", "manifest 不含 cookies webRequest all_urls", () => {
+  const mf = JSON.parse(repoFile("src/manifest.json"));
+  const all = [...(mf.permissions || []), ...(mf.optional_host_permissions || [])];
+  for (const bad of ["cookies", "webRequest", "<all_urls>", "history", "bookmarks"]) {
+    if (all.some((p) => p.includes(bad))) throw new Error("出现禁止权限：" + bad);
+  }
+});
+
+step("那么", "两份 HTML 均含 GitHub 加速分区与全部控件 ID", () => {
+  const ids = [
+    "ghProxyEnabled",
+    "ghProxySub",
+    "ghProxyHost",
+    "ghProxyResetHost",
+    "ghProxyKey",
+    "ghProxyAuth",
+    "ghProxyPassBackup",
+    "ghProxyBadge",
+    "ghProxyRetry",
+    "ghProxyError",
+  ];
+  const channels = ["gh", "api", "raw", "gist", "codeload"];
+  for (const f of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
+    const html = repoFile(f);
+    if (!html.includes("GitHub 加速")) throw new Error(`${f} 缺 GitHub 加速分区标题`);
+    for (const id of ids) if (!html.includes(`id="${id}"`)) throw new Error(`${f} 缺 #${id}`);
+    for (const ch of channels)
+      if (!html.includes(`data-ghproxy-ch="${ch}"`)) throw new Error(`${f} 缺通道开关 ${ch}`);
+    for (const mode of ["cookie", "path"])
+      if (!html.includes(`data-ghproxy-mode="${mode}"`)) throw new Error(`${f} 缺模式 ${mode}`);
+    if ((html.match(/id="ghProxyEnabled"/g) || []).length !== 1)
+      throw new Error(`${f} 加速总开关重复`);
+  }
+});
+
+step("那么", "设置分类仍为外观快捷键备份复制", () => {
+  for (const f of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
+    const cats = [...repoFile(f).matchAll(/class="cat-tab[^"]*" data-cat="([^"]+)"/g)].map(
+      (m) => m[1]
+    );
+    if (cats.join(",") !== "appearance,keymap,backup,copy")
+      throw new Error(`${f} 分类被改动：${cats.join(",")}`);
+  }
 });

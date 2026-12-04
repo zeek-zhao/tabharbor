@@ -591,6 +591,101 @@
                 >
               </div>
             </div>
+            <div class="sec-title" style="margin-top: 18px">GitHub 加速（可选）</div>
+            <div class="backup-card">
+              <div class="switch-row">
+                <div>
+                  <div class="t">启用 GitHub 加速</div>
+                  <div class="d">
+                    把 github / api / raw / gist / codeload 五个域的请求在网络层重定向到你自建的
+                    Cloudflare Worker；只改请求落点，不改页面内容、不读浏览记录
+                  </div>
+                </div>
+                <button class="switch" id="ghProxyEnabled" type="button"></button>
+              </div>
+              <div class="sub-block" id="ghProxySub">
+                <div class="field-row">
+                  <label for="ghProxyHost">代理地址</label>
+                  <input
+                    class="edit-input"
+                    id="ghProxyHost"
+                    type="text"
+                    spellcheck="false"
+                    placeholder="xxx.workers.dev"
+                  />
+                  <button class="mini-btn" id="ghProxyResetHost" type="button">默认</button>
+                </div>
+                <div class="sec-title">鉴权模式</div>
+                <div class="opt-row" data-ghproxy-mode="cookie">
+                  <span class="radio"></span>
+                  <div>
+                    <div class="t">Cookie 模式（推荐）</div>
+                    <div class="d">先点「打开认证页」一次，之后重定向地址不含 KEY</div>
+                  </div>
+                </div>
+                <div class="opt-row" data-ghproxy-mode="path">
+                  <span class="radio"></span>
+                  <div>
+                    <div class="t">路径模式</div>
+                    <div class="d">
+                      重定向地址带 /&lt;KEY&gt;/，与命令行 git 一致；KEY 会出现在地址栏与历史记录
+                    </div>
+                  </div>
+                </div>
+                <div class="field-row">
+                  <label for="ghProxyKey">PROXY_KEY</label>
+                  <input
+                    class="edit-input"
+                    id="ghProxyKey"
+                    type="password"
+                    autocomplete="new-password"
+                    placeholder="32 位十六进制密钥"
+                  />
+                  <button class="mini-btn" id="ghProxyAuth" type="button">打开认证页</button>
+                </div>
+                <p>KEY 只保存在本机扩展存储：不进备份导出、不写日志、不上传任何服务器。</p>
+                <div class="sec-title">重定向通道</div>
+                <div class="ghproxy-channels">
+                  <div class="ghproxy-ch">
+                    <span>github 网页</span
+                    ><button class="switch on" data-ghproxy-ch="gh" type="button"></button>
+                  </div>
+                  <div class="ghproxy-ch">
+                    <span>api</span
+                    ><button class="switch on" data-ghproxy-ch="api" type="button"></button>
+                  </div>
+                  <div class="ghproxy-ch">
+                    <span>raw</span
+                    ><button class="switch on" data-ghproxy-ch="raw" type="button"></button>
+                  </div>
+                  <div class="ghproxy-ch">
+                    <span>gist</span
+                    ><button class="switch on" data-ghproxy-ch="gist" type="button"></button>
+                  </div>
+                  <div class="ghproxy-ch">
+                    <span>codeload</span
+                    ><button class="switch on" data-ghproxy-ch="codeload" type="button"></button>
+                  </div>
+                </div>
+                <p>github 网页通道按需开启：Worker 出口 IP 访问网页可能被上游限流，其余四个通道不受影响。</p>
+                <div class="switch-row">
+                  <div>
+                    <div class="t">备份请求也走代理</div>
+                    <div class="d">
+                      默认关闭：GitHub 备份的 Token 不经代理（本扩展自身请求被排除）；开启后备份
+                      API 请求同样转发到 Worker
+                    </div>
+                  </div>
+                  <button class="switch" id="ghProxyPassBackup" type="button"></button>
+                </div>
+                <div class="ghproxy-status">
+                  <span class="ghproxy-badge" id="ghProxyBadge">未启用</span>
+                  <button class="mini-btn" id="ghProxyRetry" type="button">重新应用</button>
+                </div>
+                <p class="ghproxy-error" id="ghProxyError" hidden></p>
+                <p>若曾安装独立版 GitHub Proxy Redirector，请先卸载再启用本功能，避免规则叠加导致路径双写。</p>
+              </div>
+            </div>
             <div class="sec-title" style="margin-top: 18px">通用导入</div>
             <div class="plain-block">
               <div class="opt-row">

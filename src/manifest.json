@@ -11,7 +11,8 @@
     "alarms",
     "commands",
     "downloads",
-    "geolocation"
+    "geolocation",
+    "declarativeNetRequest"
   ],
   "optional_host_permissions": [
     "https://api.github.com/*",
@@ -20,7 +21,12 @@
     "https://music.163.com/*",
     "https://wallhaven.cc/*",
     "https://w.wallhaven.cc/*",
-    "https://nekos.best/*"
+    "https://nekos.best/*",
+    "https://github.com/*",
+    "https://raw.githubusercontent.com/*",
+    "https://gist.githubusercontent.com/*",
+    "https://codeload.github.com/*",
+    "https://*.workers.dev/*"
   ],
   "background": {
     "service_worker": "background/service-worker.js",

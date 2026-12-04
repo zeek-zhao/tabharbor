@@ -45,6 +45,9 @@ import {
   leafByTabId,
 } from "../core/model.js";
 import { conversionRule, kindByMembership, rejection } from "../core/levels.js";
+// 2026-12-04 GitHub 加速集成：纯函数（状态机/规则构造）与 DNR 薄封装。
+import * as ghProxy from "../core/gh-proxy.js";
+import * as ghProxyDnr from "../core/gh-proxy-dnr.js";
 
 // FR-045/054：主题解析——仅接受 light，其余（含缺省）一律深色
 export function themeOf(settings) {
@@ -3296,6 +3299,215 @@ export async function bootShell(root) {
     if (enc) enc.classList.toggle("on", settings.localBackupEncrypted === true);
     const pwdRow = host.root.querySelector("#localPwdRow");
     if (pwdRow) pwdRow.classList.toggle("hidden", settings.localBackupEncrypted !== true);
+    // 2026-12-04：GitHub 加速分区与备份卡片同一套同步入口（打开设置 / 设置变更 / PiP 建宿主）。
+    syncGhProxyFields(host);
+  };
+
+  // ---- GitHub 加速（2026-12-04 集成）----
+  // 状态判定、规则构造、配置归一化全部在 core/gh-proxy.js（纯函数，BDD 直测）；
+  // 这里只做三件事：把配置画到 DOM、把用户操作落库、调 DNR 封装应用/清理规则。
+  const ghProxyCfg = () => ghProxy.toStoredGhProxy(settings && settings.ghProxy);
+  const ghProxyExtensionId = () => {
+    try {
+      return (chrome && chrome.runtime && chrome.runtime.id) || "";
+    } catch {
+      return "";
+    }
+  };
+  const renderGhProxyBadge = (host, state) => {
+    const r = host.root;
+    const badge = r.querySelector("#ghProxyBadge");
+    if (!badge) return;
+    badge.textContent = state.text;
+    badge.classList.toggle("on", state.state === "active");
+    badge.classList.toggle(
+      "warn",
+      state.state === "invalid" || state.state === "error" || state.state === "unauthorized"
+    );
+    const err = r.querySelector("#ghProxyError");
+    if (err) {
+      const text =
+        state.state === "invalid" || state.state === "error" || state.state === "unauthorized"
+          ? state.text
+          : "";
+      err.textContent = text;
+      err.hidden = !text;
+    }
+  };
+  // 异步补「权限是否已授予」与「实际写入几条规则」，避免徽标只看配置不看真实状态。
+  const refreshGhProxyState = async (host = mainHost) => {
+    const cfg = ghProxyCfg();
+    if (!cfg.enabled) {
+      renderGhProxyBadge(host, ghProxy.proxyStateOf(cfg, true));
+      return;
+    }
+    const granted = await ghProxyDnr.hasProxyHosts(cfg, chrome);
+    const applied = (await ghProxyDnr.readAppliedRules(chrome)).length;
+    renderGhProxyBadge(host, ghProxy.proxyStateOf(cfg, granted, { applied }));
+  };
+  const syncGhProxyFields = (host = mainHost) => {
+    const r = host.root;
+    const cfg = ghProxyCfg();
+    const sw = r.querySelector("#ghProxyEnabled");
+    if (sw) sw.classList.toggle("on", cfg.enabled);
+    const sub = r.querySelector("#ghProxySub");
+    if (sub) sub.classList.toggle("hidden", !cfg.enabled);
+    const hostInput = r.querySelector("#ghProxyHost");
+    if (hostInput && host.doc.activeElement !== hostInput) hostInput.value = cfg.host;
+    const keyInput = r.querySelector("#ghProxyKey");
+    if (keyInput && host.doc.activeElement !== keyInput) keyInput.value = cfg.key;
+    r.querySelectorAll("[data-ghproxy-mode]").forEach((row) =>
+      row.classList.toggle("selected", row.dataset.ghproxyMode === cfg.mode)
+    );
+    r.querySelectorAll("[data-ghproxy-ch]").forEach((btn) =>
+      btn.classList.toggle("on", cfg.channels[btn.dataset.ghproxyCh] !== false)
+    );
+    const pb = r.querySelector("#ghProxyPassBackup");
+    if (pb) pb.classList.toggle("on", cfg.passBackup === true);
+    // 认证页只在 Cookie 模式有意义（路径模式地址自带 KEY）。
+    const authBtn = r.querySelector("#ghProxyAuth");
+    if (authBtn) authBtn.disabled = cfg.mode !== "cookie";
+    renderGhProxyBadge(host, ghProxy.proxyStateOf(cfg, true));
+    void refreshGhProxyState(host);
+  };
+  // 从 DOM 读回当前配置（含未保存的输入），交给纯函数归一化后落库。
+  const readGhProxyUi = (host) => {
+    const r = host.root;
+    const base = ghProxyCfg();
+    const channels = { ...base.channels };
+    r.querySelectorAll("[data-ghproxy-ch]").forEach((btn) => {
+      channels[btn.dataset.ghproxyCh] = btn.classList.contains("on");
+    });
+    const modeRow = [...r.querySelectorAll("[data-ghproxy-mode]")].find((row) =>
+      row.classList.contains("selected")
+    );
+    return ghProxy.toStoredGhProxy({
+      ...base,
+      host: r.querySelector("#ghProxyHost") ? r.querySelector("#ghProxyHost").value : base.host,
+      key: r.querySelector("#ghProxyKey") ? r.querySelector("#ghProxyKey").value : base.key,
+      mode: modeRow ? modeRow.dataset.ghproxyMode : base.mode,
+      channels,
+      passBackup: !!(
+        r.querySelector("#ghProxyPassBackup") &&
+        r.querySelector("#ghProxyPassBackup").classList.contains("on")
+      ),
+    });
+  };
+  /**
+   * 应用一份配置：需要时先申请 host 权限 → 写 DNR 规则 → 落库（含 lastError）。
+   * 用户拒绝授权时不写规则，配置照常保存，状态显示「未授权」，不影响其它功能。
+   */
+  const applyGhProxyConfig = async (
+    host = mainHost,
+    next = null,
+    { requestPermission = false } = {}
+  ) => {
+    let cfg = next ? ghProxy.toStoredGhProxy(next) : readGhProxyUi(host);
+    if (cfg.enabled && !cfg.hostValid) {
+      toast("代理地址非法：" + cfg.hostError);
+      syncGhProxyFields(host);
+      return null;
+    }
+    if (cfg.enabled && requestPermission) {
+      const req = await ghProxyDnr.requestProxyHosts(cfg, chrome);
+      if (!req.granted) {
+        const saved = await saveSettingsPatch(
+          { ghProxy: { ...cfg, lastError: "" } },
+          "已保存配置，但未授予主机权限：加速未生效"
+        );
+        syncGhProxyFields(host);
+        return saved;
+      }
+    }
+    const res = await ghProxyDnr.syncProxyRules(cfg, chrome, {
+      extensionId: ghProxyExtensionId(),
+    });
+    cfg = { ...cfg, lastError: res.ok ? "" : res.error || "规则写入失败" };
+    const okText = !res.ok
+      ? "规则应用失败：" + (res.error || "未知错误")
+      : cfg.enabled
+        ? `GitHub 加速已生效（${res.applied} 条规则）`
+        : "GitHub 加速已关闭";
+    const saved = await saveSettingsPatch({ ghProxy: cfg }, okText);
+    syncGhProxyFields(host);
+    return saved;
+  };
+  const bindGhProxyControls = (host) => {
+    const r = host.root;
+    const apply = (patch = {}, opts = {}) =>
+      applyGhProxyConfig(host, { ...readGhProxyUi(host), ...patch }, opts);
+    r.querySelector("#ghProxyEnabled")?.addEventListener("click", (event) => {
+      const btn = event.currentTarget;
+      const next = !btn.classList.contains("on");
+      btn.classList.toggle("on", next);
+      // 首次开启需要 host 权限：勾上就先申请（用户拒绝则降级为未授权）。
+      void apply({ enabled: next }, { requestPermission: next });
+    });
+    r.querySelector("#ghProxyResetHost")?.addEventListener("click", () => {
+      const input = r.querySelector("#ghProxyHost");
+      if (input) input.value = ghProxy.DEFAULT_GH_PROXY_HOST;
+      void apply({ host: ghProxy.DEFAULT_GH_PROXY_HOST });
+    });
+    r.querySelector("#ghProxyHost")?.addEventListener("change", (event) => {
+      const check = ghProxy.normalizeProxyHost(event.target.value);
+      if (!check.ok) {
+        toast("代理地址非法：" + check.error);
+        event.target.value = ghProxyCfg().host;
+        return;
+      }
+      event.target.value = check.host;
+      void apply({ host: check.host });
+    });
+    r.querySelectorAll("[data-ghproxy-mode]").forEach((row) => {
+      row.addEventListener("click", () => {
+        r.querySelectorAll("[data-ghproxy-mode]").forEach((x) =>
+          x.classList.toggle("selected", x === row)
+        );
+        void apply({ mode: row.dataset.ghproxyMode });
+      });
+    });
+    r.querySelector("#ghProxyKey")?.addEventListener("change", (event) => {
+      const key = String(event.target.value || "").trim();
+      if (key && !ghProxy.validateProxyKey(key)) {
+        toast("PROXY_KEY 应为 32 位十六进制");
+        return;
+      }
+      void apply({ key });
+    });
+    r.querySelectorAll("[data-ghproxy-ch]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        btn.classList.toggle("on");
+        const channels = {};
+        r.querySelectorAll("[data-ghproxy-ch]").forEach((x) => {
+          channels[x.dataset.ghproxyCh] = x.classList.contains("on");
+        });
+        void apply({ channels });
+      });
+    });
+    r.querySelector("#ghProxyPassBackup")?.addEventListener("click", (event) => {
+      const btn = event.currentTarget;
+      const next = !btn.classList.contains("on");
+      btn.classList.toggle("on", next);
+      void apply({ passBackup: next });
+    });
+    r.querySelector("#ghProxyAuth")?.addEventListener("click", () => {
+      const cfg = readGhProxyUi(host);
+      const url = ghProxy.authUrlOf(cfg);
+      if (!url) {
+        toast("认证前需先填写代理地址与 32 位 PROXY_KEY");
+        return;
+      }
+      void apply(cfg);
+      try {
+        chrome.tabs.create({ url });
+        toast("认证页已打开：见到 ✓ 即成功，之后可关闭");
+      } catch {
+        toast("打开认证页失败，请检查浏览器标签权限");
+      }
+    });
+    r.querySelector("#ghProxyRetry")?.addEventListener("click", () => {
+      void apply({}, { requestPermission: true });
+    });
   };
   const refreshBackups = async (host = mainHost) => {
     const list = host.root.querySelector("#backupList");
@@ -3625,6 +3837,8 @@ export async function bootShell(root) {
         say("恢复失败：" + io.describeRestoreError(error));
       }
     });
+    // 2026-12-04：GitHub 加速分区控件与备份卡片同宿主绑定（侧边栏/独立窗/PiP 三端一致）。
+    bindGhProxyControls(host);
   };
   bindBackupControls(mainHost);
   bindTrashControls(mainHost);
