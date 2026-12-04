@@ -12050,3 +12050,160 @@ step("那么", "设置分类仍为外观快捷键备份复制", () => {
       throw new Error(`${f} 分类被改动：${cats.join(",")}`);
   }
 });
+
+/* ====== 2026-12-04 复核修复（投影往返 / 排除域合法化 / Cookie KEY / 权限判定 / 失败回滚）====== */
+
+step("当", "把配置投影为落库形态再归一化", () => {
+  ctx.ghStored = ghProxy.toStoredGhProxy(ctx.ghCfg);
+  ctx.ghView = ghProxy.normalizeGhProxyConfig(ctx.ghStored);
+});
+
+step("那么", "再归一化结果 hostValid 为 true", () => {
+  if (!ctx.ghView || ctx.ghView.hostValid !== true)
+    throw new Error("投影往返后 hostValid !== true（P0-1 回归）");
+});
+
+step("那么", "投影不含 hostValid 与 hostError 字段", () => {
+  if ("hostValid" in ctx.ghStored || "hostError" in ctx.ghStored)
+    throw new Error("派生字段 hostValid/hostError 不应入库");
+});
+
+step("那么", "以投影配置构造重定向规则仍为 5 条", () => {
+  const rules = ghProxy.buildProxyRules(ctx.ghStored, { extensionId: GH_EXT_ID });
+  if (rules.length !== 5) throw new Error(`投影后规则数=${rules.length}，应为 5`);
+});
+
+step("那么", "再归一化结果 hostValid 为 false", () => {
+  if (!ctx.ghView || ctx.ghView.hostValid !== false)
+    throw new Error("非法地址投影往返后 hostValid !== false");
+});
+
+step("那么", "再归一化的地址错误文案可读且不含 undefined", () => {
+  const err = ctx.ghView && ctx.ghView.hostError;
+  if (typeof err !== "string" || !err) throw new Error("hostError 缺失（undefined）");
+  if (String(err).includes("undefined")) throw new Error("错误文案出现 undefined：" + err);
+});
+
+step("那么", "以该投影构造重定向规则为 0 条且状态为配置不完整", () => {
+  const rules = ghProxy.buildProxyRules(ctx.ghStored, { extensionId: GH_EXT_ID });
+  if (rules.length !== 0) throw new Error(`非法地址仍出 ${rules.length} 条规则`);
+  const state = ghProxy.proxyStateOf(ctx.ghStored, true);
+  if (state.state !== "invalid" || !state.text.startsWith("配置不完整"))
+    throw new Error("状态=" + state.text);
+});
+
+step("那么", "排除发起者域恰为扩展 ID 一项", () => {
+  for (const rule of ctx.ghRules || []) {
+    const list = rule.condition.excludedInitiatorDomains || [];
+    if (list.length !== 1 || list[0] !== GH_EXT_ID)
+      throw new Error(`排除域=${JSON.stringify(list)}，应为 [${GH_EXT_ID}]（P0-2）`);
+  }
+});
+
+step("那么", "排除发起者域不含冒号与斜杠", () => {
+  for (const rule of ctx.ghRules || []) {
+    for (const d of rule.condition.excludedInitiatorDomains || []) {
+      if (/[:/]/.test(d)) throw new Error("排除域含非法字符（: 或 /）：" + d);
+    }
+  }
+});
+
+step("假如", "GitHub 加速配置为已启用且通道全开但 KEY 为空", () => {
+  ctx.ghCfg = ghBaseCfg({ key: "" });
+});
+
+step("那么", "生成 0 条规则", () => {
+  const rules = ghProxy.buildProxyRules(ctx.ghCfg, { extensionId: GH_EXT_ID });
+  if (rules.length !== 0) throw new Error(`Cookie 空 KEY 仍出 ${rules.length} 条规则`);
+});
+
+step("那么", "状态文案为 Cookie 模式需先填写 PROXY_KEY", () => {
+  const state = ghProxy.proxyStateOf(ctx.ghCfg, true);
+  if (state.state !== "invalid") throw new Error("状态=" + state.state);
+  if (!state.text.includes("Cookie 模式") || !state.text.includes("PROXY_KEY"))
+    throw new Error("文案=" + state.text);
+});
+
+step("当", "模拟权限已授予 GitHub 五域与 Worker 通配域", async () => {
+  const granted = new Set([
+    ...ghProxy.GH_PROXY_CHANNELS.map((c) => c.origin),
+    ghProxy.GH_PROXY_WILDCARD_ORIGIN,
+  ]);
+  const fake = {
+    permissions: { contains: async ({ origins }) => origins.every((o) => granted.has(o)) },
+  };
+  ctx.ghHostsGranted = await ghProxyDnr.hasProxyHosts(ghBaseCfg(), fake);
+});
+
+step("当", "模拟权限已授予 GitHub 五域与 Worker 精确域", async () => {
+  const granted = new Set([
+    ...ghProxy.GH_PROXY_CHANNELS.map((c) => c.origin),
+    `https://${GH_TEST_HOST}/*`,
+  ]);
+  const fake = {
+    permissions: { contains: async ({ origins }) => origins.every((o) => granted.has(o)) },
+  };
+  ctx.ghHostsGranted = await ghProxyDnr.hasProxyHosts(ghBaseCfg(), fake);
+});
+
+step("当", "模拟权限只授予 GitHub 五域", async () => {
+  const granted = new Set(ghProxy.GH_PROXY_CHANNELS.map((c) => c.origin));
+  const fake = {
+    permissions: { contains: async ({ origins }) => origins.every((o) => granted.has(o)) },
+  };
+  ctx.ghHostsGranted = await ghProxyDnr.hasProxyHosts(ghBaseCfg(), fake);
+});
+
+step("那么", "权限判定为已授权", () => {
+  if (ctx.ghHostsGranted !== true) throw new Error("应判已授权（P1-3：通配或精确任一命中）");
+});
+
+step("那么", "权限判定为未授权", () => {
+  if (ctx.ghHostsGranted !== false) throw new Error("应判未授权");
+});
+
+step("当", "写入加速规则失败且号段原有旧规则", async () => {
+  const GH_TEST_KEY_LEAK = "feedfacefeedfacefeedfacefeedface";
+  let store = [
+    {
+      id: 9101,
+      priority: 1,
+      action: { type: "redirect", redirect: { regexSubstitution: "https://old.example/gh\\1" } },
+      condition: { regexFilter: "^https://github\\.com(/.*)$", resourceTypes: ["main_frame"] },
+    },
+  ];
+  let calls = 0;
+  const fake = {
+    declarativeNetRequest: {
+      getDynamicRules: async () => JSON.parse(JSON.stringify(store)),
+      updateDynamicRules: async (opts) => {
+        calls += 1;
+        if (calls === 1) {
+          // 模拟「先删后加」失败且删除已落库（回滚路径）
+          store = store.filter((r) => !(opts.removeRuleIds || []).includes(r.id));
+          throw new Error(`Rule with id 9101 invalid, token ${GH_TEST_KEY_LEAK}`);
+        }
+        store.push(...(opts.addRules || []));
+      },
+    },
+  };
+  ctx.ghRollback = await ghProxyDnr.applyProxyRules(
+    ghProxy.buildProxyRules(ghBaseCfg(), { extensionId: GH_EXT_ID }),
+    fake
+  );
+  ctx.ghRollbackStore = store;
+  ctx.ghRollbackRawKey = GH_TEST_KEY_LEAK;
+});
+
+step("那么", "封装返回失败且旧规则被回写", () => {
+  const res = ctx.ghRollback;
+  if (!res || res.ok !== false) throw new Error("应返回 ok:false");
+  const ids = ctx.ghRollbackStore.map((r) => r.id);
+  if (!ids.includes(9101)) throw new Error("旧规则未回写（P2-2）：号段被清空");
+});
+
+step("那么", "错误文案中的 KEY 被替换为掩码", () => {
+  const err = (ctx.ghRollback && ctx.ghRollback.error) || "";
+  if (err.includes(ctx.ghRollbackRawKey)) throw new Error("错误文案泄漏 KEY");
+  if (!err.includes("***")) throw new Error("KEY 应替换为掩码：" + err);
+});

@@ -624,3 +624,21 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 - 真机边界（诚实声明）：E2E 验证了规则随配置写入/清空与替换目标正确；重定向后的实际网络行为依赖用户自建 Worker 与 host 授权，不在冒烟范围。
 
 证据：`npm test` 608/608（589→608：`features/68` 新增 19 场景）；`npm run test:e2e` PASS（新增真机段：api/raw/gist/codeload 四通道规则写入 + 关闭清空）；constraints/compliance/committer/contrast/format:check 全绿；GitHub CI run 47322343762（`test` + `e2e` 双 job success，提交 `3884df1`，PR #38）。
+
+## 42. 2026-12-04 GitHub 加速启用失败 · 复核修复（来源：根因定位文档）
+
+| 编号 | 问题 | 修复 | 状态 |
+| --- | --- | --- | --- |
+| P0-1 | UI 启用判定用 `readGhProxyUi`（toStoredGhProxy 投影，无 hostValid）→ hostValid 恒 undefined → 每次开启误报「代理地址非法：undefined」，规则永远写不进 | `applyGhProxyConfig` 改「投影 → 再归一化」：`view = normalizeGhProxyConfig(stored)`，用 `view.hostValid/hostError` 判定与提示 | 已验证（真机） |
+| P0-2 | `excludedInitiatorDomains` 含 `chrome-extension://<id>`（含 `:` `/`，非合法域名）→ updateDynamicRules 整批抛错 | 只保留 `[extensionId]` | 已验证（真机：排除域=[extId]，5 条规则真实写入） |
+| P1-1 | Cookie 模式不校验 KEY，空 KEY 也出规则 → 重定向 401 | `buildProxyRules` 两种模式都要求合法 KEY；`proxyStateOf` 空 KEY → invalid「Cookie 模式需先填写 32 位 PROXY_KEY 并完成认证」；UI 提示不再谎报「已生效」 | 已验证（真机：空 KEY 0 条规则 + 徽标「配置不完整」） |
+| P1-2 | 徽标初次渲染 granted 硬编码 true，开关瞬间闪「已生效 N 条」 | `syncGhProxyFields` 初渲染传 `null`，由异步真实权限/规则数覆盖 | 已实现（真机渲染正确） |
+| P1-3 | `hasProxyHosts` 用一次 `permissions.contains` 校验通配域+精确域（AND 语义），只授通配时误判「未授权」 | 拆分判定：GitHub 五域 AND + （Worker 通配域 OR 精确域）；URL 拼接收敛回 `proxyOriginsOf` | 已验证（BDD 三种授予组合） |
+| P2-1 | host 输入 change 后不重新申请权限 | change 应用后检测权限覆盖，未授予时主动 `permissions.request` 一次并提示 | 已实现（真机路径可走通） |
+| P2-2 | `applyProxyRules` 先删后加失败时号段被清空且不回滚 | 失败后读现状补回缺失旧规则（幂等恢复，回滚失败不掩盖原错误）；错误文案经 messageOf 脱敏（32 位 hex → `***`） | 已验证（BDD：旧规则回写 + KEY 掩码） |
+
+- E2E 取证口径（如实记录）：headless Chromium 无法自动确认 Chrome 原生权限弹窗，真机段在扩展页面上下文把 `permissions.request/contains` 替换为同语义「直接放行」；**declarativeNetRequest 为真实 API**——UI 点击开关 → 9101–9105 真实写入/清空、排除域=[extId]、resourceTypes 无 websocket、Cookie 模式替换目标不含 KEY、空 KEY 徽标「配置不完整」、三端徽标一致。
+- 真 Chromium 重定向后的网络行为仍依赖用户自建 Worker + host 授权（环境限制，未在冒烟范围）。
+- 连带：原存储驱动 E2E 段配置改为合法 KEY（P1-1 修复后空 KEY 正确出 0 条规则）。
+
+证据：`npm test` 614/614（608→614：`features/68` 复核修复 6 场景）；`npm run test:e2e` PASS（新增 UI 启用路径取证段）；constraints/compliance/committer/contrast/format:check 全绿。

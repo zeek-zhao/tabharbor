@@ -2344,7 +2344,8 @@ try {
               enabled: true,
               host: "tabharbor-e2e.zeek-zhao.workers.dev",
               mode: "cookie",
-              key: "",
+              // 2026-12-04 复核修复后 Cookie 模式也要求合法 KEY（空 KEY 正确地出 0 条规则）
+              key: "0123456789abcdef0123456789abcdef",
               channels: { gh: false, api: true, raw: true, gist: true, codeload: true },
               passBackup: false,
               lastError: "",
@@ -2387,6 +2388,149 @@ try {
     }
     assert.deepEqual(cleared, [], "关闭后 9101-9105 号段未清空");
     console.log("E2E GitHub 加速 DNR 规则随配置写入/清空（api/raw/gist/codeload 四通道）通过");
+  }
+
+  // —— 2026-12-04 复核修复：UI 启用路径真机取证（文档要求，未通过不得提交）——
+  // 覆盖：P0-1 启用不误报「代理地址非法」、P0-2 排除域合法、P1-1 Cookie 空 KEY 不出规则、
+  // P1-2 徽标不闪「已生效」、关闭清空、三端徽标一致。
+  // 取证限制（如实记录）：headless Chromium 无法自动确认 Chrome 原生权限弹窗，
+  // 故在扩展页面上下文把 permissions.request/contains 替换为同语义「直接放行」；
+  // 规则写入（declarativeNetRequest）走真实 API，无任何 stub。
+  {
+    // 回到默认干净态（前一段留下的 ghProxy 配置会影响本段的默认路径断言）
+    await win.evaluate(() =>
+      chrome.storage.local.get("settings").then(({ settings }) => {
+        const next = { ...(settings || {}) };
+        delete next.ghProxy;
+        return chrome.storage.local.set({ settings: next });
+      })
+    );
+    await win.goto(`chrome-extension://${extId}/window/window.html`);
+    await win.waitForFunction(
+      () => !!document.querySelector("#spBody") && !!document.querySelector("#ghProxyEnabled"),
+      undefined,
+      { timeout: 10000 }
+    );
+    await win.click("#btnSettings");
+    await win.waitForSelector("#modalSetting:not([hidden])");
+    await win.click('#modalSetting .cat-tab[data-cat="backup"]');
+    await win.waitForFunction(() => !!document.querySelector("#ghProxyEnabled"), undefined, {
+      timeout: 5000,
+    });
+    const permStubbed = await win.evaluate(() => {
+      const trySet = (fn) => {
+        try {
+          fn();
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      return (
+        trySet(() => {
+          chrome.permissions.request = async () => true;
+        }) &&
+        trySet(() => {
+          chrome.permissions.contains = async () => true;
+        })
+      );
+    });
+    const rulesOf = () => win.evaluate(() => chrome.declarativeNetRequest.getDynamicRules());
+    const ourIds = (rules) =>
+      rules
+        .filter((r) => r.id >= 9101 && r.id <= 9105)
+        .map((r) => r.id)
+        .sort((a, b) => a - b);
+    const badgeText = () =>
+      win.evaluate(() => (document.querySelector("#ghProxyBadge") || {}).textContent || "");
+    const toastText = () =>
+      win.evaluate(() => (document.querySelector("#toast") || {}).textContent || "");
+
+    // 1) 开启总开关（默认 Cookie 模式 + 空 KEY）：P0-1 修复后不再误报非法
+    await win.click("#ghProxyEnabled");
+    await win.waitForFunction(
+      () => document.querySelector("#ghProxyEnabled").classList.contains("on"),
+      undefined,
+      { timeout: 5000 }
+    );
+    await win.waitForFunction(
+      () => document.querySelector("#ghProxyBadge").textContent.includes("配置不完整"),
+      undefined,
+      { timeout: 8000 }
+    );
+    const toast1 = await toastText();
+    assert.ok(!toast1.includes("代理地址非法"), `启用误报非法: ${toast1}`);
+    assert.ok(!toast1.includes("undefined"), `文案出现 undefined: ${toast1}`);
+    // P1-1：Cookie 空 KEY → 0 条规则 + 徽标「配置不完整」而非「已生效」
+    assert.deepEqual(ourIds(await rulesOf()), [], "Cookie 空 KEY 不应写出规则");
+    const badge1 = await badgeText();
+    assert.ok(badge1.includes("Cookie"), `空 KEY 徽标=${badge1}`);
+
+    // 2) 填写 32 位 hex KEY（change 事件）→ 真实写入 5 条规则 9101–9105
+    await win.evaluate(() => {
+      const input = document.querySelector("#ghProxyKey");
+      input.value = "0123456789abcdef0123456789abcdef";
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    let ids5 = [];
+    for (let i = 0; i < 20; i++) {
+      ids5 = ourIds(await rulesOf());
+      if (ids5.length === 5) break;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    assert.deepEqual(ids5, [9101, 9102, 9103, 9104, 9105], `KEY 填写后规则=${ids5}`);
+    const detail = await win.evaluate(async () => {
+      const rules = await chrome.declarativeNetRequest.getDynamicRules();
+      const gh = rules.find((r) => r.id === 9101);
+      return {
+        excl: (gh.condition.excludedInitiatorDomains || []).join(","),
+        types: gh.condition.resourceTypes.join(","),
+        subst: gh.action.redirect.regexSubstitution,
+        extId: chrome.runtime.id,
+      };
+    });
+    // P0-2：排除域只含扩展 ID，且不含 ':' '/'（合法域名）
+    assert.equal(detail.excl, detail.extId, `排除域应为 [extId]: ${detail.excl}`);
+    assert.ok(!/[:/]/.test(detail.excl), "排除域含非法字符");
+    assert.ok(!detail.types.includes("websocket"), "resourceTypes 含 websocket");
+    assert.ok(!detail.subst.includes("0123456789abcdef"), "Cookie 模式替换目标含 KEY");
+    await win.waitForFunction(
+      () => document.querySelector("#ghProxyBadge").textContent.includes("已生效 5 条"),
+      undefined,
+      { timeout: 8000 }
+    );
+
+    // 3) 关闭总开关 → 号段清空，文案无 undefined
+    await win.click("#ghProxyEnabled");
+    let cleared = ids5;
+    for (let i = 0; i < 20; i++) {
+      cleared = ourIds(await rulesOf());
+      if (!cleared.length) break;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    assert.deepEqual(cleared, [], `关闭后号段未清空: ${cleared}`);
+    const toast3 = await toastText();
+    assert.ok(!toast3.includes("undefined"), `关闭文案出现 undefined: ${toast3}`);
+
+    // 4) 三端一致：侧边栏页渲染同一份配置（关闭态徽标一致）
+    const side = await context.newPage();
+    await side.goto(`chrome-extension://${extId}/sidebar/sidebar.html`);
+    await side.waitForFunction(() => !!document.querySelector("#ghProxyBadge"), undefined, {
+      timeout: 8000,
+    });
+    await new Promise((r) => setTimeout(r, 500));
+    const sideBadge = await side.evaluate(
+      () => document.querySelector("#ghProxyBadge").textContent
+    );
+    assert.equal(sideBadge, "未启用", `侧边栏徽标与独立窗不一致: ${sideBadge}`);
+    await side.close();
+    console.log(
+      "E2E GitHub 加速 UI 启用路径取证通过（" +
+        (permStubbed
+          ? "permissions request/contains 页面内 stub；DNR 为真实 API"
+          : "permissions 未 stub") +
+        "）：无非法误报/无 undefined、9101–9105 真实写入与清空、排除域=[extId]、空 KEY 配置不完整"
+    );
   }
 
   console.log("E2E PASS — TabHarbor 真实 Chromium 冒烟全部通过");

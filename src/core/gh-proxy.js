@@ -219,7 +219,9 @@ export function buildProxyRules(raw, opts = {}) {
   const extensionId = String(opts.extensionId || "");
   if (!cfg.enabled) return [];
   if (!cfg.hostValid) return [];
-  if (cfg.mode === "path" && !validateProxyKey(cfg.key)) return [];
+  // 2026-12-04 复核修复（P1-1）：Cookie 模式同样必须持有合法 KEY——
+  // 空 KEY 也出规则会让重定向全部 401，用户会误以为插件坏了。
+  if (!validateProxyKey(cfg.key)) return [];
   const active = activeChannelsOf(cfg);
   if (!active.length) return [];
   return active.map((ch) => {
@@ -232,8 +234,9 @@ export function buildProxyRules(raw, opts = {}) {
       resourceTypes: [...GH_PROXY_RESOURCE_TYPES],
     };
     // passBackup 关闭：排除扩展自身发起的请求，Token 不经代理（已定口径 2 的实现手段）。
-    if (!cfg.passBackup && extensionId)
-      condition.excludedInitiatorDomains = [extensionId, `chrome-extension://${extensionId}`];
+    // 2026-12-04 复核修复（P0-2）：只保留 [extensionId]——
+    // "chrome-extension://<id>" 含 ':' 与 '/'，不是合法域名，会让 updateDynamicRules 整批抛错。
+    if (!cfg.passBackup && extensionId) condition.excludedInitiatorDomains = [extensionId];
     return {
       id: RULE_ID_BASE + 1 + GH_PROXY_CHANNELS.findIndex((c) => c.key === ch.key),
       priority: 1,
@@ -261,8 +264,17 @@ export function proxyStateOf(raw, granted, extra = {}) {
   const nRules = activeChannelsOf(cfg).length;
   if (!cfg.enabled) return { state: "off", text: "未启用", nRules: 0 };
   if (!cfg.hostValid) return { state: "invalid", text: `配置不完整：${cfg.hostError}`, nRules: 0 };
-  if (cfg.mode === "path" && !validateProxyKey(cfg.key))
-    return { state: "invalid", text: "配置不完整：路径模式需 32 位 PROXY_KEY", nRules: 0 };
+  // 2026-12-04 复核修复（P1-1）：Cookie 模式 KEY 缺失/非法也属于配置不完整，
+  // 不得显示「已生效」——否则用户拿着 401 的代理错误页以为功能正常。
+  if (!validateProxyKey(cfg.key))
+    return {
+      state: "invalid",
+      text:
+        cfg.mode === "path"
+          ? "配置不完整：路径模式需 32 位 PROXY_KEY"
+          : "配置不完整：Cookie 模式需先填写 32 位 PROXY_KEY 并完成认证",
+      nRules: 0,
+    };
   if (nRules === 0) return { state: "invalid", text: "配置不完整：至少选择一个通道", nRules: 0 };
   if (!granted)
     return {

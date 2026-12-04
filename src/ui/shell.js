@@ -3367,7 +3367,9 @@ export async function bootShell(root) {
     // 认证页只在 Cookie 模式有意义（路径模式地址自带 KEY）。
     const authBtn = r.querySelector("#ghProxyAuth");
     if (authBtn) authBtn.disabled = cfg.mode !== "cookie";
-    renderGhProxyBadge(host, ghProxy.proxyStateOf(cfg, true));
+    // 2026-12-04 复核修复（P1-2）：初次渲染不假设已授权（granted 传 null），
+    // 由异步 refreshGhProxyState 用真实权限/规则数覆盖，避免开关瞬间闪「已生效 N 条」。
+    renderGhProxyBadge(host, ghProxy.proxyStateOf(cfg, null));
     void refreshGhProxyState(host);
   };
   // 从 DOM 读回当前配置（含未保存的输入），交给纯函数归一化后落库。
@@ -3402,31 +3404,38 @@ export async function bootShell(root) {
     next = null,
     { requestPermission = false } = {}
   ) => {
-    let cfg = next ? ghProxy.toStoredGhProxy(next) : readGhProxyUi(host);
-    if (cfg.enabled && !cfg.hostValid) {
-      toast("代理地址非法：" + cfg.hostError);
+    // 2026-12-04 复核修复（P0-1）：next / readGhProxyUi 都是 toStoredGhProxy 投影
+    // （不含 hostValid/hostError 派生字段），判定前必须再归一化取回派生值——
+    // 否则 hostValid 恒为 undefined，启用永远误报「代理地址非法：undefined」且规则写不进去。
+    const stored = next ? ghProxy.toStoredGhProxy(next) : readGhProxyUi(host);
+    const view = ghProxy.normalizeGhProxyConfig(stored);
+    if (view.enabled && !view.hostValid) {
+      toast("代理地址非法：" + view.hostError);
       syncGhProxyFields(host);
       return null;
     }
-    if (cfg.enabled && requestPermission) {
-      const req = await ghProxyDnr.requestProxyHosts(cfg, chrome);
+    if (view.enabled && requestPermission) {
+      const req = await ghProxyDnr.requestProxyHosts(stored, chrome);
       if (!req.granted) {
         const saved = await saveSettingsPatch(
-          { ghProxy: { ...cfg, lastError: "" } },
+          { ghProxy: { ...stored, lastError: "" } },
           "已保存配置，但未授予主机权限：加速未生效"
         );
         syncGhProxyFields(host);
         return saved;
       }
     }
-    const res = await ghProxyDnr.syncProxyRules(cfg, chrome, {
+    const res = await ghProxyDnr.syncProxyRules(stored, chrome, {
       extensionId: ghProxyExtensionId(),
     });
-    cfg = { ...cfg, lastError: res.ok ? "" : res.error || "规则写入失败" };
+    const cfg = { ...stored, lastError: res.ok ? "" : res.error || "规则写入失败" };
     const okText = !res.ok
       ? "规则应用失败：" + (res.error || "未知错误")
       : cfg.enabled
-        ? `GitHub 加速已生效（${res.applied} 条规则）`
+        ? res.applied > 0
+          ? `GitHub 加速已生效（${res.applied} 条规则）`
+          : // 2026-12-04 复核修复（P1-1）：Cookie 模式缺 KEY 等配置不完整时不再谎报「已生效」
+            "配置不完整，暂无规则写入（详见状态提示）"
         : "GitHub 加速已关闭";
     const saved = await saveSettingsPatch({ ghProxy: cfg }, okText);
     syncGhProxyFields(host);
@@ -3448,7 +3457,7 @@ export async function bootShell(root) {
       if (input) input.value = ghProxy.DEFAULT_GH_PROXY_HOST;
       void apply({ host: ghProxy.DEFAULT_GH_PROXY_HOST });
     });
-    r.querySelector("#ghProxyHost")?.addEventListener("change", (event) => {
+    r.querySelector("#ghProxyHost")?.addEventListener("change", async (event) => {
       const check = ghProxy.normalizeProxyHost(event.target.value);
       if (!check.ok) {
         toast("代理地址非法：" + check.error);
@@ -3456,7 +3465,22 @@ export async function bootShell(root) {
         return;
       }
       event.target.value = check.host;
-      void apply({ host: check.host });
+      const saved = await apply({ host: check.host });
+      // 2026-12-04 复核修复（P2-1）：换成新 workers.dev 子域后，精确域权限可能未覆盖——
+      // 已启用且权限未授予时主动补申请一次（通配域已授则不打扰用户）。
+      if (saved && ghProxyCfg().enabled) {
+        const cfgNow = ghProxyCfg();
+        const granted = await ghProxyDnr.hasProxyHosts(cfgNow, chrome);
+        if (!granted) {
+          const req = await ghProxyDnr.requestProxyHosts(cfgNow, chrome);
+          if (req.granted) {
+            toast("新代理地址权限已授予，重新应用规则");
+            void applyGhProxyConfig(host);
+          } else {
+            toast("新代理地址未授权：加速暂不生效，可稍后点「重新应用」");
+          }
+        }
+      }
     });
     r.querySelectorAll("[data-ghproxy-mode]").forEach((row) => {
       row.addEventListener("click", () => {

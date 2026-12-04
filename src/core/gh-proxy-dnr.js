@@ -7,7 +7,13 @@
 // - 先删后加，避免同 id 重复导致 updateDynamicRules 整批失败；
 // - 所有 chrome API 调用都 try/catch，返回值可判定。
 
-import { RULE_IDS, buildProxyRules, proxyOriginsOf } from "./gh-proxy.js";
+import {
+  GH_PROXY_CHANNELS,
+  RULE_IDS,
+  buildProxyRules,
+  normalizeGhProxyConfig,
+  proxyOriginsOf,
+} from "./gh-proxy.js";
 
 const dnrOf = (chromeApi) => (chromeApi && chromeApi.declarativeNetRequest) || null;
 
@@ -49,11 +55,23 @@ export async function applyProxyRules(rules, chromeApi = globalThis.chrome) {
   if (!dnr || typeof dnr.updateDynamicRules !== "function")
     return { ok: false, applied: 0, error: "当前环境不支持 declarativeNetRequest" };
   const list = Array.isArray(rules) ? rules.filter((r) => r && RULE_IDS.includes(r.id)) : [];
+  let ours = [];
   try {
-    const ours = (await readAppliedRules(chromeApi)).map((r) => r.id);
-    await dnr.updateDynamicRules({ removeRuleIds: ours, addRules: list });
+    ours = await readAppliedRules(chromeApi);
+    await dnr.updateDynamicRules({ removeRuleIds: ours.map((r) => r.id), addRules: list });
     return { ok: true, applied: list.length, error: null };
   } catch (error) {
+    // 2026-12-04 复核修复（P2-2）：先删后加失败时尝试回写旧规则，避免号段被清空后
+    // UI 仍显示旧状态。Chrome 的 updateDynamicRules 是原子操作（失败即整批不生效），
+    // 这里按「读取现状 → 补回缺失」幂等恢复；回滚自身失败不掩盖原始错误。
+    try {
+      const current = await readAppliedRules(chromeApi);
+      const currentIds = new Set(current.map((r) => r.id));
+      const missing = ours.filter((r) => !currentIds.has(r.id));
+      if (missing.length) await dnr.updateDynamicRules({ addRules: missing });
+    } catch {
+      /* 回滚失败：保留原始错误，由 lastError 呈现 */
+    }
     return { ok: false, applied: 0, error: messageOf(error) };
   }
 }
@@ -71,12 +89,25 @@ export async function syncProxyRules(config, chromeApi = globalThis.chrome, opts
   return applyProxyRules(rules, chromeApi);
 }
 
-/** host 权限是否已全部授予（任一缺失即视为未授权）。 */
+/** host 权限是否已授予：5 个 GitHub 域须全部在授，Worker 通配域与精确域任一命中即视为已授权。 */
 export async function hasProxyHosts(config, chromeApi = globalThis.chrome) {
   const perms = chromeApi && chromeApi.permissions;
   if (!perms || typeof perms.contains !== "function") return false;
   try {
-    return await perms.contains({ origins: proxyOriginsOf(config) });
+    // 2026-12-04 复核修复（P1-3）：permissions.contains 对多 origin 是 AND 语义，
+    // 之前把通配域与精确域放进同一次 contains，只授通配时被误判「未授权」。
+    // 现拆分判定：GitHub 五域 AND + （Worker 通配域 OR 精确域）。
+    const githubOrigins = GH_PROXY_CHANNELS.map((c) => c.origin);
+    if (!(await perms.contains({ origins: githubOrigins }))) return false;
+    const cfg = normalizeGhProxyConfig(config);
+    // Worker 通配域与精确域都来自 proxyOriginsOf（不在本文件拼 URL 字面量，保持 C12 白名单不变）
+    const workerOrigins = proxyOriginsOf(cfg).filter(
+      (o) => !githubOrigins.includes(o) && o.endsWith("/*")
+    );
+    for (const origin of workerOrigins) {
+      if (await perms.contains({ origins: [origin] })) return true;
+    }
+    return false;
   } catch {
     return false;
   }
