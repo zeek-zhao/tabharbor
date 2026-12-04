@@ -578,4 +578,4 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | R1 | 定位反查二次校验 | `locate.pickLocateLeaf`：tabId 反查后再校验页面身份，工具页叶子不作为定位目标；`locateActiveTab` 两处反查统一走它 | 已实现（BDD） |
 | P1-2 | 音乐播放 | 按文档要求暂缓：未改 provider/播放器，未新增权限；后续输入条件（m3u8、apikey 明文、域名白名单）已记入执行报告 | 已隔离（零改动确认） |
 
-证据：`npm test` 569/569（552→569，`features/62` +10 / `63` +5 / `64` +8 / `65` +4 中部分为静态契约场景）；`npm run test:e2e` PASS（新增修改链接真机段）；constraints/compliance/committer/contrast/format:check 全绿。限制：顺序同步的多标签真机手感待手工确认；分组吸附会使紧贴分组的松散叶子被吸回组内（拍板口径的副作用）。详见 `docs/2026-12-04_ORDER_SYNC_LINK_EDIT_EXEC_REPORT.md`。
+证据：`npm test` 569/569（552→569，`features/62` +10 / `63` +5 / `64` +8 / `65` +4 中部分为静态契约场景）；`npm run test:e2e` PASS（新增修改链接真机段）；constraints/compliance/committer/contrast/format:check 全绿；GitHub CI run 47289126877（`test` + `e2e` 双 job success）。真机取证：同窗口拖拽 `c` 到 `a` 后浏览器标签条 `a,c,b` 与模型顺序一致（`chrome.tabs.move` 生效）。限制：顺序同步的多标签真机手感待手工确认；分组吸附会使紧贴分组的松散叶子被吸回组内（拍板口径的副作用）。详见 `docs/2026-12-04_ORDER_SYNC_LINK_EDIT_EXEC_REPORT.md`。

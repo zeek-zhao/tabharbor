@@ -80,6 +80,12 @@
 | `npm run committer` | 唯一授权邮箱 |
 | `npm run contrast` | 全部达标 |
 | `npm run format:check` | Prettier 通过 |
+| GitHub CI（run [47289126877](https://github.com/zeek-zhao/tabharbor/actions/runs/47289126877)） | `test` + `e2e` 双 job success，提交 `492988b` |
+
+真机补充取证（本地 headless Chromium，脚本未入库）：同一窗口内 5 个标签（about:blank + 工具页 + a/b/c），
+把 `example.com/c` 的叶子拖到 `example.com/a` 行上，浏览器标签条由 `a(2), b(3), c(4)` 变为
+`a(2), c(3), b(4)`，模型数组顺序同为 `a, c, b` —— 模型与浏览器双向一致，拖拽确实触发了
+`chrome.tabs.move` 而非只改数组。
 
 ## 7. 未做 / 真机待复核
 
