@@ -20,14 +20,14 @@
     并且 PROXY_KEY "" 校验失败
 
   场景: Cookie 模式重定向地址不含 KEY
-    假如 GitHub 加速配置为已启用且通道全开
+    假如 GitHub 加速配置为已启用且通道全开且页面加速开启
     当 以 cookie 模式构造重定向规则
     那么 生成 5 条规则且号段为 9101 到 9105
     并且 github 通道替换目标为 "https://cloudflare-github-proxy.zeek-zhao.workers.dev/gh\1"
     并且 规则替换目标均不含 PROXY_KEY
 
   场景: 路径模式重定向地址带 KEY
-    假如 GitHub 加速配置为已启用且通道全开
+    假如 GitHub 加速配置为已启用且通道全开且页面加速开启
     当 以 path 模式构造重定向规则
     那么 生成 5 条规则且号段为 9101 到 9105
     并且 github 通道替换目标为 "https://cloudflare-github-proxy.zeek-zhao.workers.dev/gh/0123456789abcdef0123456789abcdef\1"
@@ -111,7 +111,7 @@
     当 把配置投影为落库形态再归一化
     那么 再归一化结果 hostValid 为 true
     并且 投影不含 hostValid 与 hostError 字段
-    并且 以投影配置构造重定向规则仍为 5 条
+    并且 以投影配置构造重定向规则为 4 条（github 网页默认不代理）
 
   场景: 非法地址投影往返给出可读文案且不出现 undefined
     假如 GitHub 加速配置使用非法代理地址 "https://gh.example.com"
@@ -143,3 +143,36 @@
     当 写入加速规则失败且号段原有旧规则
     那么 封装返回失败且旧规则被回写
     并且 错误文案中的 KEY 被替换为掩码
+
+  # —— 2026-12-04 复核（方案 B）：默认不代理 github 网页（地址栏还原）+ 默认路径模式 + pageProxy 开关 ——
+  # 背景：DNR main_frame 重定向必然改写地址栏（机制限制），且 github.com HTML 被代理会破坏
+  # 会话 Cookie 作用域 / 同源 fetch / OAuth redirect_uri；默认只代理 api/raw/gist/codeload 四个数据通道。
+
+  场景: 默认配置为路径模式且 github 网页通道默认关
+    那么 默认配置为路径模式且 gh 通道默认关且页面加速默认关
+
+  场景: pageProxy 关闭时只有四个数据通道出规则
+    假如 GitHub 加速配置为已启用且通道全开
+    当 构造重定向规则
+    那么 生成 4 条规则且号段为 9102 到 9105
+    并且 无 github 网页通道规则
+
+  场景: pageProxy 开启且 gh 通道开启后恢复五通道
+    假如 GitHub 加速配置为已启用且通道全开且页面加速开启
+    当 构造重定向规则
+    那么 生成 5 条规则且号段为 9101 到 9105
+
+  场景: pageProxy 缺省或非法值归一化为 false
+    假如 GitHub 加速配置含非法 pageProxy 值
+    那么 pageProxy 归一化为 false 且规则为 4 条
+
+  场景: 默认路径模式无 KEY 不出规则且判配置不完整
+    假如 GitHub 加速配置为已启用且通道全开且 KEY 为空且为路径模式
+    那么 生成 0 条规则
+    并且 状态文案为路径模式需 PROXY_KEY
+
+  场景: 导出脱敏保留 pageProxy 且 KEY 置空
+    假如 设置含已配置的 PROXY_KEY 且页面加速开启
+    当 构造完整快照与明文导出
+    那么 两份导出内容均不含 PROXY_KEY
+    并且 导出内容保留 pageProxy 为 true

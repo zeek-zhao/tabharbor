@@ -11923,7 +11923,16 @@ step("那么", "导入结果的加速配置不含未知字段", () => {
   const cfg = ctx.ghImported && ctx.ghImported.ghProxy;
   if (!cfg) throw new Error("导入结果缺 ghProxy");
   if ("evil" in cfg) throw new Error("未知字段未被丢弃");
-  const allowed = ["enabled", "host", "mode", "key", "channels", "passBackup", "lastError"];
+  const allowed = [
+    "enabled",
+    "host",
+    "mode",
+    "key",
+    "channels",
+    "pageProxy",
+    "passBackup",
+    "lastError",
+  ];
   for (const k of Object.keys(cfg)) if (!allowed.includes(k)) throw new Error("多出字段：" + k);
   if (cfg.passBackup !== true || cfg.enabled !== true) throw new Error("已知字段应保留");
 });
@@ -12022,6 +12031,8 @@ step("那么", "两份 HTML 均含 GitHub 加速分区与全部控件 ID", () =>
     "ghProxyResetHost",
     "ghProxyKey",
     "ghProxyAuth",
+    "ghProxyPage",
+    "ghProxyPageWarn",
     "ghProxyPassBackup",
     "ghProxyBadge",
     "ghProxyRetry",
@@ -12068,9 +12079,10 @@ step("那么", "投影不含 hostValid 与 hostError 字段", () => {
     throw new Error("派生字段 hostValid/hostError 不应入库");
 });
 
-step("那么", "以投影配置构造重定向规则仍为 5 条", () => {
+step("那么", "以投影配置构造重定向规则为 4 条（github 网页默认不代理）", () => {
   const rules = ghProxy.buildProxyRules(ctx.ghStored, { extensionId: GH_EXT_ID });
-  if (rules.length !== 5) throw new Error(`投影后规则数=${rules.length}，应为 5`);
+  if (rules.length !== 4) throw new Error(`投影后规则数=${rules.length}，应为 4`);
+  if (rules.some((r) => r.id === 9101)) throw new Error("github 网页通道不应出规则");
 });
 
 step("那么", "再归一化结果 hostValid 为 false", () => {
@@ -12206,4 +12218,78 @@ step("那么", "错误文案中的 KEY 被替换为掩码", () => {
   const err = (ctx.ghRollback && ctx.ghRollback.error) || "";
   if (err.includes(ctx.ghRollbackRawKey)) throw new Error("错误文案泄漏 KEY");
   if (!err.includes("***")) throw new Error("KEY 应替换为掩码：" + err);
+});
+
+/* ====== 2026-12-04 复核（方案 B）：pageProxy 页面加速开关 + 默认路径模式 ====== */
+
+step("假如", "GitHub 加速配置为已启用且通道全开且页面加速开启", () => {
+  ctx.ghCfg = ghBaseCfg({ pageProxy: true });
+});
+
+step("假如", "GitHub 加速配置含非法 pageProxy 值", () => {
+  ctx.ghCfg = ghBaseCfg({ pageProxy: "yes" });
+});
+
+step("假如", "GitHub 加速配置为已启用且通道全开且 KEY 为空且为路径模式", () => {
+  ctx.ghCfg = ghBaseCfg({ key: "", mode: "path" });
+});
+
+step("当", "构造重定向规则", () => {
+  ctx.ghRules = ghProxy.buildProxyRules(ctx.ghCfg, { extensionId: GH_EXT_ID });
+});
+
+step("那么", "生成 4 条规则且号段为 9102 到 9105", () => {
+  const rules = ctx.ghRules || [];
+  if (rules.length !== 4) throw new Error(`规则数=${rules.length}，应为 4`);
+  const ids = rules.map((r) => r.id).join(",");
+  if (ids !== "9102,9103,9104,9105") throw new Error("规则号段错误：" + ids);
+});
+
+step("那么", "无 github 网页通道规则", () => {
+  const rules = ctx.ghRules || [];
+  if (rules.some((r) => r.id === 9101)) throw new Error("不应有 github 网页通道规则（9101）");
+  if (rules.some((r) => String(r.condition.regexFilter || "").startsWith("^https://github")))
+    throw new Error("存在 ^https://github\\.com 匹配规则");
+});
+
+step("那么", "pageProxy 归一化为 false 且规则为 4 条", () => {
+  const cfg = ghProxy.normalizeGhProxyConfig(ctx.ghCfg);
+  if (cfg.pageProxy !== false) throw new Error("非法 pageProxy 未回退 false");
+  const rules = ghProxy.buildProxyRules(ctx.ghCfg, { extensionId: GH_EXT_ID });
+  if (rules.length !== 4) throw new Error(`规则数=${rules.length}，应为 4`);
+});
+
+step("那么", "默认配置为路径模式且 gh 通道默认关且页面加速默认关", () => {
+  const d = ghProxy.DEFAULT_GH_PROXY;
+  if (d.mode !== "path") throw new Error("默认鉴权模式应为 path");
+  if (d.channels.gh !== false) throw new Error("gh 通道默认应为关");
+  if (d.pageProxy !== false) throw new Error("pageProxy 默认应为关");
+  if (
+    d.channels.api !== true ||
+    d.channels.raw !== true ||
+    d.channels.gist !== true ||
+    d.channels.codeload !== true
+  )
+    throw new Error("四个数据通道默认应为开");
+});
+
+step("那么", "状态文案为路径模式需 PROXY_KEY", () => {
+  const state = ghProxy.proxyStateOf(ctx.ghCfg, true);
+  if (state.state !== "invalid") throw new Error("状态=" + state.state);
+  if (!state.text.includes("路径模式") || !state.text.includes("PROXY_KEY"))
+    throw new Error("文案=" + state.text);
+});
+
+step("假如", "设置含已配置的 PROXY_KEY 且页面加速开启", () => {
+  ctx.ghSettings = {
+    ...JSON.parse(JSON.stringify(ctx.store?.DEFAULT_SETTINGS || {})),
+    ghProxy: ghBaseCfg({ pageProxy: true }),
+  };
+  ctx.ghModel = { windows: [], groups: [], tabs: [], trash: [], settings: ctx.ghSettings };
+});
+
+step("那么", "导出内容保留 pageProxy 为 true", () => {
+  const plain = JSON.parse(ctx.ghExports.plain);
+  if (plain.settings.ghProxy.pageProxy !== true) throw new Error("导出应保留 pageProxy=true");
+  if (plain.settings.ghProxy.key !== "") throw new Error("导出 KEY 应为空");
 });

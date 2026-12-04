@@ -81,21 +81,28 @@ export const GH_PROXY_RESOURCE_TYPES = [
 /** 代理域名通配 origin（manifest optional_host_permissions 与运行时申请共用）。 */
 export const GH_PROXY_WILDCARD_ORIGIN = "https://*.workers.dev/*";
 
+/** 默认通道开关：github 网页通道默认关（2026-12-04 复核：main_frame 重定向会改写地址栏、
+ *  破坏 GitHub 会话 Cookie 作用域/同源 fetch/OAuth redirect_uri，默认只代理四个数据通道）。 */
 export const DEFAULT_GH_PROXY_CHANNELS = Object.freeze({
-  gh: true,
+  gh: false,
   api: true,
   raw: true,
   gist: true,
   codeload: true,
 });
 
-/** 设置默认值：passBackup 默认关（Token 不出本机，已定口径 2）。 */
+/** 页面加速默认关：github.com 网页代理是实验能力，用户显式开启并知晓地址栏代价后才生效。 */
+export const DEFAULT_GH_PROXY_PAGE_PROXY = false;
+
+/** 设置默认值：passBackup 默认关（Token 不出本机，已定口径 2）；
+ *  mode 默认 path（2026-12-04 复核：Cookie 模式依赖第三方 Cookie，浏览器策略可能拦截导致 401）。 */
 export const DEFAULT_GH_PROXY = Object.freeze({
   enabled: false,
   host: DEFAULT_GH_PROXY_HOST,
-  mode: "cookie",
+  mode: "path",
   key: "",
   channels: DEFAULT_GH_PROXY_CHANNELS,
+  pageProxy: DEFAULT_GH_PROXY_PAGE_PROXY,
   passBackup: false,
   lastError: "",
 });
@@ -155,6 +162,8 @@ export function normalizeGhProxyConfig(raw) {
     mode,
     key: validateProxyKey(key) ? key.toLowerCase() : key,
     channels,
+    // 2026-12-04 复核新增：页面加速开关（github.com 网页代理），非布尔一律回退 false
+    pageProxy: src.pageProxy === true,
     passBackup: src.passBackup === true,
     lastError: typeof src.lastError === "string" ? src.lastError : "",
   };
@@ -172,6 +181,8 @@ export function sanitizeGhProxyForExport(raw) {
     mode: cfg.mode,
     key: "",
     channels: { ...cfg.channels },
+    // 2026-12-04 复核新增：pageProxy 非敏感，导出保留（恢复后无需重新选择）
+    pageProxy: cfg.pageProxy,
     passBackup: cfg.passBackup,
   };
 }
@@ -188,6 +199,7 @@ export function toStoredGhProxy(raw) {
     mode: cfg.mode,
     key: cfg.key,
     channels: { ...cfg.channels },
+    pageProxy: cfg.pageProxy,
     passBackup: cfg.passBackup,
     lastError: cfg.lastError,
   };
@@ -203,10 +215,14 @@ export function proxyOriginsOf(raw) {
   return origins;
 }
 
-/** 当前生效的通道列表（按 CHANNELS 顺序）。 */
+/** 当前生效的通道列表（按 CHANNELS 顺序）。
+ *  2026-12-04 复核：github 网页通道（gh）仅在 pageProxy 开启时生效——
+ *  main_frame 重定向会改写地址栏并破坏 GitHub 登录态/同源 fetch/OAuth，默认不代理网页。 */
 export function activeChannelsOf(raw) {
   const cfg = normalizeGhProxyConfig(raw);
-  return GH_PROXY_CHANNELS.filter((c) => cfg.channels[c.key] !== false);
+  return GH_PROXY_CHANNELS.filter(
+    (c) => cfg.channels[c.key] !== false && (c.key !== "gh" || cfg.pageProxy === true)
+  );
 }
 
 /**

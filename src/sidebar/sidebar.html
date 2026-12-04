@@ -392,14 +392,12 @@
             <div class="plain-block">
               <div class="t">新标签页接管指引（三步）</div>
               <div class="d">
-                ① 在 manifest.json 声明 chrome_url_overrides.newtab 指向
-                home/home.html；② 在扩展管理页点击「重新加载」重载扩展；③
+                ① 在 manifest.json 声明 chrome_url_overrides.newtab 指向 home/home.html；②
+                在扩展管理页点击「重新加载」重载扩展；③
                 打开新标签页验证是否接管。注意：隐身窗口与企业策略可能限制新标签页接管或扩展页面显示，状态会如实呈现，不静默降级。
               </div>
               <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px">
-                <button class="btn" id="newtabOpenExtensions" type="button">
-                  打开扩展管理页
-                </button>
+                <button class="btn" id="newtabOpenExtensions" type="button">打开扩展管理页</button>
                 <button class="btn" id="newtabOpenHome" type="button">打开插件主页</button>
                 <button class="btn" id="newtabOpenTest" type="button">打开新标签页测试</button>
                 <button class="btn" id="newtabRedetect" type="button">重新检测</button>
@@ -417,8 +415,8 @@
                 <div class="t">我希望接管新标签页（意图记录）</div>
                 <div class="d">
                   Chrome MV3 的 chrome_url_overrides.newtab 为 manifest
-                  静态声明，运行时无法动态开关；此偏好仅作意图记录，实际生效需在
-                  manifest 声明并重载扩展。
+                  静态声明，运行时无法动态开关；此偏好仅作意图记录，实际生效需在 manifest
+                  声明并重载扩展。
                 </div>
               </div>
               <button class="switch" id="newtabOverrideSwitch" type="button"></button>
@@ -619,14 +617,17 @@
                 <div class="opt-row" data-ghproxy-mode="cookie">
                   <span class="radio"></span>
                   <div>
-                    <div class="t">Cookie 模式（推荐）</div>
-                    <div class="d">先点「打开认证页」一次，之后重定向地址不含 KEY</div>
+                    <div class="t">Cookie 模式</div>
+                    <div class="d">
+                      先点「打开认证页」一次，之后重定向地址不含 KEY；浏览器第三方 Cookie
+                      策略可能拦截，导致部分资源 401
+                    </div>
                   </div>
                 </div>
                 <div class="opt-row" data-ghproxy-mode="path">
                   <span class="radio"></span>
                   <div>
-                    <div class="t">路径模式</div>
+                    <div class="t">路径模式（推荐）</div>
                     <div class="d">
                       重定向地址带 /&lt;KEY&gt;/，与命令行 git 一致；KEY 会出现在地址栏与历史记录
                     </div>
@@ -644,11 +645,22 @@
                   <button class="mini-btn" id="ghProxyAuth" type="button">打开认证页</button>
                 </div>
                 <p>KEY 只保存在本机扩展存储：不进备份导出、不写日志、不上传任何服务器。</p>
+                <div class="switch-row">
+                  <div>
+                    <div class="t">页面加速（实验）</div>
+                    <div class="d">
+                      代理 github.com 网页本身：地址栏会变成代理域名，GitHub 登录态可能失效，
+                      页面内请求可能被 CORS 拦截；仅用于临时打开页面，默认关闭
+                    </div>
+                  </div>
+                  <button class="switch" id="ghProxyPage" type="button"></button>
+                </div>
                 <div class="sec-title">重定向通道</div>
                 <div class="ghproxy-channels">
-                  <div class="ghproxy-ch">
-                    <span>github 网页</span
-                    ><button class="switch on" data-ghproxy-ch="gh" type="button"></button>
+                  <div class="ghproxy-ch" data-ghproxy-ch-row="gh">
+                    <span title="开启后地址栏会显示代理域名，GitHub 登录态可能失效，仅用于打开页面"
+                      >github 网页（实验 · 会改变地址栏）</span
+                    ><button class="switch" data-ghproxy-ch="gh" type="button"></button>
                   </div>
                   <div class="ghproxy-ch">
                     <span>api</span
@@ -667,23 +679,32 @@
                     ><button class="switch on" data-ghproxy-ch="codeload" type="button"></button>
                   </div>
                 </div>
-                <p>github 网页通道按需开启：Worker 出口 IP 访问网页可能被上游限流，其余四个通道不受影响。</p>
+                <p>
+                  github 网页通道需先开启「页面加速（实验）」：Worker 出口 IP
+                  访问网页可能被上游限流， 其余四个通道不受影响
+                </p>
                 <div class="switch-row">
                   <div>
                     <div class="t">备份请求也走代理</div>
                     <div class="d">
-                      默认关闭：GitHub 备份的 Token 不经代理（本扩展自身请求被排除）；开启后备份
-                      API 请求同样转发到 Worker
+                      默认关闭：GitHub 备份的 Token 不经代理（本扩展自身请求被排除）；开启后备份 API
+                      请求同样转发到 Worker
                     </div>
                   </div>
                   <button class="switch" id="ghProxyPassBackup" type="button"></button>
                 </div>
                 <div class="ghproxy-status">
                   <span class="ghproxy-badge" id="ghProxyBadge">未启用</span>
+                  <span class="ghproxy-badge warn" id="ghProxyPageWarn" hidden
+                    >页面加速中 · 地址栏为代理域名</span
+                  >
                   <button class="mini-btn" id="ghProxyRetry" type="button">重新应用</button>
                 </div>
                 <p class="ghproxy-error" id="ghProxyError" hidden></p>
-                <p>若曾安装独立版 GitHub Proxy Redirector，请先卸载再启用本功能，避免规则叠加导致路径双写。</p>
+                <p>
+                  若曾安装独立版 GitHub Proxy
+                  Redirector，请先卸载再启用本功能，避免规则叠加导致路径双写。
+                </p>
               </div>
             </div>
             <div class="sec-title" style="margin-top: 18px">通用导入</div>
@@ -802,7 +823,9 @@
             spellcheck="false"
             placeholder="https://example.com/page"
           />
-          <div class="modal-hint" id="linkHint">已打开标签会跳转到新地址；未打开标签只更新链接。</div>
+          <div class="modal-hint" id="linkHint">
+            已打开标签会跳转到新地址；未打开标签只更新链接。
+          </div>
           <div class="modal-actions">
             <button class="btn" data-modal-close="modalLink" type="button">取消</button
             ><button class="btn primary" id="btnLinkSave" type="button">保存</button>

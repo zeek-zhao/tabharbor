@@ -3314,7 +3314,7 @@ export async function bootShell(root) {
       return "";
     }
   };
-  const renderGhProxyBadge = (host, state) => {
+  const renderGhProxyBadge = (host, state, cfg = null) => {
     const r = host.root;
     const badge = r.querySelector("#ghProxyBadge");
     if (!badge) return;
@@ -3324,6 +3324,16 @@ export async function bootShell(root) {
       "warn",
       state.state === "invalid" || state.state === "error" || state.state === "unauthorized"
     );
+    // 2026-12-04 复核新增：页面加速角标——pageProxy 与 gh 通道同时开启且规则确实生效时提醒地址栏代价
+    const pageWarn = r.querySelector("#ghProxyPageWarn");
+    if (pageWarn)
+      pageWarn.hidden = !(
+        state.state === "active" &&
+        cfg &&
+        cfg.pageProxy === true &&
+        cfg.channels &&
+        cfg.channels.gh !== false
+      );
     const err = r.querySelector("#ghProxyError");
     if (err) {
       const text =
@@ -3338,12 +3348,12 @@ export async function bootShell(root) {
   const refreshGhProxyState = async (host = mainHost) => {
     const cfg = ghProxyCfg();
     if (!cfg.enabled) {
-      renderGhProxyBadge(host, ghProxy.proxyStateOf(cfg, true));
+      renderGhProxyBadge(host, ghProxy.proxyStateOf(cfg, true), cfg);
       return;
     }
     const granted = await ghProxyDnr.hasProxyHosts(cfg, chrome);
     const applied = (await ghProxyDnr.readAppliedRules(chrome)).length;
-    renderGhProxyBadge(host, ghProxy.proxyStateOf(cfg, granted, { applied }));
+    renderGhProxyBadge(host, ghProxy.proxyStateOf(cfg, granted, { applied }), cfg);
   };
   const syncGhProxyFields = (host = mainHost) => {
     const r = host.root;
@@ -3364,12 +3374,18 @@ export async function bootShell(root) {
     );
     const pb = r.querySelector("#ghProxyPassBackup");
     if (pb) pb.classList.toggle("on", cfg.passBackup === true);
+    // 2026-12-04 复核新增：页面加速开关态；gh 通道在页面加速关闭时灰显（不可点）。
+    const pageSw = r.querySelector("#ghProxyPage");
+    if (pageSw) pageSw.classList.toggle("on", cfg.pageProxy === true);
+    r.querySelectorAll('[data-ghproxy-ch-row="gh"]').forEach((row) =>
+      row.classList.toggle("dim", cfg.pageProxy !== true)
+    );
     // 认证页只在 Cookie 模式有意义（路径模式地址自带 KEY）。
     const authBtn = r.querySelector("#ghProxyAuth");
     if (authBtn) authBtn.disabled = cfg.mode !== "cookie";
     // 2026-12-04 复核修复（P1-2）：初次渲染不假设已授权（granted 传 null），
     // 由异步 refreshGhProxyState 用真实权限/规则数覆盖，避免开关瞬间闪「已生效 N 条」。
-    renderGhProxyBadge(host, ghProxy.proxyStateOf(cfg, null));
+    renderGhProxyBadge(host, ghProxy.proxyStateOf(cfg, null), cfg);
     void refreshGhProxyState(host);
   };
   // 从 DOM 读回当前配置（含未保存的输入），交给纯函数归一化后落库。
@@ -3389,6 +3405,9 @@ export async function bootShell(root) {
       key: r.querySelector("#ghProxyKey") ? r.querySelector("#ghProxyKey").value : base.key,
       mode: modeRow ? modeRow.dataset.ghproxyMode : base.mode,
       channels,
+      pageProxy: !!(
+        r.querySelector("#ghProxyPage") && r.querySelector("#ghProxyPage").classList.contains("on")
+      ),
       passBackup: !!(
         r.querySelector("#ghProxyPassBackup") &&
         r.querySelector("#ghProxyPassBackup").classList.contains("on")
@@ -3433,7 +3452,8 @@ export async function bootShell(root) {
       ? "规则应用失败：" + (res.error || "未知错误")
       : cfg.enabled
         ? res.applied > 0
-          ? `GitHub 加速已生效（${res.applied} 条规则）`
+          ? // 2026-12-04 复核新增：规则写入成功时提醒已打开的 GitHub 标签需刷新
+            `GitHub 加速已生效（${res.applied} 条规则）；已打开的 GitHub 标签需刷新后生效`
           : // 2026-12-04 复核修复（P1-1）：Cookie 模式缺 KEY 等配置不完整时不再谎报「已生效」
             "配置不完整，暂无规则写入（详见状态提示）"
         : "GitHub 加速已关闭";
@@ -3498,8 +3518,23 @@ export async function bootShell(root) {
       }
       void apply({ key });
     });
+    // 2026-12-04 复核新增：页面加速开关（github.com 网页代理的总闸，默认关）。
+    r.querySelector("#ghProxyPage")?.addEventListener("click", (event) => {
+      const btn = event.currentTarget;
+      const next = !btn.classList.contains("on");
+      btn.classList.toggle("on", next);
+      void apply({ pageProxy: next });
+    });
     r.querySelectorAll("[data-ghproxy-ch]").forEach((btn) => {
       btn.addEventListener("click", () => {
+        // 页面加速关闭时 gh 通道灰显不可开（main_frame 重定向会改写地址栏）。
+        if (
+          btn.dataset.ghproxyCh === "gh" &&
+          !r.querySelector("#ghProxyPage")?.classList.contains("on")
+        ) {
+          toast("页面加速未开启：github 网页代理默认关闭，请先打开「页面加速（实验）」");
+          return;
+        }
         btn.classList.toggle("on");
         const channels = {};
         r.querySelectorAll("[data-ghproxy-ch]").forEach((x) => {

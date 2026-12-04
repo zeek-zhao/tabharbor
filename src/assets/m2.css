@@ -1147,3 +1147,11 @@ body {
   color: var(--warn);
   margin: 6px 0 0;
 }
+
+/* 2026-12-04 复核新增：页面加速（pageProxy）关闭时 github 网页通道灰显 */
+.ghproxy-ch.dim {
+  opacity: 0.45;
+}
+.ghproxy-ch.dim .switch {
+  pointer-events: none;
+}

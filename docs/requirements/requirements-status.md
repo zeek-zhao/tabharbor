@@ -642,3 +642,24 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 - 连带：原存储驱动 E2E 段配置改为合法 KEY（P1-1 修复后空 KEY 正确出 0 条规则）。
 
 证据：`npm test` 614/614（608→614：`features/68` 复核修复 6 场景）；`npm run test:e2e` 本地三次全 PASS（新增 UI 启用路径取证段）；constraints/compliance/committer/contrast/format:check 全绿；GitHub CI run 47326375974（提交 `990bc34`，PR #38）：`test` job success，`e2e` job 前两次失败、第三次重跑 success——两次失败点漂移（①侧边栏窗口树等待 30s 超时、②「容器加号相邻插入」前置缺已绑定真实窗口），均位于本次未改动的依赖真机窗口自动配对的段，判定为 runner 时序 flake（本地 5 次连跑全绿；`tests/e2e-chromium.mjs:762/769` 的 `waitForFunction` 把 options 误传为 arg 属既有笔误，超时实际走默认 30s）。
+
+## 43. 2026-12-04 GitHub 加速 · 方案 B 落地：默认不代理 github 网页 + pageProxy 开关（来源：地址栏被改写复核文档）
+
+> 结论口径：DNR main_frame 重定向必然改写地址栏（机制限制，webRequest 阻塞在 MV3 已移除且被红线禁用）；
+> github.com 的 HTML 被代理会破坏会话 Cookie 作用域 / 同源 fetch / OAuth redirect_uri。
+> 选定方案 B：默认只代理 api/raw/gist/codeload 四个数据通道；保留 github 网页通道但拆出
+> 「页面加速（实验）」独立开关（默认关，开启需知晓地址栏/登录态代价）。
+
+| 项 | 落地内容 | 状态 |
+| --- | --- | --- |
+| 默认值收口 | `DEFAULT_GH_PROXY`：`channels.gh=false`、`mode="path"`（Cookie 模式保留并标注第三方 Cookie 拦截风险）；已有配置不被覆盖（存储值经 `toStoredGhProxy` 归一化，仅新装默认值变化） | 已验证（BDD） |
+| pageProxy 字段 | 新增 boolean（默认 false）：归一化非法值回退 false；落库投影与导出脱敏均保留（非敏感）；`activeChannelsOf` 对 gh 通道增加 pageProxy 闸——pageProxy=false 时 `buildProxyRules` 只出 4 条（9102–9105），无 `^https://github\.com` 规则 | 已验证（BDD + 真机） |
+| 设置页（三端同构） | gh 通道行改名「github 网页（实验 · 会改变地址栏）」+ tooltip；新增「页面加速（实验）」开关行（pageProxy 关 → gh 通道灰显不可开）；路径模式标注（推荐）；Cookie 模式补「浏览器第三方 Cookie 策略可能拦截，导致部分资源 401」 | 已验证（真机 DOM） |
+| 提示 | 开关打开成功且规则数 > 0 时 toast 追加「已打开的 GitHub 标签需刷新后生效」；pageProxy+gh 同时生效时徽标旁追加 warn 角标「页面加速中 · 地址栏为代理域名」 | 已验证（真机） |
+| 红线 | 未引入 webRequest / cookies / all_urls / content_scripts；未申请自定义域名；未改 Worker 代码 | 已验证（constraints 全绿） |
+
+- 真机取证（`tests/e2e-chromium.mjs` 方案 B 段）：headless 无法自动确认 Chrome 原生权限弹窗，且 **DNR redirect 需真实授予的 host 权限才在网络层生效**——取证段使用 `src/` 测试副本（仅把 6 个可选主机权限提升为 `host_permissions`，load-unpacked 安装即授予），permissions / declarativeNetRequest API 全程真实无 stub。断言输出：默认态 gh/pageProxy off + 路径模式选中；开启 + KEY 后 `getDynamicRules()` **恰 4 条（9102–9105，无 github.com 规则）**；**打开 https://github.com/zeek-zhao/tabharbor 地址栏保持 github.com 不变（核心证据）**；raw 文件 main_frame 落点 `cloudflare-github-proxy.zeek-zhao.workers.dev/raw/`（真实 Worker，HTTP 可达）；对照组手动开 pageProxy + gh → 5 条（9101–9105）且 github.com 地址栏改写为代理域（证明确为机制限制）；关闭总开关 → 9101–9105 全清空；侧边栏/独立窗徽标一致。
+- Worker 侧待办（另一仓库 ai-tools，本次未动）：① Cookie 属性（GitHub 页面子资源请求属第三方上下文，可能不带 Cookie → 401）；② 对 raw/codeload 通道响应建议加 `Referrer-Policy: no-referrer`（路径模式 KEY 会经 Referer 外泄给第三方页面）。
+- 残余已知限制（知情保留）：路径模式 KEY 进 URL（历史记录/Referer/Worker 访问日志，设置页已披露）；开启加速后已打开的 GitHub 标签需手动刷新；pageProxy 开启期间 GitHub 网页登录态可能失效（已用角标与 toast 提示）。
+
+证据：`npm test` 620/620（614→620：方案 B 新增 6 场景并适配既有 5 条规则断言场景）；`npm run test:e2e` PASS（重写 UI 取证段）；constraints/compliance/committer/contrast/format:check 全绿。
