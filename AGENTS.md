@@ -37,6 +37,7 @@ Chrome MV3 标签管理扩展：把「真实浏览器窗口 → 分组（可嵌�
 | docs/requirements/requirements-status.md | **当前功能状态台账**（唯一需求状态源）：功能 / 模块 / 验收 / 状态 / 测试覆盖 / 限制 |
 | docs/architecture/module-map.md          | 架构模块地图：模块职责、数据流、存储键、权限、宿主模型                              |
 | docs/testing/test-matrix.md              | BDD / E2E / 门禁矩阵与证据口径（本地 BDD、CI E2E、真机手工分层）                    |
+| docs/release/v0.4.0.md                   | v0.4.0 正式版变更、已知限制、验收证据、遗留待办                                     |
 | docs/release/v0.3.0.md                   | v0.3.0 正式版变更、已知限制、验收证据、遗留待办                                     |
 | docs/object-model.md                     | 窗口/分组/标签定义、类型判定、拖拽互转与身份规则                                    |
 | docs/operations/user-guide.md            | 日常使用指南（树操作、搜索定位、快捷键、回收站、主题、PiP）                         |
@@ -64,5 +65,6 @@ samples/      演示数据与校验脚本
 ## 6. 版本状态
 
 - `main` @ `v0.2.0`（tag `v0.2.0`）：已发布基线。
+- `v0.4.0`（manifest `0.4.0`）：已发布，tag `v0.4.0`，详见 `docs/release/v0.4.0.md`。
 - `v0.3.0`（manifest `0.3.0`）：已发布，tag `v0.3.0`，详见 `docs/release/v0.3.0.md`。
 - `release/v0.3.0-preview` 分支保留用于 hotfix 决策；已确认合并的旧开发分支已按发布流程删除。
