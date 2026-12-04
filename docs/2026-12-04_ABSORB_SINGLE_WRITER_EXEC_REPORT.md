@@ -98,6 +98,7 @@ shell 逐个 move 时用 `res.index + 1` 推进游标——每次移动都会让
 | `npm run compliance` | 0 项命中 |
 | `npm run committer` | 唯一授权邮箱 |
 | `npm run contrast` | 全部达标（设计态计算） |
+| GitHub CI（run [47309021877](https://github.com/zeek-zhao/tabharbor/actions/runs/47309021877)） | `test` + `e2e` 双 job success，提交 `91fa1b8` |
 
 **已实现（mock/纯函数通过）**：P0 吸附强度与级联、P1 批量落点与回滚记录、P2 落点判定（`tabId`）、
 链接空格提示、性能改动。
