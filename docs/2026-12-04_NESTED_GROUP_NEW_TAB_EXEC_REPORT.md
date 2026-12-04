@@ -89,6 +89,7 @@ const parentId = firstGroup ? firstGroup.id : ownerWin.id; // ReferenceError
 | `npm run compliance` | 0 项命中（开源合规） |
 | `npm run committer` | 全部提交人唯一授权邮箱 |
 | `npm run contrast` | 全部达标（设计态计算） |
+| GitHub CI（run [47303865294](https://github.com/zeek-zhao/tabharbor/actions/runs/47303865294)） | `test` + `e2e` 双 job success，提交 `59d2f90` |
 
 **已实现（mock/纯函数通过）**：P0-1 吸附层级、P1 不变式与计数、跨窗口 opener 守卫、离线叶子槽位。
 **已验证（真机 E2E）**：P0-2 插入父容器 —— 真机播种 `w_nest > g_nest1 > g_nest2`，
