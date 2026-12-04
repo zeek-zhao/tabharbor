@@ -641,4 +641,4 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 - 真 Chromium 重定向后的网络行为仍依赖用户自建 Worker + host 授权（环境限制，未在冒烟范围）。
 - 连带：原存储驱动 E2E 段配置改为合法 KEY（P1-1 修复后空 KEY 正确出 0 条规则）。
 
-证据：`npm test` 614/614（608→614：`features/68` 复核修复 6 场景）；`npm run test:e2e` PASS（新增 UI 启用路径取证段）；constraints/compliance/committer/contrast/format:check 全绿。
+证据：`npm test` 614/614（608→614：`features/68` 复核修复 6 场景）；`npm run test:e2e` 本地三次全 PASS（新增 UI 启用路径取证段）；constraints/compliance/committer/contrast/format:check 全绿；GitHub CI run 47326375974（提交 `990bc34`，PR #38）：`test` job success，`e2e` job 前两次失败、第三次重跑 success——两次失败点漂移（①侧边栏窗口树等待 30s 超时、②「容器加号相邻插入」前置缺已绑定真实窗口），均位于本次未改动的依赖真机窗口自动配对的段，判定为 runner 时序 flake（本地 5 次连跑全绿；`tests/e2e-chromium.mjs:762/769` 的 `waitForFunction` 把 options 误传为 arg 属既有笔误，超时实际走默认 30s）。
