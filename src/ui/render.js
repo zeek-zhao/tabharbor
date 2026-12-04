@@ -23,6 +23,9 @@ const PENCIL =
   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M3 17.2V21h3.8L17.9 9.9l-3.8-3.8L3 17.2zM20.7 7.1a1 1 0 0 0 0-1.4l-2.4-2.4a1 1 0 0 0-1.4 0l-1.8 1.8 3.8 3.8 1.8-1.8z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
 // TH-PLAN-2026-12-01-03 P0-2（2026-12-01）：标签行星标收藏——空心星未收藏，.on 实心高亮已收藏；
 // 收藏进插件主页常用网址（分类固定 other），不调用 chrome.bookmarks/history。
+// P1-1（2026-12-04）：叶子「修改网页链接」——链条图标，与重命名（改标题）入口独立。
+const LINK =
+  '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M10 13a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.7 1.7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M14 11a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.7-1.7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
 const STAR =
   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.8L12 3.6z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
 // 星标比对口径（D2）：规范化 URL = 去首尾空白后精确比对（与壳层收藏逻辑一致）。
@@ -263,6 +266,8 @@ function leafRow(t, opts) {
   const closeBtn = open
     ? `<button class="close-x" data-act="close" title="关闭网页" aria-label="关闭网页">${XI}</button>`
     : "";
+  // P1-1（2026-12-04）：修改网页链接——仅叶子渲染，与重命名（改标题）分开。
+  const linkBtn = `<button class="link-x" data-act="edit-link" title="修改网页链接" aria-label="修改网页链接">${LINK}</button>`;
   // D11（2026-11-23）：内部页（chrome:///about:/file:///chrome-extension://）标题缺失时
   // 用「协议页面」兜底；所有文本走 escapeHtml，异常 URL 不产生裸 HTML。
   const rawTitle = String(t.title || "").trim();
@@ -277,7 +282,7 @@ function leafRow(t, opts) {
   // 2026-11-27 P0：垃圾桶放最右，为删除到回收站唯一行内入口。
   // P0-2（2026-12-01）：星标放最左（状态切换优先于操作）。
   // O9（2026-12-02 复核）：行级悬浮提示——标题 + 完整 URL（链接显隐关闭时也能看到完整地址）。
-  return `<div class="leaf${open ? " open" : ""}${sel}${dim}" data-id="${t.id}" data-kind="leaf" draggable="true" title="${escapeHtml(leafTooltip(t))}">${prefix}<span class="title">${escapeHtml(showTitle)}</span>${link}${note}<span class="row-ops">${starBtn}${closeBtn}${copyBtn}${renameBtn}${trashBtn}</span></div>`;
+  return `<div class="leaf${open ? " open" : ""}${sel}${dim}" data-id="${t.id}" data-kind="leaf" draggable="true" title="${escapeHtml(leafTooltip(t))}">${prefix}<span class="title">${escapeHtml(showTitle)}</span>${link}${note}<span class="row-ops">${starBtn}${closeBtn}${copyBtn}${renameBtn}${linkBtn}${trashBtn}</span></div>`;
 }
 
 // FR-008：短链接——去协议头，超长截断

@@ -692,6 +692,30 @@
       </div>
     </div>
 
+    <!-- P1-1（2026-12-04）：修改网页链接（叶子行内链条图标） -->
+    <div id="modalLink" class="mask" hidden>
+      <div class="modal narrow">
+        <header>
+          <h3>修改网页链接</h3>
+          <button class="x tbtn" data-modal-close="modalLink" type="button">✕</button>
+        </header>
+        <div class="content">
+          <input
+            class="edit-input"
+            id="linkInput"
+            type="text"
+            spellcheck="false"
+            placeholder="https://example.com/page"
+          />
+          <div class="modal-hint" id="linkHint">已打开标签会跳转到新地址；未打开标签只更新链接。</div>
+          <div class="modal-actions">
+            <button class="btn" data-modal-close="modalLink" type="button">取消</button
+            ><button class="btn primary" id="btnLinkSave" type="button">保存</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 新建 / 备注 -->
     <div id="modalNew" class="mask" hidden>
       <div class="modal narrow">

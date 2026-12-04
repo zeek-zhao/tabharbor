@@ -346,6 +346,7 @@ body {
 .copy-x,
 .close-x,
 .rename-x,
+.link-x,
 .trash-x,
 .star-x,
 .add-tab-x,
@@ -365,6 +366,7 @@ body {
 .copy-x:focus-visible,
 .close-x:focus-visible,
 .rename-x:focus-visible,
+.link-x:focus-visible,
 .trash-x:focus-visible,
 .star-x:focus-visible,
 .add-tab-x:focus-visible,
@@ -377,6 +379,7 @@ body {
 .copy-x:disabled,
 .close-x:disabled,
 .rename-x:disabled,
+.link-x:disabled,
 .trash-x:disabled,
 .star-x:disabled,
 .add-tab-x:disabled,
@@ -388,6 +391,7 @@ body {
 }
 .copy-x:hover:not(:disabled),
 .rename-x:hover:not(:disabled),
+.link-x:hover:not(:disabled),
 .add-tab-x:hover:not(:disabled),
 .add-group-x:hover:not(:disabled),
 .container-open-x:hover:not(:disabled),
@@ -584,6 +588,17 @@ body {
 }
 .modal .content {
   padding: 12px 14px;
+}
+/* P1-1（2026-12-04）：修改链接弹窗的行内说明——协议被拒/校验失败时就地提示，不静默失败。 */
+.modal-hint {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--fg2);
+  word-break: break-all;
+}
+.modal-hint.error {
+  color: var(--warn);
 }
 .cat-bar {
   display: flex;

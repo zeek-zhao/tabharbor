@@ -2051,6 +2051,113 @@ try {
   assert.ok(modalClosed, "设置弹窗未关闭");
   console.log("E2E 星标收藏分类固定other/移出不删叶子/接管状态与意图偏好通过");
 
+  // —— 2026-12-04 P1-1：叶子「修改网页链接」图标（真实弹窗 + 真机跳转 + 非法协议拒绝）——
+  await win.evaluate(async (sample) => {
+    await chrome.storage.local.set({
+      windows: sample.windows,
+      groups: sample.groups,
+      tabs: sample.tabs,
+    });
+  }, SAMPLE);
+  await win.reload();
+  await win.waitForFunction(() => !!document.querySelector('.leaf[data-id="t_project_1"]'), {
+    timeout: 10000,
+  });
+  const linkIcon = await win.evaluate(
+    () => !!document.querySelector('.leaf[data-id="t_project_1"] [data-act="edit-link"]')
+  );
+  assert.ok(linkIcon, "叶子行缺「修改网页链接」图标");
+  // 绑定真实标签：已打开分支走 chrome.tabs.update
+  const linkTab = await win.evaluate(() =>
+    chrome.tabs.create({ url: "https://example.com/link-target", active: false }).then((t) => t.id)
+  );
+  await win.evaluate(async (tabId) => {
+    const d = await chrome.storage.local.get("tabs");
+    const tabs = d.tabs.map((t) =>
+      t.id === "t_project_1"
+        ? { ...t, tabId, url: "https://example.com/link-target", open: true, title: "link-target" }
+        : t
+    );
+    await chrome.storage.local.set({ tabs });
+  }, linkTab);
+  await win.waitForSelector('.leaf[data-id="t_project_1"] [data-act="edit-link"]', {
+    timeout: 5000,
+  });
+  await win.evaluate(() =>
+    document.querySelector('.leaf[data-id="t_project_1"] [data-act="edit-link"]').click()
+  );
+  await win.waitForSelector("#modalLink:not([hidden])", { timeout: 5000 });
+  const prefilled = await win.evaluate(() => document.querySelector("#linkInput").value);
+  assert.equal(prefilled, "https://example.com/link-target", "弹窗应预填当前链接");
+  // 非法协议：就地报错、不写模型、不跳转
+  await win.fill("#linkInput", "javascript:alert(1)");
+  await win.click("#btnLinkSave");
+  await win.waitForFunction(
+    () => document.querySelector("#linkHint")?.classList.contains("error") === true,
+    undefined,
+    { timeout: 5000 }
+  );
+  const afterBad = await win.evaluate(() =>
+    chrome.storage.local
+      .get("tabs")
+      .then(({ tabs }) => tabs.find((t) => t.id === "t_project_1").url)
+  );
+  assert.equal(afterBad, "https://example.com/link-target", "非法协议不得写入模型");
+  // 合法链接：已打开 → tabs.update 跳转 + 模型同步
+  // 用 about:blank#… 作跳转目标：离线环境也能稳定加载，避免网络失败掩盖 tabs.update 是否真的发生
+  await win.fill("#linkInput", "about:blank#tabharbor-edit");
+  await win.click("#btnLinkSave");
+  await win.waitForFunction(() => document.querySelector("#modalLink").hidden, undefined, {
+    timeout: 5000,
+  });
+  await win.waitForFunction(
+    () =>
+      chrome.storage.local
+        .get("tabs")
+        .then(
+          ({ tabs }) =>
+            tabs.find((t) => t.id === "t_project_1").url === "about:blank#tabharbor-edit"
+        ),
+    undefined,
+    { timeout: 5000 }
+  );
+  const moved = await win.evaluate(
+    (tabId) =>
+      new Promise((r) =>
+        chrome.tabs.get(tabId, (t) => r(String((t && (t.url || t.pendingUrl)) || "")))
+      ),
+    linkTab
+  );
+  assert.ok(moved.includes("about:blank#tabharbor-edit"), `已打开标签应真实跳转，实际 ${moved}`);
+  await win.evaluate((tabId) => chrome.tabs.remove(tabId), linkTab);
+  // 未打开分支：只改模型
+  await win.evaluate(async () => {
+    const d = await chrome.storage.local.get("tabs");
+    const tabs = d.tabs.map((t) =>
+      t.id === "t_project_2" ? { ...t, tabId: undefined, open: false } : t
+    );
+    await chrome.storage.local.set({ tabs });
+  });
+  await win.waitForSelector('.leaf[data-id="t_project_2"] [data-act="edit-link"]', {
+    timeout: 5000,
+  });
+  await win.evaluate(() =>
+    document.querySelector('.leaf[data-id="t_project_2"] [data-act="edit-link"]').click()
+  );
+  await win.waitForSelector("#modalLink:not([hidden])", { timeout: 5000 });
+  await win.fill("#linkInput", "https://example.com/offline-edit");
+  await win.click("#btnLinkSave");
+  await win.waitForFunction(() => document.querySelector("#modalLink").hidden, undefined, {
+    timeout: 5000,
+  });
+  const offlineUrl = await win.evaluate(() =>
+    chrome.storage.local
+      .get("tabs")
+      .then(({ tabs }) => tabs.find((t) => t.id === "t_project_2").url)
+  );
+  assert.equal(offlineUrl, "https://example.com/offline-edit", "未打开叶子应只更新模型链接");
+  console.log("E2E 修改链接图标/非法协议拒绝/已打开跳转与未打开改模型通过");
+
   console.log("E2E PASS — TabHarbor 真实 Chromium 冒烟全部通过");
 } finally {
   await context.close();

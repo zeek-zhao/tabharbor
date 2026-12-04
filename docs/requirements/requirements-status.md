@@ -567,3 +567,15 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | P0-3-a | 工具页深链漏判 | `OWN_EXT_PAGES` 三个正则补 `(\?.*\|#.*)?$`，与 `locate.js#OWN_TOOL_PAGE_RE` 同口径；`sidebar.html?from=quickbar#/list`、`window.html#settings` 不再被当成普通网页 | 已实现（BDD） |
 
 证据：`npm test` 542/542（536→542，`features/61_2026_12_03_align_toolpage_guard.feature` +6）；`npm run test:e2e` PASS；constraints/compliance/committer/contrast/format:check 全绿；GitHub CI run 47112613075（`test` + `e2e` 双 job success）。限制：真机视觉确认（独立窗 + 侧边栏同时开启后树上无自身页）建议手工扫一眼；模型层不变量已由 BDD 锁定。详见 `docs/2026-12-03_TOOLPAGE_GUARD_EXEC_REPORT.md`。
+
+## 38. 2026-12-04 顺序双向同步 / 三端同步 / 链接编辑（`f96b34a` 批次）
+
+| 编号 | 项 | 落地内容 | 状态 |
+| --- | --- | --- | --- |
+| P0-1 | 标签顺序与浏览器双向同步 | 新增 `core/order.js`：`alignLeafOrder`（按 index 重排含组内叶子 + 邻近分组吸附，离线叶子槽位不动，已在组内的叶子不换组）、`browserOrderOf`（DFS 顺序）、`targetBrowserIndex`（拖拽目标 index）；SW 快照同步、UI 启动归类、手动刷新三处调用；同窗口单标签拖拽改调 `chrome.tabs.move(tabId,{windowId,index})`，回滚记录原 index | 已实现（BDD + E2E 冒烟） |
+| P0-2 | 三端同步与手动刷新 | `refreshAllHostViews` 唯一刷新入口（打开态 + 渲染 + 同源 PiP）；`broadcastRefresh` 走 `tabharbor:refresh` 消息，接收端 80ms 去抖且本地刷新不反向广播；`manualResync` 重查真实窗口/全量标签 → 快照同步 → 顺序对齐 → 保存 → 广播 | 已实现（BDD + 真机冒烟） |
+| P1-1 | 叶子修改网页链接 | 叶子行 `data-act="edit-link"` 链条图标（与重命名独立）；`#modalLink` 弹窗（预填/回车/Esc/错误就地提示，窗口 + 侧边栏 + PiP 骨架）；`edit-op.normalizeLinkUrl` 规范化与协议白名单；已打开走 `tabs.update`、未打开只改模型 | 已验证（BDD + 真机 E2E） |
+| R1 | 定位反查二次校验 | `locate.pickLocateLeaf`：tabId 反查后再校验页面身份，工具页叶子不作为定位目标；`locateActiveTab` 两处反查统一走它 | 已实现（BDD） |
+| P1-2 | 音乐播放 | 按文档要求暂缓：未改 provider/播放器，未新增权限；后续输入条件（m3u8、apikey 明文、域名白名单）已记入执行报告 | 已隔离（零改动确认） |
+
+证据：`npm test` 569/569（552→569，`features/62` +10 / `63` +5 / `64` +8 / `65` +4 中部分为静态契约场景）；`npm run test:e2e` PASS（新增修改链接真机段）；constraints/compliance/committer/contrast/format:check 全绿。限制：顺序同步的多标签真机手感待手工确认；分组吸附会使紧贴分组的松散叶子被吸回组内（拍板口径的副作用）。详见 `docs/2026-12-04_ORDER_SYNC_LINK_EDIT_EXEC_REPORT.md`。

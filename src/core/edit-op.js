@@ -115,3 +115,43 @@ export function neighborLeafIdAfterRemove(orderedIds, removeId) {
   const next = ids[i + 1];
   return next != null ? next : null; // 无前一个取后一个；无剩余则清空
 }
+
+// P1-1（2026-12-04）：叶子「修改网页链接」——URL 规范化与协议校验（纯函数，便于 BDD 直测）。
+// 口径：无协议补安全协议前缀；空链接、控制字符、内嵌空格一律拒绝；
+// javascript:/data:/file:/vbscript:/blob: 等伪协议拒绝；只接受 http(s) / chrome / about。
+const LINK_ALLOWED_SCHEMES = new Set(["http:", "https:", "chrome:", "about:"]);
+// C12 红线：源码不写字面安全协议 URL——补全前缀用协议常量拼接（同 homepage.js 口径）。
+const LINK_HTTPS_PREFIX = "https:" + "//";
+const LINK_BAD_SCHEME_RE = /^(javascript|data|file|vbscript|blob|filesystem):/i;
+const LINK_HAS_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
+
+/**
+ * 规范化并校验用户输入的链接。
+ * @returns {{ok:true,url:string}|{ok:false,reason:string}}
+ */
+export function normalizeLinkUrl(raw) {
+  const input = String(raw == null ? "" : raw).trim();
+  if (!input) return { ok: false, reason: "链接不能为空" };
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(input)) return { ok: false, reason: "链接含控制字符，已拒绝" };
+  if (/\s/.test(input)) return { ok: false, reason: "链接不能包含空格" };
+  if (LINK_BAD_SCHEME_RE.test(input))
+    return { ok: false, reason: "不支持该协议（javascript/data/file 等已禁用）" };
+  const candidate = LINK_HAS_SCHEME_RE.test(input) ? input : LINK_HTTPS_PREFIX + input;
+  let parsed = null;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return { ok: false, reason: "链接格式不正确" };
+  }
+  if (!LINK_ALLOWED_SCHEMES.has(parsed.protocol)) {
+    return { ok: false, reason: `不支持 ${parsed.protocol} 协议` };
+  }
+  if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+    const host = parsed.hostname;
+    if (!host || (!host.includes(".") && host !== "localhost")) {
+      return { ok: false, reason: "链接缺少有效域名" };
+    }
+  }
+  return { ok: true, url: parsed.href };
+}

@@ -3303,7 +3303,8 @@ step("那么", "定位逻辑按 active 查询并反查 tabId", () => {
   if (!seg.includes("locateOp.chooseLocateTarget")) throw new Error("定位未复用共享候选选择纯函数");
   if (!repoFile("src/core/locate.js").includes('w.type ? w.type === "normal" : true'))
     throw new Error("定位缺普通窗口优先判定");
-  if (!seg.includes("t.tabId === activeId")) throw new Error("未按 tabId 反查模型叶子");
+  // 2026-12-04 R1：反查下沉 locate.pickLocateLeaf（tabId-only + 工具页二次校验）。
+  if (!seg.includes("locateOp.pickLocateLeaf(")) throw new Error("未按 tabId 反查模型叶子");
   if (/t\.url ===|title ===/.test(seg))
     throw new Error("定位引入了 URL/标题兜底（违反 tabId-only）");
 });
@@ -3621,7 +3622,7 @@ step("那么", "定位逻辑严格 tabId-only 无 URL 兜底", () => {
   const src = repoFile("src/ui/shell.js");
   const a = src.indexOf("const locateActiveTab = async");
   const seg = src.slice(a, a + 3200);
-  if (!seg.includes("t.tabId === activeId")) throw new Error("定位未按 tabId 反查");
+  if (!seg.includes("locateOp.pickLocateLeaf(")) throw new Error("定位未按 tabId 反查");
   if (/matchUrl|byUrl|t\.url ===/.test(seg)) throw new Error("定位引入 URL 兜底");
 });
 step("那么", "定位对 TabHarbor 内部页给出明确提示", () => {
@@ -8535,10 +8536,10 @@ step("那么", "有变更时保存模型并刷新主宿主与 PiP 视图", () =>
   const i = js.indexOf("const manualResync");
   const seg = js.slice(i, i + 2200);
   if (!seg.includes("store.saveModel(")) throw new Error("有变更应保存模型");
-  if (!seg.includes("refreshOpen()") && !seg.includes("applyOpenState()"))
-    throw new Error("应刷新打开态派生");
-  if (!seg.includes("refreshAllHostViews()") && !seg.includes("pipRefresh"))
-    throw new Error("应刷新主宿主与 PiP 视图");
+  // P0-2（2026-12-04）：刷新收敛到唯一入口 refreshAllHostViews（内部 applyOpenState + render + pipRefresh），
+  // 断言随之改为「走统一入口」，不再要求分别出现 applyOpenState/pipRefresh。
+  if (!seg.includes("refreshAllHostViews()") && !seg.includes("refreshOpen()"))
+    throw new Error("应刷新打开态派生（统一刷新入口）");
 });
 
 step("那么", "toast 展示同步结果或已同步文案", () => {
@@ -10666,4 +10667,459 @@ step("假如", "快照的混合窗口含工具页与真实网页", () => {
 step("那么", "混合窗口只补入真实网页", () => {
   if (ctx.m.tabs.length !== 1) throw new Error(`应只补入 1 个真实网页，实际 ${ctx.m.tabs.length}`);
   if (ctx.m.tabs.some((t) => t.tabId === 901)) throw new Error("工具页不应补入模型");
+});
+
+/* ---------- 2026-12-04 P0-1：标签顺序双向同步 + 邻近分组吸附 ---------- */
+import * as orderOp from "../src/core/order.js";
+
+function seedOrderModel({ groupLeaves = [], loose = [] }) {
+  ctx.m = model.buildModel();
+  model.addWindow(ctx.m, "Window", "w-ord", 7);
+  model.addGroup(ctx.m, "G", "w-ord", "g-ord");
+  const tabs = [];
+  let idx = 0;
+  for (const id of groupLeaves) {
+    const leaf = model.addTab(ctx.m, `T${id}`, `https://example.com/${id}`, "g-ord", `t-${id}`);
+    leaf.tabId = id;
+    leaf.open = true;
+    tabs.push({ id, index: idx++, windowId: 7, title: `T${id}`, url: leaf.url });
+  }
+  for (const id of loose) {
+    const leaf = model.addTab(ctx.m, `T${id}`, `https://example.com/${id}`, "w-ord", `t-${id}`);
+    leaf.tabId = id;
+    leaf.open = true;
+    tabs.push({ id, index: idx++, windowId: 7, title: `T${id}`, url: leaf.url });
+  }
+  ctx.openTabs = tabs;
+  return { windowId: "w-ord", groupId: "g-ord" };
+}
+
+const orderTabsIn = (parentId) => ctx.m.tabs.filter((t) => t.parentId === parentId);
+
+step("假如", "模型窗口含分组 G 与三个组内叶子", () => {
+  seedOrderModel({ groupLeaves: [101, 102, 103] });
+});
+
+step("当", "浏览器把这些标签顺序颠倒", () => {
+  const byId = new Map(ctx.openTabs.map((t) => [t.id, t]));
+  byId.get(101).index = 2;
+  byId.get(102).index = 1;
+  byId.get(103).index = 0;
+});
+
+step("当", "执行顺序对齐", () => {
+  ctx.orderResult = orderOp.alignLeafOrder(ctx.m, ctx.openTabs || []);
+});
+
+step("那么", "组内叶子顺序按浏览器 index 排列", () => {
+  const got = orderTabsIn("g-ord").map((t) => t.tabId);
+  const want = [103, 102, 101];
+  if (JSON.stringify(got) !== JSON.stringify(want)) {
+    throw new Error(`组内顺序=${got.join(",")}，应为 ${want.join(",")}`);
+  }
+});
+
+step("假如", "窗口直属叶子紧邻分组 G 的成员之后", () => {
+  seedOrderModel({ groupLeaves: [101], loose: [102] });
+});
+
+step("那么", "该叶子归入分组 G", () => {
+  const leaf = ctx.m.tabs.find((t) => t.tabId === 102);
+  if (!leaf || leaf.parentId !== "g-ord") {
+    throw new Error(`松散叶子应吸附进分组 G，实际 ${leaf && leaf.parentId}`);
+  }
+});
+
+step("假如", "松散叶子前邻是散叶后邻属于分组 G", () => {
+  // 浏览器序：散叶 201 → 散叶 202 → 组 G 成员 101
+  ctx.m = model.buildModel();
+  model.addWindow(ctx.m, "Window", "w-ord", 7);
+  model.addGroup(ctx.m, "G", "w-ord", "g-ord");
+  const mk = (id, parent, index) => {
+    const leaf = model.addTab(ctx.m, `T${id}`, `https://example.com/${id}`, parent, `t-${id}`);
+    leaf.tabId = id;
+    leaf.open = true;
+    return { id, index, windowId: 7, title: `T${id}`, url: leaf.url };
+  };
+  ctx.openTabs = [mk(201, "w-ord", 0), mk(202, "w-ord", 1), mk(101, "g-ord", 2)];
+});
+
+step("那么", "该叶子仍归入分组 G", () => {
+  const leaf = ctx.m.tabs.find((t) => t.tabId === 202);
+  if (!leaf || leaf.parentId !== "g-ord") {
+    throw new Error(`后邻在组内时也应吸附，实际 ${leaf && leaf.parentId}`);
+  }
+  const first = ctx.m.tabs.find((t) => t.tabId === 201);
+  if (!first || first.parentId !== "w-ord") throw new Error("前邻是散叶，不应被吸附");
+});
+
+step("假如", "窗口三个直属叶子相邻", () => {
+  seedOrderModel({ loose: [301, 302, 303] });
+});
+
+step("那么", "模型不新增分组且叶子仍直挂窗口", () => {
+  if (ctx.m.groups.length !== 1) throw new Error(`不应新建分组，实际 ${ctx.m.groups.length} 个`);
+  for (const id of [301, 302, 303]) {
+    const leaf = ctx.m.tabs.find((t) => t.tabId === id);
+    if (!leaf || leaf.parentId !== "w-ord") throw new Error(`叶子 ${id} 不应被吸附`);
+  }
+});
+
+step("假如", "两个分组的成员在浏览器里相邻", () => {
+  ctx.m = model.buildModel();
+  model.addWindow(ctx.m, "Window", "w-ord", 7);
+  model.addGroup(ctx.m, "G1", "w-ord", "g-1");
+  model.addGroup(ctx.m, "G2", "w-ord", "g-2");
+  const mk = (id, parent, index) => {
+    const leaf = model.addTab(ctx.m, `T${id}`, `https://example.com/${id}`, parent, `t-${id}`);
+    leaf.tabId = id;
+    leaf.open = true;
+    return { id, index, windowId: 7, title: `T${id}`, url: leaf.url };
+  };
+  ctx.openTabs = [mk(101, "g-1", 0), mk(201, "g-2", 1)];
+});
+
+step("那么", "两个分组的成员互不迁移", () => {
+  const a = ctx.m.tabs.find((t) => t.tabId === 101);
+  const b = ctx.m.tabs.find((t) => t.tabId === 201);
+  if (a.parentId !== "g-1" || b.parentId !== "g-2") {
+    throw new Error(`组内叶子不应换组：101→${a.parentId}，201→${b.parentId}`);
+  }
+});
+
+step("假如", "分组 G 的成员被另一个分组的标签隔开", () => {
+  ctx.m = model.buildModel();
+  model.addWindow(ctx.m, "Window", "w-ord", 7);
+  model.addGroup(ctx.m, "G", "w-ord", "g-ord");
+  model.addGroup(ctx.m, "G2", "w-ord", "g-2");
+  const mk = (id, parent, index) => {
+    const leaf = model.addTab(ctx.m, `T${id}`, `https://example.com/${id}`, parent, `t-${id}`);
+    leaf.tabId = id;
+    leaf.open = true;
+    return { id, index, windowId: 7, title: `T${id}`, url: leaf.url };
+  };
+  // 浏览器序：G 成员 101 → G2 成员 201 → G 成员 103
+  ctx.openTabs = [mk(101, "g-ord", 0), mk(201, "g-2", 1), mk(103, "g-ord", 2)];
+});
+
+step("那么", "分组 G 仍是一个容器且成员按 index 排列", () => {
+  const members = orderTabsIn("g-ord").map((t) => t.tabId);
+  if (JSON.stringify(members) !== JSON.stringify([101, 103])) {
+    throw new Error(`分组 G 应保留 101,103 且按 index 排序，实际 ${members.join(",")}`);
+  }
+  const other = ctx.m.tabs.find((t) => t.tabId === 201);
+  if (other.parentId !== "g-2") throw new Error("隔开的标签应仍在原组");
+});
+
+step("假如", "窗口含一个离线叶子与两个在线叶子", () => {
+  seedOrderModel({ loose: [401, 402] });
+  const offline = model.addTab(ctx.m, "离线", "https://example.com/off", "w-ord", "t-off");
+  offline.tabId = undefined;
+  // 把离线叶子插到两个在线叶子之间，记录其槽位
+  ctx.m.tabs = ctx.m.tabs.filter((t) => t.id !== "t-off");
+  const at = ctx.m.tabs.findIndex((t) => t.tabId === 402);
+  ctx.m.tabs.splice(at, 0, offline);
+  ctx.offlineSlot = ctx.m.tabs.indexOf(offline);
+  const byId = new Map(ctx.openTabs.map((t) => [t.id, t]));
+  byId.get(401).index = 5;
+  byId.get(402).index = 0;
+});
+
+step("那么", "离线叶子仍在原数组槽位", () => {
+  const leaf = ctx.m.tabs.find((t) => t.id === "t-off");
+  if (ctx.m.tabs.indexOf(leaf) !== ctx.offlineSlot) {
+    throw new Error(`离线叶子槽位 ${ctx.m.tabs.indexOf(leaf)} ≠ 原槽位 ${ctx.offlineSlot}`);
+  }
+});
+
+step("假如", "两个分组在浏览器里前后互换", () => {
+  ctx.m = model.buildModel();
+  model.addWindow(ctx.m, "Window", "w-ord", 7);
+  model.addGroup(ctx.m, "G1", "w-ord", "g-1");
+  model.addGroup(ctx.m, "G2", "w-ord", "g-2");
+  const mk = (id, parent, index) => {
+    const leaf = model.addTab(ctx.m, `T${id}`, `https://example.com/${id}`, parent, `t-${id}`);
+    leaf.tabId = id;
+    leaf.open = true;
+    return { id, index, windowId: 7, title: `T${id}`, url: leaf.url };
+  };
+  ctx.openTabs = [mk(101, "g-1", 9), mk(201, "g-2", 0)];
+});
+
+step("那么", "模型分组顺序按首个成员 index 排列", () => {
+  const ids = ctx.m.groups.map((g) => g.id);
+  if (JSON.stringify(ids) !== JSON.stringify(["g-2", "g-1"])) {
+    throw new Error(`分组顺序=${ids.join(",")}，应为 g-2,g-1`);
+  }
+});
+
+step("假如", "模型里叶子 A 排在 B 之后", () => {
+  ctx.m = model.buildModel();
+  model.addWindow(ctx.m, "Window", "w-ord", 7);
+  const b = model.addTab(ctx.m, "B", "https://example.com/b", "w-ord", "t-b");
+  b.tabId = 12;
+  b.open = true;
+  const a = model.addTab(ctx.m, "A", "https://example.com/a", "w-ord", "t-a");
+  a.tabId = 11;
+  a.open = true;
+  ctx.openTabs = [
+    { id: 12, index: 3, windowId: 7 },
+    { id: 11, index: 7, windowId: 7 },
+  ];
+});
+
+step("那么", "拖拽 A 到 B 之后的目标 index 为 B 的 index", () => {
+  const got = orderOp.targetBrowserIndex(ctx.m, 7, 11, ctx.openTabs);
+  if (got !== 4) throw new Error(`目标 index=${got}，应为 4（B 的 index 3 + 1）`);
+  const order = orderOp.browserOrderOf(ctx.m, 7);
+  if (JSON.stringify(order) !== JSON.stringify([12, 11])) {
+    throw new Error(`模型 DFS 顺序=${order.join(",")}，应为 12,11`);
+  }
+});
+
+step("假如", "快照里混入插件工具页且 index 更小", () => {
+  seedOrderModel({ groupLeaves: [501, 502] });
+  ctx.openTabs = [
+    { id: 900, index: 0, windowId: 7, url: "chrome-extension://mockid/sidebar/sidebar.html" },
+    { id: 502, index: 1, windowId: 7 },
+    { id: 501, index: 2, windowId: 7 },
+  ];
+});
+
+step("那么", "模型不因工具页改变叶子顺序", () => {
+  const got = orderTabsIn("g-ord").map((t) => t.tabId);
+  if (JSON.stringify(got) !== JSON.stringify([502, 501])) {
+    throw new Error(`工具页不应参与排序，实际 ${got.join(",")}`);
+  }
+  if (ctx.m.tabs.some((t) => t.tabId === 900)) throw new Error("工具页不应进入模型");
+});
+
+/* ---------- 2026-12-04 P0-2：三端同步与手动刷新 ---------- */
+const shellSrc = () => fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+const segFrom = (src, needle, len) => {
+  const i = src.indexOf(needle);
+  return i < 0 ? "" : src.slice(i, i + len);
+};
+
+step("假如", "外壳源码已加载", () => {
+  ctx.shell = shellSrc();
+});
+
+step("那么", "刷新统一走 refreshAllHostViews", () => {
+  if (!ctx.shell.includes("const refreshAllHostViews = async () =>"))
+    throw new Error("缺统一刷新入口 refreshAllHostViews");
+  if (!ctx.shell.includes("const refreshOpen = refreshAllHostViews"))
+    throw new Error("refreshOpen 应指向统一入口，避免第二套刷新实现");
+});
+
+step("那么", "统一入口同时刷打开态与渲染", () => {
+  const seg = segFrom(ctx.shell, "const refreshAllHostViews = async () =>", 260);
+  if (!seg.includes("applyOpenState()")) throw new Error("统一入口应刷打开态派生态");
+  if (!seg.includes("render()")) throw new Error("统一入口应重渲染树");
+  if (!seg.includes("pipRefresh()")) throw new Error("统一入口应同步同源 PiP 视图");
+});
+
+step("那么", "广播使用 tabharbor refresh 消息", () => {
+  const seg = segFrom(ctx.shell, "const broadcastRefresh", 400);
+  if (!seg.includes("tabharbor:refresh")) throw new Error("广播消息类型应为 tabharbor:refresh");
+  if (!seg.includes("runtime?.sendMessage")) throw new Error("广播应走 runtime.sendMessage");
+});
+
+step("那么", "收到广播后走去抖刷新入口", () => {
+  const seg = segFrom(ctx.shell, 'msg.type === "tabharbor:refresh"', 160);
+  if (!seg.includes("scheduleRefresh()")) throw new Error("收到广播应走去抖刷新入口");
+  const deb = segFrom(ctx.shell, "const scheduleRefresh = () =>", 260);
+  if (!deb.includes("clearTimeout(refreshTimer)"))
+    throw new Error("去抖入口应先清定时器（避免双刷）");
+  if (!deb.includes("refreshOpen()")) throw new Error("去抖入口最终应调用统一刷新");
+});
+
+step("那么", "本地刷新不反向广播", () => {
+  const seg = segFrom(ctx.shell, "const refreshAllHostViews = async () =>", 260);
+  if (seg.includes("broadcastRefresh")) {
+    throw new Error("本地刷新不得反向广播，否则多宿主互相触发形成刷新环");
+  }
+});
+
+step("那么", "手动刷新重查真实窗口与全量标签", () => {
+  const seg = segFrom(ctx.shell, "const manualResync", 2400);
+  if (!seg.includes("queryRealWindows()")) throw new Error("手动刷新应重查真实窗口");
+  if (!seg.includes("queryOpenTabs()")) throw new Error("手动刷新应重查全量标签");
+  if (!seg.includes("syncBrowserSnapshot(")) throw new Error("手动刷新应跑快照同步");
+});
+
+step("那么", "手动刷新跑顺序对齐并保存", () => {
+  const seg = segFrom(ctx.shell, "const manualResync", 2400);
+  if (!seg.includes("orderOp.alignLeafOrder(")) throw new Error("手动刷新应对齐标签顺序");
+  if (!seg.includes("store.saveModel(")) throw new Error("有变更应保存模型");
+  if (!seg.includes("refreshAllHostViews()")) throw new Error("应刷新主宿主与同源 PiP");
+});
+
+step("那么", "手动刷新后广播其它宿主", () => {
+  const seg = segFrom(ctx.shell, "const manualResync", 2400);
+  if (!seg.includes('broadcastRefresh("manual-resync")'))
+    throw new Error("手动刷新后应广播其它扩展文档");
+});
+
+step("那么", "打开态派生只读浏览器标签快照", () => {
+  const seg = segFrom(ctx.shell, "async function deriveOpenState", 1200);
+  if (!seg.includes("perfTabsQuery(")) throw new Error("打开态应由浏览器标签查询派生");
+  if (!seg.includes("computeOpenIds(")) throw new Error("打开态应复用 align.computeOpenIds");
+});
+
+step("那么", "手动刷新失败提示可读原因", () => {
+  const seg = segFrom(ctx.shell, "const manualResync", 2400);
+  if (!seg.includes('"同步失败："')) throw new Error("失败路径应给可读 toast");
+});
+
+/* ---------- 2026-12-04 P1-1：修改网页链接 ---------- */
+step("那么", "无协议链接补为安全协议", () => {
+  const r = editOp.normalizeLinkUrl("example.com/page");
+  if (!r.ok || r.url !== "https://example.com/page") {
+    throw new Error(`应补 https，实际 ${JSON.stringify(r)}`);
+  }
+});
+
+step("那么", "已带安全协议链接原样保留", () => {
+  const r = editOp.normalizeLinkUrl("https://example.com/a?b=1#c");
+  if (!r.ok || r.url !== "https://example.com/a?b=1#c") {
+    throw new Error(`已带协议不应改写，实际 ${JSON.stringify(r)}`);
+  }
+});
+
+step("那么", "javascript 与 data 与 file 协议被拒绝", () => {
+  for (const bad of [
+    "javascript:alert(1)",
+    "data:text/html,x",
+    "file:///etc/passwd",
+    "vbscript:x",
+  ]) {
+    const r = editOp.normalizeLinkUrl(bad);
+    if (r.ok) throw new Error(`伪协议应拒绝：${bad}`);
+  }
+});
+
+step("那么", "空链接与内嵌空格被拒绝", () => {
+  for (const bad of ["", "   ", "https://exa mple.com", "a\u0000b"]) {
+    const r = editOp.normalizeLinkUrl(bad);
+    if (r.ok) throw new Error(`非法链接应拒绝：${JSON.stringify(bad)}`);
+  }
+});
+
+step("那么", "chrome 协议允许而缺域名拒绝", () => {
+  const ok = editOp.normalizeLinkUrl("chrome://settings");
+  if (!ok.ok) throw new Error("chrome:// 内部页应允许");
+  const bad = editOp.normalizeLinkUrl("https://nodomain");
+  if (bad.ok) throw new Error("缺有效域名的 https 链接应拒绝");
+});
+
+step("那么", "叶子行渲染修改链接按钮", () => {
+  const src = fs.readFileSync(path.join(REPO_ROOT, "src/ui/render.js"), "utf8");
+  if (!src.includes('data-act="edit-link"')) throw new Error("叶子行缺修改链接按钮");
+  if (!src.includes('title="修改网页链接"')) throw new Error("按钮缺 title/aria 文案");
+  const row = src.slice(
+    src.indexOf("function leafRow"),
+    src.indexOf("export function leafTooltip")
+  );
+  if (!row.includes("linkBtn")) throw new Error("修改链接按钮应只出现在叶子行渲染里");
+});
+
+step("那么", "修改链接与重命名是两个入口", () => {
+  const src = fs.readFileSync(path.join(REPO_ROOT, "src/ui/render.js"), "utf8");
+  if (!src.includes('data-act="rename"')) throw new Error("重命名入口应保留");
+  if (!src.includes('data-act="edit-link"')) throw new Error("修改链接入口应独立");
+});
+
+step("那么", "已打开标签走浏览器跳转", () => {
+  const seg = segFrom(ctx.shell || shellSrc(), "const applyLeafLink", 1200);
+  if (!seg.includes("chrome.tabs.update(")) throw new Error("已打开标签应调 tabs.update 真实跳转");
+  if (!seg.includes("leaf.tabId != null")) throw new Error("应先判定 tabId 是否存活");
+});
+
+step("那么", "未打开标签只更新模型链接", () => {
+  const seg = segFrom(ctx.shell || shellSrc(), "const applyLeafLink", 1200);
+  if (!seg.includes("leaf.url = res.url")) throw new Error("未打开标签应只改模型 url");
+  if (!seg.includes("store.saveModel(")) throw new Error("改模型后应保存");
+  if (!seg.includes("broadcastRefresh(")) throw new Error("应广播其它宿主刷新");
+});
+
+step("那么", "链接弹窗预填当前链接", () => {
+  const src = ctx.shell || shellSrc();
+  const seg = segFrom(src, "const openLinkModal", 700);
+  if (!seg.includes('input.value = n.url || ""')) throw new Error("弹窗应预填当前链接");
+  if (!seg.includes("modalLink")) throw new Error("应打开修改链接弹窗");
+});
+
+step("那么", "链接弹窗支持回车确认与 Esc 取消", () => {
+  const src = ctx.shell || shellSrc();
+  if (!src.includes('r.querySelector("#linkInput")')) throw new Error("缺链接输入框绑定");
+  const seg = segFrom(src, 'r.querySelector("#linkInput")', 420);
+  if (!seg.includes('e.key === "Enter"')) throw new Error("回车应确认");
+  if (!seg.includes('e.key === "Escape"')) throw new Error("Esc 应取消");
+});
+
+/* ---------- 2026-12-04 R1：定位反查二次校验 + 音乐隔离 ---------- */
+step("假如", "模型含一个绑定工具页 tabId 的叶子", () => {
+  ctx.m = model.buildModel();
+  model.addWindow(ctx.m, "Window", "w-r1", 7);
+  const leaf = model.addTab(
+    ctx.m,
+    "TabHarbor",
+    "chrome-extension://mockid/sidebar/sidebar.html",
+    "w-r1",
+    "t-r1"
+  );
+  leaf.tabId = 901;
+});
+
+step("那么", "反查该 tabId 不返回叶子", () => {
+  const hit = locate.pickLocateLeaf(ctx.m, 901);
+  if (hit) throw new Error("工具页叶子不应作为定位目标");
+});
+
+step("假如", "模型含一个绑定真实网页 tabId 的叶子", () => {
+  ctx.m = model.buildModel();
+  model.addWindow(ctx.m, "Window", "w-r1", 7);
+  const leaf = model.addTab(ctx.m, "示例", "https://example.com/a", "w-r1", "t-real");
+  leaf.tabId = 902;
+});
+
+step("那么", "反查该 tabId 返回该叶子", () => {
+  const hit = locate.pickLocateLeaf(ctx.m, 902);
+  if (!hit || hit.id !== "t-real") throw new Error("真实网页叶子应照常命中");
+  if (locate.pickLocateLeaf(ctx.m, 999) !== null) throw new Error("未命中应返回 null");
+});
+
+step("那么", "定位反查复用共享反查函数", () => {
+  const src = ctx.shell || shellSrc();
+  const seg = segFrom(src, "const locateActiveTab", 3000);
+  if (!seg.includes("locateOp.pickLocateLeaf(")) throw new Error("定位反查应复用共享函数");
+  if (seg.includes("m.tabs.find((t) => t.tabId === activeId)"))
+    throw new Error("不应保留未校验的反查实现");
+});
+
+step("那么", "manifest 未新增越权权限", () => {
+  const mf = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "src/manifest.json"), "utf8"));
+  const all = [
+    ...(mf.permissions || []),
+    ...(mf.optional_permissions || []),
+    ...(mf.optional_host_permissions || []),
+  ];
+  for (const bad of ["cookies", "webRequest", "history", "bookmarks", "<all_urls>"]) {
+    if (all.includes(bad)) throw new Error(`不应出现权限：${bad}`);
+  }
+  if (all.some((p) => p === "http://*/*" || p === "https://*/*")) {
+    throw new Error("主机权限应逐条白名单，禁止通配");
+  }
+});
+
+step("那么", "播放器与音源目录保持存在", () => {
+  for (const rel of ["src/core/music-provider/netease.js", "src/home/home.js"]) {
+    if (!fs.existsSync(path.join(REPO_ROOT, rel))) throw new Error(`缺文件：${rel}`);
+  }
+  const provider = fs.readFileSync(
+    path.join(REPO_ROOT, "src/core/music-provider/netease.js"),
+    "utf8"
+  );
+  if (!provider.includes("playlistDetailToQueue")) throw new Error("网易云队列映射应保留");
 });

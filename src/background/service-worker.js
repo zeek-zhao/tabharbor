@@ -2,6 +2,7 @@
 import { DEFAULT_SETTINGS, loadAll, saveSettings, saveModel } from "../core/store.js";
 import { registerAutoBackup, runAutoBackup } from "../core/import-export.js";
 import { syncBrowserSnapshot } from "../core/align.js";
+import { alignLeafOrder } from "../core/order.js";
 import { fetchNeteasePlaylistDetail } from "../core/music-provider/netease.js";
 
 // U3 / Q3（2026-11-24 UI 审计）：点击图标/快捷键开窗时——
@@ -206,9 +207,12 @@ export function initServiceWorker(chromeApi = globalThis.chrome) {
             settings: settings || {},
           };
           const result = syncBrowserSnapshot(model, { windows: realWindows, tabs });
+          // P0-1（2026-12-04）：浏览器侧移动/挂靠/分离后按 index 对齐模型顺序 + 邻近分组吸附。
+          // 放在 SW 做，UI 关闭时顺序也能落盘；UI 通过 storage.onChanged 拿到新顺序。
+          const order = alignLeafOrder(model, tabs);
           // P0-2（2026-11-23）：只要模型发生任何变更就落盘（新增标签/改挂父节点/
           // 校正 open 都可能不体现在 repaired/created 上），否则 UI 不刷新、要重开才见。
-          if (result.changed || result.invariant.repaired || result.created) {
+          if (result.changed || result.invariant.repaired || result.created || order.changed) {
             await saveModel(model, chromeApi);
           }
         } catch {

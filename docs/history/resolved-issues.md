@@ -37,3 +37,8 @@
 > 维持「BDD mock + 真机 E2E + 真实 Chrome 手工验收」三层证据口径（见 `docs/testing/test-matrix.md`）。
 
 | 2026-12-03 | 树上莫名出现「TabHarbor」自身工具页标签，且一直显示为打开 | ①`syncWindowTabs` 补入循环缺 `isCollectibleTab` 守卫，`bootAlign` 降级路径把全量标签直接喂进来；②快照反向校验用未过滤的 `allTabs` 建 `byTabId`，工具页 tabId 被当成「还开着」；③`OWN_EXT_PAGES` 只锚 `.html$`，带 `?query`/`#hash` 的工具页深链漏判 | 模型层补可采集守卫（两遍循环 + 锚点 + 反向校验）；新增 `pruneToolPageLeaves()` 清理误收叶子（无备注删、有备注只解绑）；工具页正则容忍查询串与锚点 | 排除规则只写在候选层等于没写：任何「把全量数据喂进模型」的入口都必须自带守卫；`$` 锚定的路径正则遇到深链必漏，工具页地址一律按「路径 + 可选 query/hash」判定 |
+
+| 2026-12-04 | 插件里的标签顺序和浏览器标签条长期不一致，拖拽只改插件、浏览器不动 | 渲染顺序只读模型数组，`index` 只是快照元数据；同窗口拖拽的 `tabs.move` 一律移到 `index: 0..n-1`，等于把标签甩到最前 | 新增 `core/order.js`：`alignLeafOrder` 按 index 重排 + 邻近分组吸附，`targetBrowserIndex` 算拖拽目标位置；SW/启动/手动刷新三处调用，拖拽按目标 index 单次 move | 「双向同步」必须两个方向都写代码：只对齐模型不改浏览器，用户看到的就是假的同步；`tabs.move` 的 index 是最终位置，不是插入偏移 |
+| 2026-12-04 | 侧边栏里改了标签，独立窗要等一会儿/重开才更新；手动刷新像是只重绘了当前 DOM | 刷新散落在 `refreshOpen`/`pipRefresh`/各宿主私有调用；跨文档没有广播，只靠 storage 变更 | `refreshAllHostViews` 唯一入口 + `tabharbor:refresh` 广播 + 80ms 去抖；`manualResync` 重查全量数据后对齐、保存、广播 | 多宿主扩展里「刷新」必须收敛成一个入口，否则每加一个宿主就多一条不同步路径 |
+| 2026-12-04 | 想改标签的网址只能删了重建，重命名只能改标题 | 叶子行只有重命名/复制/关闭/删除，没有改链接入口 | 新增 `edit-link` 图标 + `#modalLink` 弹窗 + `normalizeLinkUrl`（协议白名单）；已打开走 `tabs.update`，未打开只改模型 | 「改标题」和「改链接」是两个语义，不能共用一个入口；URL 入参必须先规范化再落库 |
+| 2026-12-04 | 担心定位还会落到插件自身页上 | 模型层已清脏叶子，但反查用的是裸 `tabs.find(tabId)`，没有页面身份校验 | 新增 `locate.pickLocateLeaf`，反查后校验 `isOwnToolPage`，两处反查统一 | 纵深防御要落在「读模型」的那一行，而不是只写清理函数 |

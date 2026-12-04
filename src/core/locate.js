@@ -39,6 +39,20 @@ const lastAccessedOf = (t) => {
 };
 
 /**
+ * P0-1（2026-12-04 复核 R1）：定位反查命中的模型叶子再校验一次页面身份。
+ * 模型层守卫（align.pruneToolPageLeaves）已挡脏叶子，这里是第二道：
+ * 万一历史数据里仍有绑定工具页 tabId 的叶子，定位不得选中/高亮它。
+ * @returns {object|null} 命中的叶子；无命中或命中自身工具页返回 null
+ */
+export function pickLocateLeaf(model, tabId) {
+  if (tabId == null || !model || !Array.isArray(model.tabs)) return null;
+  const leaf = model.tabs.find((t) => t.tabId === tabId);
+  if (!leaf) return null;
+  if (isOwnToolPage(leaf.url)) return null;
+  return leaf;
+}
+
+/**
  * 选出定位目标。
  * @param {{actives?: Array, allTabs?: Array, windows?: Array, preferActive?: boolean}} input
  *   actives: chrome.tabs.query({active:true}) 结果；allTabs: 全量已打开标签（降级时才有）；

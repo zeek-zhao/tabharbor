@@ -21,6 +21,8 @@ import {
   realignIfEmpty,
   syncBrowserSnapshot,
 } from "../core/align.js";
+// P0-1（2026-12-04）：顺序双向同步纯函数（浏览器 → 模型 / 模型 → 浏览器目标 index）
+import * as orderOp from "../core/order.js";
 import {
   findNode,
   addTab,
@@ -132,6 +134,7 @@ function buildShellSkeleton(mode = "pip") {
     "#modalKeys",
     "#modalGuide",
     "#modalEdit",
+    "#modalLink",
     "#modalNew",
     "#toast",
   ]) {
@@ -587,10 +590,32 @@ export async function bootShell(root) {
   // O5：视图同步钩子——PiP 控制器创建后注入其 render；PiP 未打开时为空操作。
   // 用持有者避免 refreshOpen（引导期即调用）引用尚在 TDZ 的 pipCtl。
   let pipRefresh = () => {};
-  const refreshOpen = async () => {
+  // 唯一刷新入口：派生态 + 主宿主 + 同源 PiP 一起刷（P0-2：三端同步不得只刷当前 DOM）。
+  const refreshAllHostViews = async () => {
     await applyOpenState();
     await render();
     pipRefresh();
+  };
+  const refreshOpen = refreshAllHostViews;
+  // P0-2（2026-12-04）：三端同步——同一扩展的侧边栏 / 独立窗 / 主页是不同 document，
+  // 各自持有一份模型副本。模型落盘后靠 chrome.storage.onChanged 同步；打开态这类
+  // 「不落盘的派生态」则需要显式广播，避免各宿主各刷各的、彼此看到旧状态。
+  // 同一 document 内的置顶小窗由 pipRefresh 同步（同源共享模型），不走消息，天然不双刷。
+  const broadcastRefresh = (reason) => {
+    try {
+      chrome?.runtime?.sendMessage?.({ type: "tabharbor:refresh", reason: reason || "" });
+    } catch {
+      // 无 runtime（测试环境）时忽略
+    }
+  };
+  // 统一刷新入口（80ms 去抖）：本地刷新与远端广播合并成一次，禁止双刷。
+  let refreshTimer = 0;
+  const scheduleRefresh = () => {
+    if (refreshTimer) clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+      refreshTimer = 0;
+      void refreshOpen();
+    }, 80);
   };
   // R5（m10454）：删除到回收站后的统一收尾——若模型被删空且浏览器仍有
   // 未关闭网页，重新读取当天浏览器状态重建「当前浏览器窗口」展示。
@@ -651,6 +676,8 @@ export async function bootShell(root) {
         tabs: openTabs.length ? openTabs : realWindows.flatMap((w) => w.tabs || []),
       };
       const result = syncBrowserSnapshot(m, snapshot);
+      // P0-1：快照同步后按浏览器 index 对齐模型顺序（含分组吸附）
+      orderOp.alignLeafOrder(m, openTabs);
       if (result.invariant.dirty.length && !result.invariant.repaired) {
         console.warn("[TabHarbor] 启动同步后仍有脏节点", result.invariant.dirty);
       }
@@ -716,7 +743,60 @@ export async function bootShell(root) {
     openModal("modalNew", host.doc);
     if (input) input.focus();
   };
-  // 把编辑/新建弹窗的保存按钮与 Enter 绑定到指定宿主（主页面与 PiP 共用）。
+  // P1-1（2026-12-04）：叶子「修改网页链接」弹窗——预填当前 URL，回车确认、Esc 取消。
+  const setLinkHint = (host, text, isError) => {
+    const hint = host.root.querySelector("#linkHint");
+    if (!hint) return;
+    hint.textContent = text;
+    hint.classList.toggle("error", !!isError);
+  };
+  const openLinkModal = (id, host = mainHost) => {
+    const n = findNode(m, id);
+    if (!n || n.kind !== "tab") return;
+    host.linkTargetId = id;
+    const input = host.root.querySelector("#linkInput");
+    if (input) input.value = n.url || "";
+    setLinkHint(
+      host,
+      n.url
+        ? "已打开标签会跳转到新地址；未打开标签只更新链接。"
+        : "该标签还没有链接，填写后会作为待导航标签的地址。"
+    );
+    openModal("modalLink", host.doc);
+    if (input) {
+      input.focus();
+      input.select?.();
+    }
+  };
+  // 应用链接修改：已打开（tabId 存活）→ chrome.tabs.update 真实跳转，onUpdated 回写标题/URL；
+  // 未打开 → 只改模型 leaf.url。失败就地提示，不改模型（不做 URL 兜底改绑其它标签）。
+  const applyLeafLink = async (id, raw, host = mainHost) => {
+    const leaf = findNode(m, id);
+    if (!leaf || leaf.kind !== "tab") return false;
+    const res = editOp.normalizeLinkUrl(raw);
+    if (!res.ok) {
+      setLinkHint(host, res.reason, true);
+      return false;
+    }
+    const bound = leaf.open === true && leaf.tabId != null;
+    if (bound && typeof chrome?.tabs?.update === "function") {
+      try {
+        await chrome.tabs.update(leaf.tabId, { url: res.url });
+      } catch (e) {
+        setLinkHint(host, `跳转失败：${e && e.message ? e.message : "未知错误"}`, true);
+        return false;
+      }
+    }
+    leaf.url = res.url;
+    await store.saveModel(m);
+    closeModal("modalLink", host.doc);
+    await refreshAllHostViews();
+    broadcastRefresh("link-edit");
+    say(bound ? "链接已更新，网页正在跳转" : "链接已更新");
+    return true;
+  };
+
+  // 把编辑/新建/修改链接弹窗的保存按钮与 Enter 绑定到指定宿主（主页面与 PiP 共用）。
   const bindEditNewModals = (host) => {
     const r = host.root;
     r.querySelector("#btnEditSave")?.addEventListener("click", async () => {
@@ -731,6 +811,21 @@ export async function bootShell(root) {
     });
     r.querySelector("#editInput")?.addEventListener("keydown", (e) => {
       if (e.key === "Enter") r.querySelector("#btnEditSave")?.click();
+    });
+    // P1-1：修改链接——保存/回车确认，Esc 取消。
+    r.querySelector("#btnLinkSave")?.addEventListener("click", async () => {
+      const input = r.querySelector("#linkInput");
+      if (!host.linkTargetId) return;
+      await applyLeafLink(host.linkTargetId, input ? input.value : "", host);
+    });
+    r.querySelector("#linkInput")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        r.querySelector("#btnLinkSave")?.click();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        closeModal("modalLink", host.doc);
+      }
     });
     r.querySelector("#btnNewSave")?.addEventListener("click", async () => {
       const input = r.querySelector("#newInput");
@@ -830,6 +925,13 @@ export async function bootShell(root) {
       e.stopPropagation();
       const node = renameBtn.closest(".node, .leaf");
       if (node?.dataset.id) openEditModal(node.dataset.id, mainHost);
+      return;
+    }
+    const linkBtn = e.target.closest('[data-act="edit-link"]');
+    if (linkBtn) {
+      e.stopPropagation();
+      const leaf = linkBtn.closest(".leaf");
+      if (leaf?.dataset.id) openLinkModal(leaf.dataset.id, mainHost);
       return;
     }
     const addTabBtn = e.target.closest('[data-act="add-tab"]');
@@ -1173,11 +1275,42 @@ export async function bootShell(root) {
       ok = mutate();
       if (!ok) return false;
       // D14：同步移动真实 tab（所有拖拽含容器内排序）。
+      // P0-1（2026-12-04）：单标签拖拽按「模型顺序」算目标 index，不再一律 index 0..n-1。
+      // 同窗口内前后换位此前只改模型数组，浏览器原生顺序不动，用户看到两处不一致。
       if (tabIdsBefore.length && destWindowId != null) {
-        for (let i = 0; i < tabIdsBefore.length; i++) {
-          const tabId = tabIdsBefore[i];
-          const res = await chrome.tabs.move(tabId, { windowId: destWindowId, index: i });
-          moves.push({ tabId, windowId: null, res });
+        if (tabIdsBefore.length === 1 && typeof chrome?.tabs?.query === "function") {
+          const tabId = tabIdsBefore[0];
+          let winTabs = null;
+          try {
+            winTabs = (await chrome.tabs.query({ windowId: destWindowId })).map((t) => ({
+              id: t.id,
+              index: t.index,
+            }));
+          } catch {
+            winTabs = null;
+          }
+          const targetIndex = winTabs
+            ? orderOp.targetBrowserIndex(m, destWindowId, tabId, winTabs)
+            : null;
+          if (targetIndex != null) {
+            const before = winTabs.find((t) => t.id === tabId);
+            const res = await chrome.tabs.move(tabId, {
+              windowId: destWindowId,
+              index: targetIndex,
+            });
+            moves.push({
+              tabId,
+              windowId: destWindowId,
+              index: before ? before.index : -1,
+              res,
+            });
+          }
+        } else {
+          for (let i = 0; i < tabIdsBefore.length; i++) {
+            const tabId = tabIdsBefore[i];
+            const res = await chrome.tabs.move(tabId, { windowId: destWindowId, index: i });
+            moves.push({ tabId, windowId: null, index: -1, res });
+          }
         }
       }
       // D15（Q4）：仅删除「因本次拖拽变空」的模型窗口；手动空窗/离线空窗不动。
@@ -1194,7 +1327,7 @@ export async function bootShell(root) {
       Object.assign(m, JSON.parse(snapshot));
       for (const mv of moves) {
         try {
-          await chrome.tabs.move(mv.tabId, { windowId: mv.windowId, index: -1 });
+          await chrome.tabs.move(mv.tabId, { windowId: mv.windowId, index: mv.index });
         } catch {
           // 回滚移动失败只能尽力而为，原错误已在上层提示
         }
@@ -2088,7 +2221,8 @@ export async function bootShell(root) {
       return;
     }
     // tabId-only 反查；未命中先同步真实窗口/标签快照（含未配对窗口配对）再二次反查。
-    let target = m.tabs.find((t) => t.tabId === activeId);
+    // P0-1（2026-12-04 R1）：反查后二次校验页面身份——绑在自身工具页上的脏叶子不算命中。
+    let target = locateOp.pickLocateLeaf(m, activeId);
     if (!target) {
       try {
         const realWindows = await queryRealWindows();
@@ -2103,7 +2237,7 @@ export async function bootShell(root) {
             await store.saveModel(m);
             await applyOpenState();
           }
-          target = m.tabs.find((t) => t.tabId === activeId);
+          target = locateOp.pickLocateLeaf(m, activeId);
         }
       } catch {
         // 无浏览器 API（测试环境）时跳过同步，继续下面的明确原因分支
@@ -2295,12 +2429,16 @@ export async function bootShell(root) {
         tabs: openTabs.length ? openTabs : (realWindows || []).flatMap((w) => w.tabs || []),
       };
       const result = syncBrowserSnapshot(m, snapshot);
-      if (result && result.changed) {
+      // P0-1：手动刷新同样重算顺序（含分组吸附）——只重绘 DOM 不算同步。
+      const order = orderOp.alignLeafOrder(m, openTabs);
+      if ((result && result.changed) || order.changed) {
         await store.saveModel(m);
-        await refreshOpen();
-        pipRefresh();
+        await refreshAllHostViews();
+        // P0-2：通知其它扩展文档（侧边栏 / 独立窗 / 主页）重拉视图，不只刷当前 DOM。
+        broadcastRefresh("manual-resync");
         toast("浏览器标签与插件视图已同步（检测到变更并已应用）");
       } else {
+        await refreshAllHostViews();
         toast("浏览器标签与插件视图已同步");
       }
     } catch (err) {
@@ -2741,6 +2879,13 @@ export async function bootShell(root) {
         e.stopPropagation();
         const holder = rename.closest(".node, .leaf");
         if (holder?.dataset.id) openEditModal(holder.dataset.id, host);
+        return;
+      }
+      const linkBtn = e.target.closest('[data-act="edit-link"]');
+      if (linkBtn) {
+        e.stopPropagation();
+        const leaf = linkBtn.closest(".leaf");
+        if (leaf?.dataset.id) openLinkModal(leaf.dataset.id, host);
         return;
       }
       const addTab = e.target.closest('[data-act="add-tab"]');
@@ -3564,6 +3709,14 @@ export async function bootShell(root) {
     if (!document.hidden) focusResync();
   });
   window.addEventListener("focus", focusResync);
+
+  // P0-2（2026-12-04）：接收其它扩展文档的刷新广播（侧边栏 ↔ 独立窗 ↔ 主页）。
+  // 去抖入口与本地刷新共用，避免「广播 + storage.onChanged」各刷一次造成双刷。
+  if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
+    chrome.runtime.onMessage.addListener((msg) => {
+      if (msg && msg.type === "tabharbor:refresh") scheduleRefresh();
+    });
+  }
 
   // ---- P0（m11790）：浏览器标签/窗口动态变动 → 快照重同步，保证模型树不变式 ----
   // onCreated/onAttached/onDetached/onMoved + windows.onCreated/onRemoved：
