@@ -65,11 +65,13 @@ GitHub Token 属于认证信息，以明文保存在本机扩展存储（界面�
 | `alarms` | GitHub Gist 定时备份；触发时用已保存 Token 重新获取 GitHub 登录名派生加密密码（密码不落盘），Token 缺失不发网络请求。 |
 | `commands` | 支持键盘快捷键唤起扩展与常用树操作。 |
 | `downloads` | 保存用户主动导出的书签文件或加密备份到本地。 |
+| `declarativeNetRequest` | GitHub 加速（可选功能）：按用户配置维护 5 条动态重定向规则（固定号段 9101–9105），把 5 个 GitHub 域的请求改写到用户自建 Cloudflare Worker。只改写请求落点，不读取、不记录、不拦截任何请求内容；关闭功能即清空规则。 |
 | `geolocation` | 扩展具备定位能力；仅当用户在天气卡片主动点击"使用当前位置"时调用一次 `getCurrentPosition`（浏览器弹出原生授权），不后台监听、不在未授权时请求。 |
 | 可选主机 `https://api.github.com/*` | 用户配置 GitHub 备份并授权后，创建 / 更新私有 Gist，不访问其他站点。 |
 | 可选主机 `https://wallhaven.cc/*`、`https://w.wallhaven.cc/*`、`https://nekos.best/*` | 用户在壁纸设置主动点击「加载候选」后向图源查询一次并加载缩略图/原图；不自动轮询。 |
 | 可选主机 `https://api.open-meteo.com/*`、`https://geocoding-api.open-meteo.com/*` | 仅天气卡片启用且主页打开时，按用户配置请求一次天气/地名数据；不后台轮询。 |
 | 可选主机 `https://music.163.com/*` | 用户在音乐设置主动点击「获取网易云歌单」并授权后，经 service worker 拉取一次公开歌单详情（标题/曲目名/歌手/时长/封面），构建会话内曲目队列；不读取账号、Cookie 或登录态，不后台轮询，拒绝授权仍可用外链试听。 |
+| 可选主机 `https://github.com/*`、`https://raw.githubusercontent.com/*`、`https://gist.githubusercontent.com/*`、`https://codeload.github.com/*`、`https://*.workers.dev/*` | 仅当用户在设置「GitHub 加速」中主动启用并授权后生效：把 5 个 GitHub 域（仓库页 / API / raw / Gist / codeload）的网络请求重定向到用户自建的 Cloudflare Worker 代理，实现 GitHub 访问加速。扩展不读取请求内容、不缓存响应；`passBackup` 默认关闭，扩展自身的备份请求（含 GitHub Token）不经代理。未授权时该功能降级为未授权态，不影响其它功能。代理地址仅允许 `*.workers.dev` 子域。 |
 
 ## 7. 数据类别（Dashboard 勾选建议）
 

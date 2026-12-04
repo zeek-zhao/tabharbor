@@ -2325,6 +2325,319 @@ try {
     console.log("E2E 拖出组的散叶不被回吸 + SW 应答通道 + 标记不入库通过");
   }
 
+  // —— 2026-12-04 GitHub 加速（DNR 重定向）：规则随配置写入/清空（真机） ——
+  // 仅验证规则写入与号段清理；重定向后的真实网络行为依赖用户自建 Worker，不在冒烟范围。
+  {
+    const ourIds = (rules) =>
+      (rules || [])
+        .map((r) => r.id)
+        .filter((id) => id >= 9101 && id <= 9105)
+        .sort((a, b) => a - b);
+    const getRules = () => win.evaluate(() => chrome.declarativeNetRequest.getDynamicRules());
+    // 开启（api/raw/gist/codeload 四通道；github 网页通道按上游限制默认演示关闭）。
+    await win.evaluate(() =>
+      chrome.storage.local.get("settings").then(({ settings }) =>
+        chrome.storage.local.set({
+          settings: {
+            ...(settings || {}),
+            ghProxy: {
+              enabled: true,
+              host: "tabharbor-e2e.zeek-zhao.workers.dev",
+              mode: "cookie",
+              // 2026-12-04 复核修复后 Cookie 模式也要求合法 KEY（空 KEY 正确地出 0 条规则）
+              key: "0123456789abcdef0123456789abcdef",
+              channels: { gh: false, api: true, raw: true, gist: true, codeload: true },
+              passBackup: false,
+              lastError: "",
+            },
+          },
+        })
+      )
+    );
+    let applied = [];
+    for (let i = 0; i < 20; i++) {
+      applied = ourIds(await getRules());
+      if (applied.length === 4) break;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    assert.deepEqual(applied, [9102, 9103, 9104, 9105], `规则未按通道写入：${applied}`);
+    const rule0 = await win.evaluate(() =>
+      chrome.declarativeNetRequest.getDynamicRules().then((rs) => rs.find((r) => r.id === 9102))
+    );
+    assert.equal(
+      rule0.action.redirect.regexSubstitution,
+      "https://tabharbor-e2e.zeek-zhao.workers.dev/api\\1"
+    );
+    assert.ok(!rule0.condition.resourceTypes.includes("websocket"), "resourceTypes 误含 websocket");
+    // 关闭 → 号段清空（只删 9101–9105）。
+    await win.evaluate(() =>
+      chrome.storage.local.get("settings").then(({ settings }) =>
+        chrome.storage.local.set({
+          settings: {
+            ...(settings || {}),
+            ghProxy: { ...(settings.ghProxy || {}), enabled: false },
+          },
+        })
+      )
+    );
+    let cleared = applied;
+    for (let i = 0; i < 20; i++) {
+      cleared = ourIds(await getRules());
+      if (cleared.length === 0) break;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    assert.deepEqual(cleared, [], "关闭后 9101-9105 号段未清空");
+    console.log("E2E GitHub 加速 DNR 规则随配置写入/清空（api/raw/gist/codeload 四通道）通过");
+  }
+
+  // —— 2026-12-04 复核（方案 B）：UI 启用路径真机取证 ——
+  // 默认不代理 github 网页（地址栏还原）+ 默认路径模式 + pageProxy 开关（含对照组）。
+  // 取证限制（如实记录）：DNR redirect 需真实授予的 host 权限，headless 无法自动确认
+  // Chrome 原生权限弹窗——本段用 src/ 测试副本（6 个可选主机权限提升为 host_permissions，
+  // load-unpacked 安装即授予），permissions / declarativeNetRequest API 全程真实、无 stub。
+  {
+    // 2026-12-04 复核：DNR redirect 需要「真实授予」的 host 权限才会在网络层生效，
+    // 而 headless 无法自动确认 Chrome 原生权限弹窗——因此本段使用 src/ 的测试副本
+    // （仅把 6 个可选主机权限提升为 host_permissions，load-unpacked 时安装即授予），
+    // permissions / declarativeNetRequest API 全程真实、无任何 stub，并如实记录差异。
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const extCopy = fs.mkdtempSync(path.join(os.tmpdir(), "ghproxy-e2e-"));
+    fs.cpSync(EXT_PATH, extCopy, { recursive: true });
+    const mfPath = path.join(extCopy, "manifest.json");
+    const mf = JSON.parse(fs.readFileSync(mfPath, "utf8"));
+    const ghHosts = mf.optional_host_permissions.filter((h) => /github|workers\.dev/.test(h));
+    // 保留 optional_host_permissions（permissions.request 只接受可选清单内的 origin），
+    // 同时提升为 host_permissions 安装即授予——已授予时 request() 直接返回 true、不弹原生窗。
+    // 默认 Worker 的精确域也在 proxyOriginsOf 里被 request，一并预授。
+    mf.host_permissions = [
+      ...(mf.host_permissions || []),
+      ...ghHosts,
+      "https://cloudflare-github-proxy.zeek-zhao.workers.dev/*",
+    ];
+    fs.writeFileSync(mfPath, JSON.stringify(mf, null, 2));
+    const ctxB = await chromium.launchPersistentContext("", {
+      args: [`--disable-extensions-except=${extCopy}`, `--load-extension=${extCopy}`],
+      channel: "chromium",
+      headless: HEADLESS,
+    });
+    let [swB] = ctxB.serviceWorkers();
+    if (!swB) swB = await ctxB.waitForEvent("serviceworker", { timeout: 15000 });
+    const extIdB = new URL(swB.url()).host;
+    const winB = await ctxB.newPage();
+    await winB.goto(`chrome-extension://${extIdB}/window/window.html`);
+    await winB.waitForFunction(
+      () => !!document.querySelector("#spBody") && !!document.querySelector("#ghProxyEnabled"),
+      undefined,
+      { timeout: 10000 }
+    );
+    await winB.click("#btnSettings");
+    await winB.waitForSelector("#modalSetting:not([hidden])");
+    await winB.click('#modalSetting .cat-tab[data-cat="backup"]');
+    await winB.waitForFunction(() => !!document.querySelector("#ghProxyEnabled"), undefined, {
+      timeout: 5000,
+    });
+
+    // 取证 1：全新默认态——gh 通道默认 off、pageProxy 默认 off、路径模式默认选中
+    const defaults = await winB.evaluate(() => ({
+      ghChOn: document.querySelector('[data-ghproxy-ch="gh"]').classList.contains("on"),
+      ghChDim: document.querySelector('[data-ghproxy-ch-row="gh"]').classList.contains("dim"),
+      pageOn: document.querySelector("#ghProxyPage").classList.contains("on"),
+      pathSelected: !!document
+        .querySelector('[data-ghproxy-mode="path"]')
+        ?.classList.contains("selected"),
+      cookieSelected: !!document
+        .querySelector('[data-ghproxy-mode="cookie"]')
+        ?.classList.contains("selected"),
+      ghRowLabel: document.querySelector('[data-ghproxy-ch-row="gh"] span').textContent,
+    }));
+    assert.equal(defaults.ghChOn, false, "gh 通道默认应为 off");
+    assert.equal(defaults.pageOn, false, "pageProxy 默认应为 off");
+    assert.equal(defaults.ghChDim, true, "pageProxy 关闭时 gh 通道应灰显");
+    assert.equal(defaults.pathSelected, true, "路径模式应默认选中");
+    assert.equal(defaults.cookieSelected, false, "Cookie 模式不应默认选中");
+    assert.ok(defaults.ghRowLabel.includes("会改变地址栏"), "gh 通道行未标注地址栏代价");
+
+    const rulesOf = () => winB.evaluate(() => chrome.declarativeNetRequest.getDynamicRules());
+    const ourIds = (rules) =>
+      rules
+        .filter((r) => r.id >= 9101 && r.id <= 9105)
+        .map((r) => r.id)
+        .sort((a, b) => a - b);
+    const badgeText = () =>
+      winB.evaluate(() => (document.querySelector("#ghProxyBadge") || {}).textContent || "");
+
+    // 取证 2：开启总开关（默认路径模式 + 无 KEY）→ 配置不完整、0 条规则
+    await winB.click("#ghProxyEnabled");
+    await winB.waitForFunction(
+      () => document.querySelector("#ghProxyEnabled").classList.contains("on"),
+      undefined,
+      { timeout: 5000 }
+    );
+    await winB.waitForFunction(
+      () => document.querySelector("#ghProxyBadge").textContent.includes("配置不完整"),
+      undefined,
+      { timeout: 8000 }
+    );
+    const toast1 = await winB.evaluate(
+      () => (document.querySelector("#toast") || {}).textContent || ""
+    );
+    assert.ok(!toast1.includes("代理地址非法"), `启用误报非法: ${toast1}`);
+    assert.ok(!toast1.includes("undefined"), `文案出现 undefined: ${toast1}`);
+    assert.deepEqual(ourIds(await rulesOf()), [], "无 KEY 不应写出规则");
+
+    // 填写 KEY（路径模式默认）→ 恰 4 条规则 9102–9105，无 github.com 规则
+    await winB.evaluate(() => {
+      const input = document.querySelector("#ghProxyKey");
+      input.value = "0123456789abcdef0123456789abcdef";
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    let ids = [];
+    for (let i = 0; i < 20; i++) {
+      ids = ourIds(await rulesOf());
+      if (ids.length === 4) break;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    // 取证 2：getDynamicRules 恰 4 条（9102–9105），无 ^https://github\.com
+    assert.deepEqual(ids, [9102, 9103, 9104, 9105], `默认规则=${ids}`);
+    const detail = await winB.evaluate(async () => {
+      const rules = await chrome.declarativeNetRequest.getDynamicRules();
+      const api = rules.find((r) => r.id === 9102);
+      return {
+        hasGh: rules.some(
+          (r) =>
+            r.id === 9101 || String(r.condition.regexFilter || "").startsWith("^https://github")
+        ),
+        excl: (api.condition.excludedInitiatorDomains || []).join(","),
+        types: api.condition.resourceTypes.join(","),
+        subst: api.action.redirect.regexSubstitution,
+        extId: chrome.runtime.id,
+      };
+    });
+    assert.equal(detail.hasGh, false, "默认规则不应包含 github.com 通道");
+    assert.equal(detail.excl, detail.extId, `排除域应为 [extId]: ${detail.excl}`);
+    assert.ok(!detail.types.includes("websocket"), "resourceTypes 含 websocket");
+    assert.ok(
+      detail.subst.includes("/api/0123456789abcdef"),
+      `路径模式替换目标缺 KEY: ${detail.subst}`
+    );
+    await winB.waitForFunction(
+      () => document.querySelector("#ghProxyBadge").textContent.includes("已生效 4 条"),
+      undefined,
+      { timeout: 8000 }
+    );
+    const pageWarnHidden = await winB.evaluate(
+      () => document.querySelector("#ghProxyPageWarn").hidden
+    );
+    assert.equal(pageWarnHidden, true, "页面加速关闭时不应显示 warn 角标");
+
+    // 取证 3：打开 github.com → 地址栏保持 github.com（main_frame 未被改写，核心证据）
+    const ghPage = await ctxB.newPage();
+    try {
+      await ghPage.goto("https://github.com/zeek-zhao/tabharbor", {
+        waitUntil: "domcontentloaded",
+        timeout: 30000,
+      });
+    } catch {
+      /* 网络慢不阻塞取证：URL 落点才是断言对象 */
+    }
+    const ghUrl1 = ghPage.url();
+    assert.ok(ghUrl1.startsWith("https://github.com/"), `地址栏被改写！落点=${ghUrl1}`);
+    await ghPage.close();
+
+    // 取证 4：打开 raw 文件 URL → main_frame 重定向落点为 *.workers.dev/raw/...
+    const rawPage = await ctxB.newPage();
+    try {
+      await rawPage.goto(
+        "https://raw.githubusercontent.com/zeek-zhao/tabharbor/main/package.json",
+        {
+          waitUntil: "domcontentloaded",
+          timeout: 30000,
+        }
+      );
+    } catch {
+      /* 同上：断言对象是重定向后的 URL 落点 */
+    }
+    const rawUrl = rawPage.url();
+    assert.ok(
+      rawUrl.startsWith("https://cloudflare-github-proxy.zeek-zhao.workers.dev/raw/"),
+      `raw 未走代理：${rawUrl}`
+    );
+    await rawPage.close();
+
+    // 取证 5（对照组）：手动开 pageProxy + gh 通道 → 5 条规则，github.com 地址栏被改写为代理域
+    await winB.click("#ghProxyPage");
+    await winB.waitForFunction(
+      () => document.querySelector("#ghProxyPage").classList.contains("on"),
+      undefined,
+      { timeout: 5000 }
+    );
+    await winB.waitForFunction(
+      () => !document.querySelector('[data-ghproxy-ch-row="gh"]').classList.contains("dim"),
+      undefined,
+      { timeout: 5000 }
+    );
+    await winB.click('[data-ghproxy-ch="gh"]');
+    let ids5 = [];
+    for (let i = 0; i < 20; i++) {
+      ids5 = ourIds(await rulesOf());
+      if (ids5.length === 5) break;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    assert.deepEqual(ids5, [9101, 9102, 9103, 9104, 9105], `pageProxy 后规则=${ids5}`);
+    await winB.waitForFunction(
+      () => !document.querySelector("#ghProxyPageWarn").hidden,
+      undefined,
+      {
+        timeout: 8000,
+      }
+    );
+    const ghPage2 = await ctxB.newPage();
+    try {
+      await ghPage2.goto("https://github.com/zeek-zhao/tabharbor", {
+        waitUntil: "domcontentloaded",
+        timeout: 30000,
+      });
+    } catch {
+      /* 同上 */
+    }
+    const ghUrl2 = ghPage2.url();
+    assert.ok(
+      ghUrl2.startsWith("https://cloudflare-github-proxy.zeek-zhao.workers.dev/gh/"),
+      `pageProxy 开启后地址栏未被改写（应为代理域对照）：${ghUrl2}`
+    );
+    await ghPage2.close();
+
+    // 取证 6：关闭总开关 → 9101–9105 全部清空
+    await winB.click("#ghProxyEnabled");
+    let cleared = ids5;
+    for (let i = 0; i < 20; i++) {
+      cleared = ourIds(await rulesOf());
+      if (!cleared.length) break;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    assert.deepEqual(cleared, [], `关闭后号段未清空: ${cleared}`);
+
+    // 取证 7：三端一致——侧边栏渲染同一份配置（关闭态徽标一致）
+    const side = await ctxB.newPage();
+    await side.goto(`chrome-extension://${extIdB}/sidebar/sidebar.html`);
+    await side.waitForFunction(() => !!document.querySelector("#ghProxyBadge"), undefined, {
+      timeout: 8000,
+    });
+    await new Promise((r) => setTimeout(r, 500));
+    const sideBadge = await side.evaluate(
+      () => document.querySelector("#ghProxyBadge").textContent
+    );
+    assert.equal(sideBadge, "未启用", `侧边栏徽标与独立窗不一致: ${sideBadge}`);
+    await side.close();
+    console.log(
+      "E2E GitHub 加速方案 B 取证通过（src/ 测试副本将 6 个可选主机权限提升为安装时授予，permissions/DNR API 全程真实无 stub）：" +
+        "默认态 gh/pageProxy off+path 选中；开启+KEY 后恰 4 条（9102–9105，无 github.com）；" +
+        "github.com 地址栏保持不变；raw main_frame 落点 workers.dev/raw/；" +
+        "pageProxy+gh 后 5 条且地址栏改写为代理域（机制对照）；关闭清空；三端徽标一致"
+    );
+    await ctxB.close();
+  }
   console.log("E2E PASS — TabHarbor 真实 Chromium 冒烟全部通过");
 } finally {
   await context.close();
