@@ -22,7 +22,12 @@ import {
   needsHomepageMigration,
 } from "./homepage.js";
 import { defaultKeymap, normalizeKeymap } from "./keymap.js";
-import { DEFAULT_GH_PROXY, markCookieMigration, toStoredGhProxy } from "./gh-proxy.js";
+import {
+  DEFAULT_GH_PROXY,
+  didCookieMigration,
+  GH_MIGRATION_NOTICE_KEY,
+  toStoredGhProxy,
+} from "./gh-proxy.js";
 
 export const MODEL_KEYS = ["windows", "groups", "tabs"];
 export const ALL_KEYS = [
@@ -119,8 +124,8 @@ export function migrateSettings(rawSettings) {
     rawGh.modeMigrated !== true
   ) {
     merged.ghProxy = { ...rawGh, mode: "path", modeMigrated: true };
-    // 【新增】置一次性提示标记，UI 启动时 toast 告知用户模式已切换。
-    markCookieMigration();
+    // 2026-12-05 v0.5.1（P2）：不再用模块级变量传信号（SW/UI 双上下文不共享）。
+    // 提示标记改由 readAll 检测到迁移后写入 storage.local 独立 key，持久化跨上下文。
   }
   merged.ghProxy = toStoredGhProxy(merged.ghProxy);
   if (rawSettings && rawSettings.homepage && typeof rawSettings.homepage === "object") {
@@ -268,6 +273,14 @@ export async function readAll(chromeApi = globalThis.chrome) {
   // 记录迁移前的版本落后状态（内存标志，不写库），供 UI 一次性升级弹窗判断。
   const needsUpgrade = needsHomepageMigration(got.settings);
   const settings = migrateSettings(got.settings);
+  // 2026-12-05 v0.5.1（P2）：cookie→path 迁移提示持久化到 storage.local 独立 key。
+  // 这里**只置通知 key**，不写 settings——readAll 是读函数，直接写 settings 会绕过
+  // repository 的 cache/pending 合并机制，令其它宿主的内存 cache 陈旧、后续落库状态错乱。
+  // 迁移结果（mode:path + modeMigrated:true）由 UI 启动时读到 key 后走正规 saveSettings 写回。
+  // key 持久化跨 SW/UI 上下文共享（模块级变量在 MV3 双实例下不可靠）。
+  if (didCookieMigration(got.settings)) {
+    await chromeApi.storage.local.set({ [GH_MIGRATION_NOTICE_KEY]: true });
+  }
   const snapshot = {
     windows: got.windows || [],
     groups: got.groups || [],
@@ -279,6 +292,18 @@ export async function readAll(chromeApi = globalThis.chrome) {
   };
   cache = snapshot;
   return snapshot;
+}
+
+/**
+ * 2026-12-05 v0.5.1（P2）：UI 启动时读取并清除「cookie→path 迁移」一次性提示标记。
+ * 标记存于 storage.local 独立 key（跨 SW/UI 上下文共享），读到即置 false 防止重复提示。
+ * 用 set(false) 而非 remove——mock storage.local 仅实现 get/set，语义等价。
+ */
+export async function takeMigrationNotice(chromeApi = globalThis.chrome) {
+  const got = await chromeApi.storage.local.get([GH_MIGRATION_NOTICE_KEY]);
+  if (got[GH_MIGRATION_NOTICE_KEY] !== true) return false;
+  await chromeApi.storage.local.set({ [GH_MIGRATION_NOTICE_KEY]: false });
+  return true;
 }
 
 /* ---------- 写 ---------- */

@@ -2503,6 +2503,23 @@ try {
     }
     // 取证 2：getDynamicRules 恰 4 条（9102–9105），无 ^https://github\.com
     assert.deepEqual(ids, [9102, 9103, 9104, 9105], `默认规则=${ids}`);
+    // v0.5.1 P1 真机断言：开启且 KEY 合法后 toast 应为「已生效」，不含「配置不完整」
+    // （v0.5.0 是先同步读旧配置导致误报的回归）。等待成功文案出现以避开旧 toast 残留。
+    await winB.waitForFunction(
+      () => {
+        const t = document.querySelector("#toast");
+        return t && t.textContent.includes("已生效");
+      },
+      undefined,
+      { timeout: 6000 }
+    );
+    const enableToast = await winB.evaluate(
+      () => (document.querySelector("#toast") || {}).textContent || ""
+    );
+    assert.ok(
+      !enableToast.includes("配置不完整"),
+      `v0.5.1 P1 回归：开启成功却报「配置不完整」: ${enableToast}`
+    );
     const detail = await winB.evaluate(async () => {
       const rules = await chrome.declarativeNetRequest.getDynamicRules();
       const api = rules.find((r) => r.id === 9102);
@@ -2620,6 +2637,14 @@ try {
       await new Promise((r) => setTimeout(r, 300));
     }
     assert.deepEqual(cleared, [], `关闭后号段未清空: ${cleared}`);
+    // v0.5.1 P1 真机断言：关闭后 toast 不应误报「已生效」（v0.5.0 是先同步读旧配置的回归口径）。
+    const disableToast = await winB.evaluate(
+      () => (document.querySelector("#toast") || {}).textContent || ""
+    );
+    assert.ok(
+      !disableToast.includes("已生效"),
+      `v0.5.1 P1 回归：关闭却报「已生效」: ${disableToast}`
+    );
 
     // 取证 7：三端一致——侧边栏渲染同一份配置（关闭态徽标一致）
     const side = await ctxB.newPage();

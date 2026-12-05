@@ -18,6 +18,9 @@ export {
 } from "./repository.js";
 
 export const loadAll = (chromeApi = globalThis.chrome) => repo.readAll(chromeApi);
+// 2026-12-05 v0.5.1（P2）：cookie→path 迁移一次性提示的持久化标记读取/清除（跨上下文）。
+export const takeMigrationNotice = (chromeApi = globalThis.chrome) =>
+  repo.takeMigrationNotice(chromeApi);
 export const saveModel = (m, chromeApi = globalThis.chrome) => repo.saveModel(m, chromeApi);
 export const saveSettings = (patch, chromeApi = globalThis.chrome) =>
   repo.saveSettings(patch, chromeApi);

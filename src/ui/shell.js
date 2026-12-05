@@ -344,10 +344,8 @@ export async function bootShell(root) {
     for (const h of allHosts()) if (h.status) h.status.textContent = text;
     toast(text);
   };
-  // 2026-12-05 复核（P1-2）：存量 cookie 模式在 migrateSettings 里已一次性迁到 path——
-  // 这里取走迁移标记并 toast 一次，避免用户更新后行为突变却不知情。
-  // 延后到 bootShell 末尾（宿主就绪后）再提示，故只在此取标记、暂存布尔。
-  const ghCookieMigrated = ghProxy.takeCookieMigrationNotice();
+  // 2026-12-05 v0.5.1（P2）：迁移提示不再用模块级变量跨上下文传信号（SW/UI 双实例不可靠）。
+  // 改由 bootShell 末尾 await store.takeMigrationNotice() 从 storage.local 读取一次性标记并清除。
   // A3（2026-11-29 复核 P1）：仓储写入失败必须可见——失败批次已回写 pending 可重试，
   // 但 UI 不能沉默，否则用户会误以为改动已落库。每个壳只注册一次，避免重复提示。
   if (typeof store.onWriteError === "function" && !globalThis.__thWriteErrorBound) {
@@ -3400,10 +3398,18 @@ export async function bootShell(root) {
   const readGhProxyUi = (host) => {
     const r = host.root;
     const base = ghProxyCfg();
-    const channels = { ...base.channels };
+    const domChannels = {};
     r.querySelectorAll("[data-ghproxy-ch]").forEach((btn) => {
-      channels[btn.dataset.ghproxyCh] = btn.classList.contains("on");
+      domChannels[btn.dataset.ghproxyCh] = btn.classList.contains("on");
     });
+    // 2026-12-05 v0.5.1（P3）：pageProxy 关闭时 gh 通道被 P2-1 灰显渲染为 off，
+    // 那是「闸门关闭」而非用户主动关闭；沿用存储偏好，避免改 api 等其它设置时把
+    // channels.gh=true 悄悄覆盖成 false。
+    const channels = ghProxy.mergeChannelPreferences(
+      base.channels,
+      domChannels,
+      base.pageProxy === true ? [] : ["gh"]
+    );
     const modeRow = [...r.querySelectorAll("[data-ghproxy-mode]")].find((row) =>
       row.classList.contains("selected")
     );
@@ -3428,6 +3434,9 @@ export async function bootShell(root) {
    * 又写一次，快速连点会出现「storage=新配置、规则=旧配置」且 signature 锁死不自愈。
    * 现在 UI 只落库，规则由 SW 经 ghProxy:sync 消息统一写；sendMessage 的 Promise 等到 SW 返回，
    * toast 时序不变。仅当消息通道不可用（测试/无 SW）时降级为本地直写。
+   * 2026-12-05 v0.5.1 复核（P1 回归修复）：**落库必须先行**——SW 的 ghProxy:sync 走 loadAll 从
+   * storage 读配置，若先 sync 后落库，SW 读到旧配置 → 开启误报「配置不完整」/关闭误报「已生效」。
+   * 现顺序：静默落库新配置 → SW 以新配置同步 → 用 ghApplyOutcome(新配置, 回传) 生成文案。
    * 用户拒绝授权时不写规则，配置照常保存，状态显示「未授权」，不影响其它功能。
    */
   const syncRulesViaSw = async (cfg) => {
@@ -3446,7 +3455,7 @@ export async function bootShell(root) {
     // 降级：测试环境或 SW 未就绪，UI 本地直写（避免功能完全不可用）。
     return ghProxyDnr.syncProxyRules(cfg, chrome, { extensionId: extId });
   };
-  const applyGhProxyConfig = async (
+  const applyGhProxyConfigInner = async (
     host = mainHost,
     next = null,
     { requestPermission = false } = {}
@@ -3475,26 +3484,30 @@ export async function bootShell(root) {
         return saved;
       }
     }
-    // 【修改原有】先落库联动后的配置（lastError 清空），再由 SW 统一写规则。
+    // 【v0.5.1 P1 回归修复】统一走可注入协调器：静默落库新配置 → SW 以新配置同步 →
+    // 用新配置+回传生成文案 → 回写并提示。修复 v0.5.0「先同步后落库」SW 读旧配置、
+    // toast 与徽标自相矛盾的回归。BDD 可注入 spy 对同一函数做行为断言。
     const cfg = { ...linked, lastError: "" };
-    const res = await syncRulesViaSw(cfg);
-    const finalCfg = { ...cfg, lastError: res.ok ? "" : res.error || "规则写入失败" };
-    const okText = !res.ok
-      ? "规则应用失败：" + (res.error || "未知错误")
-      : cfg.enabled
-        ? res.applied > 0
-          ? // 2026-12-04 复核新增：规则写入成功时提醒已打开的 GitHub 标签需刷新
-            `GitHub 加速已生效（${res.applied} 条规则）；已打开的 GitHub 标签需刷新后生效`
-          : // 2026-12-04 复核修复（P1-1）：配置不完整时不再谎报「已生效」
-            "配置不完整，暂无规则写入（详见状态提示）"
-        : "GitHub 加速已关闭";
-    const saved = await saveSettingsPatch({ ghProxy: finalCfg }, okText);
+    const { saved } = await ghProxy.runGhProxyApply(cfg, {
+      save: (c, text) => saveSettingsPatch({ ghProxy: c }, text),
+      sync: (c) => syncRulesViaSw(c),
+    });
     // P1-3 联动提示：页面加速自动打开了 gh 通道时明确告知。
     if (view.pageProxy === true && next && next.channels && next.channels.gh === false) {
       toast("已同时开启 github 网页通道：地址栏将显示为代理域名");
     }
     syncGhProxyFields(host);
     return saved;
+  };
+  // 2026-12-05 v0.5.1（P1 单一写者）：apply 串行队列。
+  // 落库先行后，快速连点会让多个「落库→SW 同步→回写」交错，signature 与规则乱序，
+  // 出现「storage=4 条、规则=0 条」。串行化后每组原子完成，最后一次点击（读最新 DOM）
+  // 一定收敛到正确配置与规则，从 UI 侧彻底消除竞态。
+  let ghApplyTail = Promise.resolve();
+  const applyGhProxyConfig = (host = mainHost, next = null, opts = {}) => {
+    const run = ghApplyTail.then(() => applyGhProxyConfigInner(host, next, opts));
+    ghApplyTail = run.catch(() => {});
+    return run;
   };
   const bindGhProxyControls = (host) => {
     const r = host.root;
@@ -4303,12 +4316,14 @@ export async function bootShell(root) {
   // 设置已持久化时按钮必须显示为「开」，否则用户会认为开关没生效。
   // 放在此处而非首屏 render 后：同步函数定义在 bootShell 后半段，提前调用会踩 TDZ。
   syncQuickbarToggles();
-  // 2026-12-05 复核（P1-2）：宿主就绪后 toast 一次 cookie→path 迁移告知（取标记在 bootShell 前段）。
-  // migrateSettings 是读时迁移不写库——这里把迁移结果（path + modeMigrated:true）写回 storage，
-  // 否则 storage 永远是旧 cookie，每次开面板都会重复迁移+重复 toast，标记无法持久化。
-  if (ghCookieMigrated) {
-    void store.saveSettings({ ghProxy: { ...settings.ghProxy, modeMigrated: true } });
-    toast("已切换为路径模式：Cookie 模式在 GitHub 页面场景可能被浏览器拦截返回 401");
+  // 2026-12-05 v0.5.1（P2）：宿主就绪后读取一次性迁移标记并 toast。
+  // 标记由 repository.readAll 检测迁移时写入 storage.local（跨 SW/UI 上下文共享）；
+  // takeMigrationNotice 读到即清除，二次启动不再提示。
+  // 迁移结果（mode:path + modeMigrated:true）走正规 saveSettings 写回（读时迁移不落库，
+  // 不写回则每次启动都会重新迁移）。必须经 store 写，不能直接 set 绕过 cache/pending。
+  if (await store.takeMigrationNotice()) {
+    await store.saveSettings({ ghProxy: { ...settings.ghProxy, modeMigrated: true } });
+    toast(ghProxy.GH_MIGRATION_TOAST);
   }
   return m;
 }

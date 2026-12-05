@@ -12514,3 +12514,164 @@ step("那么", "最终规则数与最终 storage 配置一致", () => {
       `规则数=${ctx.finalRules.length}，与最终 storage 期望 ${expected} 不一致（P1-1）`
     );
 });
+
+/* ====== 2026-12-05 v0.5.1 补丁（提示层与状态层一致性）· features/70 ====== */
+
+// ---- 行为断言 1：开启流程——落库先行、SW 用新配置、文案准确 ----
+step("假如", "一份开启且 KEY 合法的新配置", () => {
+  ctx.v51Cfg = ghBaseCfg({ mode: "path", enabled: true, pageProxy: false });
+  ctx.v51Ops = [];
+  ctx.v51SavedCfg = null;
+});
+
+step("当", "用注入的落库与同步器应用该配置且 SW 回传 4 条", () => {
+  // 注入：save 记录调用顺序并模拟 storage；sync 断言自己读到的是「已落库的新配置」。
+  let stored = null;
+  ctx.v51SyncSawEnabled = null;
+  ctx.v51Run = null;
+  ctx.v51Promise = ghProxy.runGhProxyApply(ctx.v51Cfg, {
+    save: async (c, text) => {
+      ctx.v51Ops.push("save");
+      stored = c; // 模拟落库到 storage
+      ctx.v51SavedCfg = c;
+      return { settings: {} };
+    },
+    sync: async (c) => {
+      ctx.v51Ops.push("sync");
+      // SW 的 loadAll 此刻应读到已落库的新配置——用 stored 模拟 storage。
+      ctx.v51SyncSawEnabled = stored && stored.enabled;
+      if (stored && stored.enabled !== c.enabled)
+        throw new Error("SW 读到的配置与落库不一致（P1 回归）");
+      return { ok: true, applied: 4, error: null };
+    },
+  });
+});
+
+step("那么", "先落库再同步且 SW 读到新配置", async () => {
+  const r = await ctx.v51Promise;
+  ctx.v51Run = r;
+  if (ctx.v51Ops.join(",") !== "save,sync,save")
+    throw new Error("调用顺序应为 save→sync→save，实际 " + ctx.v51Ops.join(","));
+  if (ctx.v51SyncSawEnabled !== true) throw new Error("SW 未读到启用后的新配置（P1 回归）");
+});
+
+step("那么", "回传 applied 为 4 且文案不含配置不完整", () => {
+  const o = ctx.v51Run && ctx.v51Run.outcome;
+  if (!o || o.applied !== 4) throw new Error("applied 应为 4，实际 " + (o && o.applied));
+  if (o.text.includes("配置不完整"))
+    throw new Error("开启成功却误报「配置不完整」（P1 回归）：" + o.text);
+  if (!o.text.includes("已生效")) throw new Error("成功文案应含「已生效」：" + o.text);
+});
+
+// ---- 行为断言 2：关闭流程——SW 用新配置清规则、文案不含已生效 ----
+step("假如", "一份关闭开关的新配置", () => {
+  ctx.v51OffCfg = ghBaseCfg({ mode: "path", enabled: false });
+  ctx.v51OffOps = [];
+});
+
+step("当", "用注入的落库与同步器应用关闭配置且 SW 回传 0 条", () => {
+  let stored = null;
+  ctx.v51OffSawEnabled = null;
+  ctx.v51OffPromise = ghProxy.runGhProxyApply(ctx.v51OffCfg, {
+    save: async (c, text) => {
+      ctx.v51OffOps.push("save");
+      stored = c;
+      return { settings: {} };
+    },
+    sync: async (c) => {
+      ctx.v51OffOps.push("sync");
+      ctx.v51OffSawEnabled = stored && stored.enabled;
+      return { ok: true, applied: 0, error: null };
+    },
+  });
+});
+
+step("那么", "SW 读到关闭配置且文案不含已生效", async () => {
+  const r = await ctx.v51OffPromise;
+  if (ctx.v51OffSawEnabled !== false) throw new Error("SW 未读到关闭后的新配置（P1 回归）");
+  const o = r.outcome;
+  if (o.applied !== 0) throw new Error("关闭时 applied 应为 0");
+  if (o.text.includes("已生效")) throw new Error("关闭却误报「已生效」（P1 回归）：" + o.text);
+  if (!o.text.includes("已关闭")) throw new Error("关闭文案应含「已关闭」：" + o.text);
+});
+
+// ---- 行为断言 3：同步失败回写 lastError ----
+step("当", "同步失败并返回错误时应用配置", () => {
+  ctx.v51FailPromise = ghProxy.runGhProxyApply(ctx.v51Cfg, {
+    save: async () => ({ settings: {} }),
+    sync: async () => ({ ok: false, applied: 0, error: "DNR 写入被拒" }),
+  });
+});
+
+step("那么", "失败结果回写 lastError 且提示规则应用失败", async () => {
+  const r = await ctx.v51FailPromise;
+  if (r.outcome.ok !== false) throw new Error("失败应标记 ok:false");
+  if (r.outcome.finalCfg.lastError !== "DNR 写入被拒")
+    throw new Error("失败 lastError 未写入：" + r.outcome.finalCfg.lastError);
+  if (!r.outcome.text.includes("规则应用失败"))
+    throw new Error("失败文案不正确：" + r.outcome.text);
+});
+
+// ---- 行为断言 4：迁移提示持久化（跨上下文）----
+step("假如", "一次未迁移的存量 Cookie 配置", () => {
+  ctx.v51RawCookie = { ghProxy: ghBaseCfg({ mode: "cookie", modeMigrated: undefined }) };
+});
+
+step("当", "判定是否发生 cookie 到 path 迁移", () => {
+  ctx.v51DidMigrate = ghProxy.didCookieMigration(ctx.v51RawCookie);
+  ctx.v51DidMigrate2 = ghProxy.didCookieMigration({
+    ghProxy: ghBaseCfg({ mode: "path", modeMigrated: true }),
+  });
+});
+
+step("那么", "存量未迁移判定为真且已迁移判定为假", () => {
+  if (ctx.v51DidMigrate !== true) throw new Error("存量 cookie 应判定为需迁移");
+  if (ctx.v51DidMigrate2 !== false) throw new Error("已迁移配置不应重复判定");
+});
+
+step("假如", "storage 中已有迁移提示标记", () => {
+  // 用真实 mock.chrome：模拟 SW 先迁移置 key，UI 后启动读取。
+  const KEY = ghProxy.GH_MIGRATION_NOTICE_KEY;
+  ctx.mock.chrome.storage.local.set({ [KEY]: true });
+});
+
+step("当", "UI 启动读取迁移提示标记", () => {
+  ctx.v51Notice1 = null;
+  return store.takeMigrationNotice(ctx.mock.chrome).then((v) => {
+    ctx.v51Notice1 = v;
+  });
+});
+
+step("那么", "首次读取为真", () => {
+  if (ctx.v51Notice1 !== true) throw new Error("UI 应读到迁移提示（首次）");
+});
+
+step("当", "UI 再次启动读取迁移提示标记", () => {
+  ctx.v51Notice2 = null;
+  return store.takeMigrationNotice(ctx.mock.chrome).then((v) => {
+    ctx.v51Notice2 = v;
+  });
+});
+
+step("那么", "二次读取为假且提示文案说明路径模式", () => {
+  if (ctx.v51Notice2 !== false) throw new Error("迁移提示应一次性，二次不该再提示");
+  if (!ghProxy.GH_MIGRATION_TOAST.includes("路径模式"))
+    throw new Error("迁移提示文案应说明已切到路径模式");
+});
+
+// ---- 行为断言 5：读回偏好——灰显通道沿用存储值 ----
+step("假如", "存储 gh 通道为 true 但 DOM 因灰显读到 false", () => {
+  ctx.v51BaseCh = { gh: true, api: true, raw: true, gist: true, codeload: true };
+  ctx.v51DomCh = { gh: false, api: false, raw: true, gist: true, codeload: true };
+});
+
+step("当", "pageProxy 关闭时合并通道偏好", () => {
+  ctx.v51Merged = ghProxy.mergeChannelPreferences(ctx.v51BaseCh, ctx.v51DomCh, ["gh"]);
+});
+
+step("那么", "gh 沿用存储偏好而 api 采用 DOM 新值", () => {
+  if (ctx.v51Merged.gh !== true)
+    throw new Error("灰显的 gh 通道应沿用存储偏好 true，实际 " + ctx.v51Merged.gh);
+  if (ctx.v51Merged.api !== false)
+    throw new Error("非灰显的 api 通道应采用 DOM 新值 false，实际 " + ctx.v51Merged.api);
+});
