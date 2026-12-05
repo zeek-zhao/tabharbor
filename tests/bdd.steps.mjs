@@ -12675,3 +12675,267 @@ step("那么", "gh 沿用存储偏好而 api 采用 DOM 新值", () => {
   if (ctx.v51Merged.api !== false)
     throw new Error("非灰显的 api 通道应采用 DOM 新值 false，实际 " + ctx.v51Merged.api);
 });
+
+// =====================================================================
+// 71_2026_12_06_security_export.feature —— v0.5.2 安全与存储行为断言
+// =====================================================================
+
+// ---- P1-1：导出剔除 ghToken ----
+step("假如", "一份含 ghToken 与 ghProxy.key 的完整设置", () => {
+  ctx.v52Settings = {
+    theme: "light",
+    openMode: "window",
+    copyFormat: "html",
+    ghToken: "ghp_SECRET_SHOULD_NOT_EXPORT",
+    ghBackupSalt: "abc123salt",
+    ghProxy: { ...ghProxy.DEFAULT_GH_PROXY, key: "PROXY_SECRET_KEY", enabled: true },
+    unknownField: "should-drop-on-import",
+  };
+});
+
+step("当", "用 settingsForExport 生成导出设置", () => {
+  ctx.v52Exported = io.settingsForExport(ctx.v52Settings);
+});
+
+step("那么", "导出设置的 ghToken 为空且 ghProxy.key 为空", () => {
+  if (ctx.v52Exported.ghToken !== "")
+    throw new Error("导出 ghToken 应为空，实际 " + ctx.v52Exported.ghToken);
+  if (ctx.v52Exported.ghProxy?.key !== "")
+    throw new Error("导出 ghProxy.key 应为空，实际 " + ctx.v52Exported.ghProxy?.key);
+});
+
+step("那么", "导出设置保留 theme 与 openMode 且不带未知篡改", () => {
+  if (ctx.v52Exported.theme !== "light" || ctx.v52Exported.openMode !== "window")
+    throw new Error("导出应保留非敏感字段 theme/openMode");
+  if (ctx.v52Exported.ghBackupSalt !== "abc123salt")
+    throw new Error("导出应保留 Gist 盐 ghBackupSalt 以便换设备迁移");
+});
+
+step("假如", "一份含 ghToken 的模型与设置", () => {
+  ctx.v52Model = model.buildModel();
+  const w = model.addWindow(ctx.v52Model, "w1");
+  model.addGroup(ctx.v52Model, "g1", w.id);
+  ctx.v52SecretSettings = { theme: "dark", ghToken: "ghp_SECRET_IN_SNAPSHOT" };
+});
+
+step("当", "用 buildFullSnapshot 生成快照并用 sealSnapshot 加密后解密", async () => {
+  ctx.v52Snapshot = io.buildFullSnapshot(ctx.v52Model, ctx.v52SecretSettings);
+  ctx.v52Sealed = await io.sealSnapshot(ctx.v52Model, ctx.v52SecretSettings, "pw");
+  ctx.v52Unsealed = await io.unsealSnapshot(ctx.v52Sealed, "pw");
+});
+
+step("那么", "快照 settings 的 ghToken 为空", () => {
+  if (ctx.v52Snapshot.settings.ghToken !== "") throw new Error("完整快照 settings.ghToken 应为空");
+});
+
+step("那么", "解密后的快照 settings 的 ghToken 仍为空", () => {
+  if (ctx.v52Unsealed.settings.ghToken !== "")
+    throw new Error("解密后快照 settings.ghToken 应为空");
+});
+
+step("假如", "一份 ghToken 为空的导出设置", () => {
+  ctx.v52EmptyTokenExported = io.settingsForExport({
+    theme: "dark",
+    openMode: "sidebar",
+    ghToken: "ghp_OLD",
+    ghGistId: "0123456789abcdef0123",
+  });
+});
+
+step("当", "用 normalizeImportedSettings 收敛该设置", () => {
+  ctx.v52Imported = io.normalizeImportedSettings(ctx.v52EmptyTokenExported);
+});
+
+step("那么", "导入成功且 ghToken 为空且其它字段保留", () => {
+  if (ctx.v52Imported.ghToken !== "") throw new Error("导入 ghToken 应为空");
+  if (ctx.v52Imported.theme !== "dark" || ctx.v52Imported.openMode !== "sidebar")
+    throw new Error("导入应保留其它字段");
+});
+
+step("那么", "需要重填 Token 的判定为真", () => {
+  if (!!ctx.v52Imported.ghToken) throw new Error("空 Token 应判定为需要重填");
+});
+
+// ---- P1-1b：Gist 密码派生 login+盐 ----
+step("假如", "一个 GitHub login 与本地随机盐", () => {
+  ctx.v52Login = "zeek-zhao";
+  ctx.v52Salt = crypto.newBackupSalt();
+  if (!/^[0-9a-f]{32}$/.test(ctx.v52Salt)) throw new Error("盐应为 32 位 hex，实际 " + ctx.v52Salt);
+  ctx.v52NewPw = crypto.deriveGistPassword(ctx.v52Login, ctx.v52Salt);
+});
+
+step("当", "用 login 加盐派生密码加密快照再解密", async () => {
+  ctx.v52SaltSealed = await io.sealSnapshot(ctx.v52Model, ctx.v52SecretSettings, ctx.v52NewPw);
+  ctx.v52SaltUnsealed = await io.unsealSnapshot(ctx.v52SaltSealed, ctx.v52NewPw);
+});
+
+step("那么", "新派生密码能解开用新派生加密的快照", () => {
+  if (ctx.v52SaltUnsealed.settings.ghToken !== "")
+    throw new Error("新派生密码解密后数据应一致（ghToken 已脱敏为空）");
+  if (ctx.v52NewPw === ctx.v52Login) throw new Error("新派生密码不应等于纯 login");
+});
+
+step("假如", "一份仅用 GitHub login 加密的旧快照", () => {
+  ctx.v52OldLogin = "zeek-zhao";
+  ctx.v52OldPlainModel = model.buildModel();
+  const w = model.addWindow(ctx.v52OldPlainModel, "old");
+  model.addGroup(ctx.v52OldPlainModel, "oldg", w.id);
+  ctx.v52OldSealed = null; // 在 steps 内异步生成
+});
+
+step("当", "用旧 login 密码解密该快照", async () => {
+  const sealed = await io.sealSnapshot(ctx.v52OldPlainModel, { theme: "dark" }, ctx.v52OldLogin);
+  ctx.v52OldUnsealed = await io.unsealSnapshot(sealed, ctx.v52OldLogin);
+});
+
+step("那么", "旧备份可被解密且数据一致", () => {
+  if (!ctx.v52OldUnsealed || ctx.v52OldUnsealed.windows.length !== 1)
+    throw new Error("旧 login 派生应能解开旧备份且数据一致");
+});
+
+step("假如", "一份仅用旧 login 加密的 Gist 快照", async () => {
+  ctx.v52CompatLogin = "zeek-zhao";
+  ctx.v52CompatSalt = crypto.newBackupSalt();
+  ctx.v52CompatSealed = await io.sealSnapshot(
+    ctx.v52OldPlainModel,
+    { theme: "dark" },
+    ctx.v52CompatLogin
+  );
+});
+
+step("当", "先用 login 加盐派生解密失败再回退旧 login", async () => {
+  const newPw = crypto.deriveGistPassword(ctx.v52CompatLogin, ctx.v52CompatSalt);
+  let modelFromNew = null;
+  try {
+    modelFromNew = await io.unsealSnapshot(ctx.v52CompatSealed, newPw);
+  } catch {
+    modelFromNew = null;
+  }
+  if (modelFromNew) throw new Error("旧备份不应被新派生密码解开（否则派生无意义）");
+  // 回退旧 login
+  ctx.v52CompatUnsealed = await io.unsealSnapshot(ctx.v52CompatSealed, ctx.v52CompatLogin);
+  ctx.v52CompatPath = "legacy-login";
+});
+
+step("那么", "回退后成功解密且标记使用了兼容路径", () => {
+  if (!ctx.v52CompatUnsealed || ctx.v52CompatUnsealed.windows.length !== 1)
+    throw new Error("回退旧 login 应成功解密");
+  if (ctx.v52CompatPath !== "legacy-login") throw new Error("应标记兼容路径 legacy-login");
+});
+
+// ---- P1-2：配额防护与回收站上限 ----
+function v52MockChrome(usedBytes, setImpl) {
+  return {
+    storage: {
+      local: {
+        getBytesInUse: async () => usedBytes,
+        get: async (keys) => {
+          const k = Array.isArray(keys) ? keys[0] : keys;
+          return k === "localBackups" ? { localBackups: ctx.v52BackupsBefore || [] } : {};
+        },
+        set: setImpl || (async () => {}),
+      },
+    },
+  };
+}
+
+step("假如", "一个注入的 storage 报告用量超过 8MB", () => {
+  ctx.v52BackupsBefore = [];
+  ctx.v52QuotaChrome = v52MockChrome(io.LOCAL_QUOTA_PRECHECK_BYTES + 1, async () => {});
+});
+
+step("当", "用 saveLocalBackup 写入快照", async () => {
+  const m = model.buildModel();
+  try {
+    await io.saveLocalBackup(ctx.v52QuotaChrome, "sealed-content", m, { encrypted: true });
+    ctx.v52QuotaThrown = false;
+  } catch (err) {
+    ctx.v52QuotaThrown = true;
+    ctx.v52QuotaErr = err;
+  }
+});
+
+step("那么", "写入被拒绝且提示包含本地存储接近上限", () => {
+  if (!ctx.v52QuotaThrown) throw new Error("超配额应被拒绝");
+  const kind = io.classifyBackupError(ctx.v52QuotaErr);
+  if (kind !== "quota") throw new Error("错误应归类为 quota，实际 " + kind);
+  if (!String(ctx.v52QuotaErr.message).includes("本地存储接近上限"))
+    throw new Error("提示应含可读文案：本地存储接近上限");
+});
+
+step("那么", "快照列表未被改动", () => {
+  if (!ctx.v52BackupsBefore || ctx.v52BackupsBefore.length !== 0)
+    throw new Error("被拒绝时不应改动快照列表");
+});
+
+step("假如", "一个注入的 storage 在 set 时抛 quota 超限错误", () => {
+  ctx.v52BackupsBefore = [];
+  ctx.v52QuotaChrome2 = v52MockChrome(1024, async () => {
+    const e = new Error("QUOTA_EXCEEDED_ERROR: storage full");
+    throw e;
+  });
+});
+
+step("那么", "抛出可分类的 quota 错误且文案可读", () => {
+  if (!ctx.v52QuotaThrown2) throw new Error("set 抛 quota 应被包装为结构化错误");
+  const kind = io.classifyBackupError(ctx.v52QuotaErr2);
+  if (kind !== "quota") throw new Error("原生 quota 错误应归类为 quota，实际 " + kind);
+  if (!String(ctx.v52QuotaErr2.message).includes("本地存储接近上限"))
+    throw new Error("应有可读中文提示");
+});
+
+// 复用「当 用 saveLocalBackup 写入快照」写第二个 chrome 需单独 step
+step("当", "用抛 quota 的 storage 写入快照", async () => {
+  const m = model.buildModel();
+  try {
+    await io.saveLocalBackup(ctx.v52QuotaChrome2, "sealed-content", m, { encrypted: true });
+    ctx.v52QuotaThrown2 = false;
+  } catch (err) {
+    ctx.v52QuotaThrown2 = true;
+    ctx.v52QuotaErr2 = err;
+  }
+});
+
+step("假如", "回收站已有 200 条且新增一条", async () => {
+  const oldChrome = globalThis.chrome;
+  const makeTrash = (i) => ({
+    kind: "tab",
+    title: "old-" + i,
+    savedAt: "2026-01-01T00:00:0" + (i % 10) + "Z",
+  });
+  const full = Array.from({ length: 200 }, (_, i) => makeTrash(i));
+  let stored = { trash: full };
+  globalThis.chrome = {
+    storage: {
+      local: {
+        get: async () => ({ ...stored }),
+        set: async (patch) => {
+          stored = { ...stored, ...patch };
+        },
+      },
+    },
+  };
+  ctx.v52RestoreChrome = oldChrome;
+  ctx.v52TrashStored = () => stored;
+  ctx.v52NewTrash = { kind: "tab", title: "NEWEST", savedAt: "2026-12-06T00:00:00Z" };
+});
+
+step("当", "用 appendTrash 追加该条目", async () => {
+  try {
+    await store.appendTrash(ctx.v52NewTrash);
+  } finally {
+    if (ctx.v52RestoreChrome) globalThis.chrome = ctx.v52RestoreChrome;
+  }
+});
+
+step("那么", "回收站仍为 200 条且最新条目在首位", () => {
+  const t = ctx.v52TrashStored().trash;
+  if (t.length !== 200) throw new Error("回收站应仍为 200 条，实际 " + t.length);
+  if (t[0].title !== "NEWEST") throw new Error("最新条目应在首位");
+});
+
+step("那么", "被淘汰的是最旧的一条", () => {
+  const t = ctx.v52TrashStored().trash;
+  if (t.some((x) => x.title === "old-199")) throw new Error("最旧条目 old-199 应被淘汰");
+  if (!t.some((x) => x.title === "old-198")) throw new Error("old-198 应保留");
+});
