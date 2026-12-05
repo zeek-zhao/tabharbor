@@ -131,7 +131,8 @@
 ## 8. 版本状态
 
 - `v0.2.0`（tag `v0.2.0`）：历史已发布基线。
-- `v0.3.0`（manifest `0.3.0`，main @ `1fe6ed3`）：当前已发布，tag `v0.3.0`，详见 `docs/release/v0.3.0.md`。
+- `v0.4.0`（manifest `0.4.0`，main @ `635cb83`）：当前已发布，tag `v0.4.0`，详见 `docs/release/v0.4.0.md`。
+- `v0.3.0`（manifest `0.3.0`，main @ `1fe6ed3`）：历史已发布，tag `v0.3.0`，详见 `docs/release/v0.3.0.md`。
 - 早期立项的里程碑规划编号不再用于描述当前功能；历史教训见 `docs/history/resolved-issues.md`。
 
 ## 9. 发布后审计修复（2026-11-25，待 v0.3.1 决策）
