@@ -22,7 +22,7 @@ import {
   needsHomepageMigration,
 } from "./homepage.js";
 import { defaultKeymap, normalizeKeymap } from "./keymap.js";
-import { DEFAULT_GH_PROXY, toStoredGhProxy } from "./gh-proxy.js";
+import { DEFAULT_GH_PROXY, markCookieMigration, toStoredGhProxy } from "./gh-proxy.js";
 
 export const MODEL_KEYS = ["windows", "groups", "tabs"];
 export const ALL_KEYS = [
@@ -107,6 +107,21 @@ export function migrateSettings(rawSettings) {
   merged.keymap = normalizeKeymap(merged.keymap);
   // 2026-12-04：GitHub 加速配置迁移——字段白名单收敛，旧版本无此字段时补默认；
   // 非法 host/mode/channels 回退默认（不阻断其它设置加载），KEY 格式不合法保留原文由 UI 提示。
+  // 2026-12-05 复核（P1-2）：存量 cookie 模式一次性迁移到 path——
+  // v0.4.0 之前默认 mode:"cookie"，旧配置原样保留会在 GitHub 页面子资源场景因第三方 Cookie
+  // 被拦截而整片 401。这里在归一化前读原始 ghProxy：cookie 且未标记迁过 → 改 path + 写 modeMigrated:true。
+  // 用户之后手动选回 cookie 时标记已存在，不再覆盖（尊重用户偏好）。
+  const rawGh = rawSettings && rawSettings.ghProxy;
+  if (
+    rawGh &&
+    typeof rawGh === "object" &&
+    rawGh.mode === "cookie" &&
+    rawGh.modeMigrated !== true
+  ) {
+    merged.ghProxy = { ...rawGh, mode: "path", modeMigrated: true };
+    // 【新增】置一次性提示标记，UI 启动时 toast 告知用户模式已切换。
+    markCookieMigration();
+  }
   merged.ghProxy = toStoredGhProxy(merged.ghProxy);
   if (rawSettings && rawSettings.homepage && typeof rawSettings.homepage === "object") {
     merged.homepage =

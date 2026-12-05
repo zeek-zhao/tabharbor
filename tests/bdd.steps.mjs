@@ -11931,14 +11931,25 @@ step("那么", "导入结果的加速配置不含未知字段", () => {
     "channels",
     "pageProxy",
     "passBackup",
+    // 2026-12-05 复核（P1-2）：迁移标记非敏感，入落库投影，故导入白名单收录。
+    "modeMigrated",
     "lastError",
   ];
   for (const k of Object.keys(cfg)) if (!allowed.includes(k)) throw new Error("多出字段：" + k);
-  if (cfg.passBackup !== true || cfg.enabled !== true) throw new Error("已知字段应保留");
+  if (cfg.passBackup !== true) throw new Error("已知字段应保留（passBackup）");
+  // 2026-12-05 复核（P3-4）：空 KEY 导入后强制 enabled:false，避免「开关亮着却配置不完整」。
+  if (cfg.enabled !== false) throw new Error("空 KEY 导入后 enabled 应为 false");
 });
 
 step("那么", "导入结果的 PROXY_KEY 为空", () => {
   if (ctx.ghImported.ghProxy.key !== "") throw new Error("缺 KEY 时应置空");
+});
+
+// 2026-12-05 复核（P3-4）：带 KEY 的导入应保持 enabled:true（空 KEY 才强制关）。
+step("那么", "导入结果带 KEY 时保持 enabled 为 true", () => {
+  if (ctx.ghImportedKeyed.ghProxy.enabled !== true)
+    throw new Error("带 KEY 导入应保持 enabled:true");
+  if (ctx.ghImportedKeyed.ghProxy.key !== GH_TEST_KEY) throw new Error("带 KEY 导入应保留 KEY");
 });
 
 step("当", "清理加速规则且存在他人规则", async () => {
@@ -12292,4 +12303,214 @@ step("那么", "导出内容保留 pageProxy 为 true", () => {
   const plain = JSON.parse(ctx.ghExports.plain);
   if (plain.settings.ghProxy.pageProxy !== true) throw new Error("导出应保留 pageProxy=true");
   if (plain.settings.ghProxy.key !== "") throw new Error("导出 KEY 应为空");
+});
+
+/* ====== 2026-12-05 发布前复核（P1×3 + P2×2 + P3×5）· features/69 ====== */
+
+// ---- P1-2：存量 cookie → path 一次性迁移 ----
+step("假如", "存量设置为 Cookie 模式且未标记迁移", () => {
+  ctx.migRaw = {
+    theme: "dark",
+    ghProxy: {
+      enabled: true,
+      host: GH_TEST_HOST,
+      mode: "cookie",
+      key: GH_TEST_KEY,
+      channels: { gh: true, api: true, raw: true, gist: true, codeload: true },
+      pageProxy: true,
+      passBackup: false,
+    },
+  };
+});
+
+step("当", "对该存量设置执行一次设置迁移", () => {
+  ctx.migOut = store.migrateSettings(ctx.migRaw);
+});
+
+step("那么", "迁移后模式为 path 且 modeMigrated 为 true", () => {
+  if (ctx.migOut.ghProxy.mode !== "path") throw new Error("cookie 未迁移为 path");
+  if (ctx.migOut.ghProxy.modeMigrated !== true) throw new Error("modeMigrated 应为 true");
+});
+
+step("当", "对已迁移配置再次执行设置迁移", () => {
+  ctx.migOut2 = store.migrateSettings(ctx.migOut);
+});
+
+step("那么", "二次迁移仍为 path 且不再改变", () => {
+  if (ctx.migOut2.ghProxy.mode !== "path") throw new Error("二次迁移模式被改");
+  if (ctx.migOut2.ghProxy.modeMigrated !== true) throw new Error("二次迁移丢了标记");
+  if (ctx.migOut2.ghProxy.enabled !== true) throw new Error("二次迁移不该关闭开关");
+});
+
+step("假如", "存量设置为 Cookie 模式且已显式标记迁移", () => {
+  ctx.migRawExplicit = {
+    ghProxy: {
+      enabled: true,
+      host: GH_TEST_HOST,
+      mode: "cookie",
+      key: GH_TEST_KEY,
+      channels: { gh: false, api: true, raw: true, gist: true, codeload: true },
+      pageProxy: false,
+      modeMigrated: true,
+      passBackup: false,
+    },
+  };
+});
+
+step("当", "对显式 Cookie 配置执行设置迁移", () => {
+  ctx.migExplicit = store.migrateSettings(ctx.migRawExplicit);
+});
+
+step("那么", "用户显式 Cookie 不被迁移覆盖", () => {
+  if (ctx.migExplicit.ghProxy.mode !== "cookie")
+    throw new Error("用户显式选回的 cookie 被覆盖为 " + ctx.migExplicit.ghProxy.mode);
+  if (ctx.migExplicit.ghProxy.modeMigrated !== true) throw new Error("显式标记应保留");
+});
+
+// ---- P1-3：页面加速联动（纯函数 linkPageProxyChannels）----
+step("假如", "配置为页面加速开启且 gh 通道关闭", () => {
+  ctx.linkCfg = ghBaseCfg({
+    pageProxy: true,
+    channels: { gh: false, api: true, raw: true, gist: true, codeload: true },
+  });
+});
+
+step("假如", "配置为页面加速关闭且 gh 通道开启", () => {
+  ctx.linkCfg = ghBaseCfg({
+    pageProxy: false,
+    channels: { gh: true, api: true, raw: true, gist: true, codeload: true },
+  });
+});
+
+step("当", "应用页面加速联动纯函数", () => {
+  ctx.linkedCfg = ghProxy.linkPageProxyChannels(ctx.linkCfg);
+});
+
+step("那么", "联动后 gh 通道被自动打开", () => {
+  if (ctx.linkedCfg.channels.gh !== true) throw new Error("pageProxy 开启未联动打开 gh 通道");
+  const rules = ghProxy.buildProxyRules(ctx.linkedCfg, { extensionId: GH_EXT_ID });
+  if (rules.length !== 5) throw new Error(`联动后规则=${rules.length}，应为 5`);
+});
+
+step("那么", "页面加速关闭时 gh 通道存储值保持不变", () => {
+  if (ctx.linkedCfg.channels.gh !== true)
+    throw new Error("pageProxy 关闭不应改动 channels.gh，实际已被改为 false");
+});
+
+// ---- P2-1：pageProxy 关闭时 gh 开关渲染 off（静态源码契约）----
+step("那么", "shell.js 在 pageProxy 关闭时强制 gh 开关渲染为 off", () => {
+  const src = repoFile("src/ui/shell.js");
+  if (!src.includes('dataset.ghproxyCh === "gh"')) throw new Error("未找到 gh 通道特判渲染");
+  if (!src.includes("(!isGh || cfg.pageProxy === true)"))
+    throw new Error("pageProxy 关闭时 gh 未强制渲染 off（P2-1）");
+});
+
+// ---- P2-2：proxyOriginsOf 按生效通道最小化 ----
+step("当", "以页面加速关闭的配置计算权限 origin", () => {
+  ctx.originsOff = ghProxy.proxyOriginsOf(
+    ghBaseCfg({
+      pageProxy: false,
+      channels: { gh: true, api: true, raw: true, gist: true, codeload: true },
+    })
+  );
+});
+
+step("当", "以页面加速开启的配置计算权限 origin", () => {
+  ctx.originsOn = ghProxy.proxyOriginsOf(
+    ghBaseCfg({
+      pageProxy: true,
+      channels: { gh: true, api: true, raw: true, gist: true, codeload: true },
+    })
+  );
+});
+
+step("那么", "权限 origin 不含 github.com 网页域", () => {
+  if ((ctx.originsOff || []).includes("https://github.com/*"))
+    throw new Error("pageProxy 关闭仍申请 github.com 权限（P2-2）");
+  if (!(ctx.originsOff || []).includes("https://*.workers.dev/*"))
+    throw new Error("应始终申请 Worker 通配域");
+});
+
+step("那么", "权限 origin 含 github.com 网页域", () => {
+  if (!(ctx.originsOn || []).includes("https://github.com/*"))
+    throw new Error("pageProxy 开启应申请 github.com 权限（P2-2）");
+});
+
+// ---- P3-1：导入顶层白名单 ----
+step("当", "导入含未知顶层键的设置快照", () => {
+  ctx.importWhitelist = io.normalizeImportedSettings({
+    theme: "light",
+    openMode: "window",
+    evilTopKey: "drop-me",
+    anotherEvil: { polluted: true },
+    ghProxy: { ...ghBaseCfg(), evil: "drop-inner" },
+  });
+});
+
+step("那么", "导入结果丢弃未知顶层键并保留白名单键", () => {
+  const out = ctx.importWhitelist || {};
+  if ("evilTopKey" in out || "anotherEvil" in out) throw new Error("未知顶层键未被丢弃（P3-1）");
+  if (out.theme !== "light" || out.openMode !== "window") throw new Error("白名单顶层键应保留");
+  if (!out.ghProxy || "evil" in out.ghProxy) throw new Error("ghProxy 内层未知字段未被丢弃");
+});
+
+step("当", "导入带 KEY 的加速配置", () => {
+  ctx.ghImportedKeyed = io.normalizeImportedSettings({
+    ghProxy: { ...ghBaseCfg(), key: GH_TEST_KEY },
+  });
+});
+
+// ---- P3-3 / P3-5：manifest 最低版本 + release 版本一致性 ----
+step("那么", "manifest 声明 minimum_chrome_version 为 101", () => {
+  const mf = JSON.parse(repoFile("src/manifest.json"));
+  if (mf.minimum_chrome_version !== "101")
+    throw new Error("minimum_chrome_version 应为 101（P3-3），实际 " + mf.minimum_chrome_version);
+});
+
+step("那么", "release.yml 含 tag 与 manifest 版本一致性校验", () => {
+  const yml = repoFile(".github/workflows/release.yml");
+  if (!yml.includes("MANIFEST_VERSION")) throw new Error("缺版本一致性校验（P3-5）");
+  if (!yml.includes("GITHUB_REF_NAME#v")) throw new Error("未从 tag 取版本号（P3-5）");
+  if (
+    !/VERSION.*!=.*MANIFEST_VERSION|MANIFEST_VERSION.*!=\s*\$VERSION/.test(yml) &&
+    !yml.includes('$VERSION" != "$MANIFEST_VERSION')
+  )
+    throw new Error("未比对 tag 与 manifest 版本（P3-5）");
+});
+
+// ---- P1-1：单一写者（静态契约 + 规则=storage 语义模拟）----
+step("那么", "shell.js 不再直接写 DNR 规则而改走消息通道", () => {
+  const src = repoFile("src/ui/shell.js");
+  if (!src.includes('type: "ghProxy:sync"'))
+    throw new Error("UI 未走 ghProxy:sync 消息通道（P1-1）");
+  if (!src.includes("syncRulesViaSw")) throw new Error("UI 缺规则同步封装（P1-1）");
+});
+
+step("那么", "service worker 提供 ghProxy:sync 处理并重读最新配置", () => {
+  const sw = repoFile("src/background/service-worker.js");
+  if (!sw.includes('msg?.type === "ghProxy:sync"'))
+    throw new Error("SW 缺 ghProxy:sync 处理（P1-1）");
+  if (!sw.includes("{ force: true }")) throw new Error("SW 未强制重读最新配置（P1-1）");
+});
+
+step("假如", "模拟 UI 落库新配置与 SW 持旧配置并发", () => {
+  // 新配置（storage 最终态）：关闭总开关；旧配置（SW 早先读到）：开启 5 通道。
+  ctx.storageFinal = ghBaseCfg({ enabled: false });
+  ctx.swStaleRead = ghBaseCfg({ enabled: true, pageProxy: true });
+});
+
+step("当", "SW 以最新 storage 快照重算规则", () => {
+  // 单一写者语义：SW 每次写前重读最新 storage（这里用 storageFinal 模拟「重读结果」），
+  // 即便之前读到过旧配置，最终写入以最新快照为准。
+  ctx.finalRules = ghProxy.buildProxyRules(ctx.storageFinal, { extensionId: GH_EXT_ID });
+});
+
+step("那么", "最终规则数与最终 storage 配置一致", () => {
+  // 期望规则数严格按最终 storage 快照算：未启用即 0，启用则为生效通道数。
+  const expected =
+    ctx.storageFinal.enabled === true ? ghProxy.activeChannelsOf(ctx.storageFinal).length : 0;
+  if (ctx.finalRules.length !== expected)
+    throw new Error(
+      `规则数=${ctx.finalRules.length}，与最终 storage 期望 ${expected} 不一致（P1-1）`
+    );
 });

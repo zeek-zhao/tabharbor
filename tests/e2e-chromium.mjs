@@ -2343,8 +2343,11 @@ try {
             ghProxy: {
               enabled: true,
               host: "tabharbor-e2e.zeek-zhao.workers.dev",
-              mode: "cookie",
-              // 2026-12-04 复核修复后 Cookie 模式也要求合法 KEY（空 KEY 正确地出 0 条规则）
+              // 2026-12-05 复核（P1-2）：存量 cookie 会被 migrateSettings 一次性迁到 path。
+              // 本段验证「规则写入/清空」本意，显式声明 path + modeMigrated:true（用户已确认态），
+              // 避免被迁移干扰；cookie→path 迁移由新增的专门取证段覆盖。
+              mode: "path",
+              modeMigrated: true,
               key: "0123456789abcdef0123456789abcdef",
               channels: { gh: false, api: true, raw: true, gist: true, codeload: true },
               passBackup: false,
@@ -2366,7 +2369,7 @@ try {
     );
     assert.equal(
       rule0.action.redirect.regexSubstitution,
-      "https://tabharbor-e2e.zeek-zhao.workers.dev/api\\1"
+      "https://tabharbor-e2e.zeek-zhao.workers.dev/api/0123456789abcdef0123456789abcdef\\1"
     );
     assert.ok(!rule0.condition.resourceTypes.includes("websocket"), "resourceTypes 误含 websocket");
     // 关闭 → 号段清空（只删 9101–9105）。
@@ -2630,11 +2633,121 @@ try {
     );
     assert.equal(sideBadge, "未启用", `侧边栏徽标与独立窗不一致: ${sideBadge}`);
     await side.close();
+
+    // 取证 8（P1-2 真机）：写入存量老配置（mode:cookie、channels.gh:true、pageProxy 缺省、
+    // 无 modeMigrated）→ 重开面板 → 断言 UI 展示 path、迁移 toast、gh 开关 off、徽标不谎报 5 条。
+    {
+      await winB.evaluate(() =>
+        chrome.storage.local.get("settings").then(({ settings }) =>
+          chrome.storage.local.set({
+            settings: {
+              ...(settings || {}),
+              ghProxy: {
+                enabled: false,
+                host: "cloudflare-github-proxy.zeek-zhao.workers.dev",
+                mode: "cookie",
+                key: "0123456789abcdef0123456789abcdef",
+                channels: { gh: true, api: true, raw: true, gist: true, codeload: true },
+                pageProxy: false,
+                passBackup: false,
+                lastError: "",
+              },
+            },
+          })
+        )
+      );
+      await new Promise((r) => setTimeout(r, 600)); // 等 SW 处理 onChanged（loadAll 触发迁移标记）
+      const migPage = await ctxB.newPage();
+      await migPage.goto(`chrome-extension://${extIdB}/window/window.html`);
+      await migPage.waitForFunction(
+        () => !!document.querySelector("#spBody") && !!document.querySelector("#ghProxyEnabled"),
+        undefined,
+        { timeout: 10000 }
+      );
+      await migPage.click("#btnSettings");
+      await migPage.waitForSelector("#modalSetting:not([hidden])");
+      await migPage.click('#modalSetting .cat-tab[data-cat="backup"]');
+      await migPage.waitForFunction(() => !!document.querySelector("#ghProxySub"), undefined, {
+        timeout: 5000,
+      });
+      // 迁移后：UI 模式展示 path、gh 开关 off（P2-1）、徽标不显示「已生效 5 条」。
+      const migUi = await migPage.evaluate(() => ({
+        pathSelected: document
+          .querySelector('[data-ghproxy-mode="path"]')
+          ?.classList.contains("selected"),
+        cookieSelected: document
+          .querySelector('[data-ghproxy-mode="cookie"]')
+          ?.classList.contains("selected"),
+        ghOn: document.querySelector('[data-ghproxy-ch="gh"]')?.classList.contains("on"),
+        badge: document.querySelector("#ghProxyBadge")?.textContent || "",
+      }));
+      assert.equal(migUi.pathSelected, true, "老 cookie 配置应在 UI 展示为 path（P1-2）");
+      assert.equal(migUi.cookieSelected, false, "UI 不应仍展示 cookie 模式");
+      assert.equal(migUi.ghOn, false, "pageProxy 关闭时 gh 开关应为 off（P2-1）");
+      assert.ok(!migUi.badge.includes("5 条"), `徽标不应谎报 5 条：${migUi.badge}`);
+      // 迁移持久化验证：UI 把迁移结果（path + modeMigrated:true）写回 storage，
+      // 保证下次不再重复迁移/toast（读时迁移不写库会导致每次开面板都重新迁移）。
+      await migPage.waitForFunction(
+        () =>
+          chrome.storage.local.get("settings").then(({ settings }) => {
+            const gh = settings && settings.ghProxy;
+            return !!gh && gh.mode === "path" && gh.modeMigrated === true;
+          }),
+        undefined,
+        { timeout: 8000 }
+      );
+      const storedGh = await migPage.evaluate(() =>
+        chrome.storage.local.get("settings").then(({ settings }) => settings.ghProxy)
+      );
+      assert.equal(storedGh.mode, "path", `storage 未回写为 path：${storedGh.mode}`);
+      assert.equal(storedGh.modeMigrated, true, "迁移标记未持久化");
+      await migPage.close();
+      console.log("E2E P1-2 老配置 cookie→path 迁移真机取证通过");
+    }
+
+    // 取证 9（P1-1 单一写者真机）：快速连点总开关 5 次 → 最终 getDynamicRules 与 storage 配置一致。
+    {
+      // 先确证 KEY 仍在（前面关总开关不清 KEY），连点奇数次最终应为「开」。
+      await winB.evaluate(() => {
+        const btn = document.querySelector("#ghProxyEnabled");
+        for (let i = 0; i < 5; i++) btn.click();
+      });
+      // 等 SW 的消息通道 + onChanged 双路径收敛。
+      await new Promise((r) => setTimeout(r, 1200));
+      const { finalIds, finalCfg } = await winB.evaluate(async () => {
+        const rules = await chrome.declarativeNetRequest.getDynamicRules();
+        const ids = rules
+          .filter((r) => r.id >= 9101 && r.id <= 9105)
+          .map((r) => r.id)
+          .sort((a, b) => a - b);
+        const { settings } = await chrome.storage.local.get("settings");
+        return { finalIds: ids, finalCfg: settings && settings.ghProxy };
+      });
+      const enabled = finalCfg && finalCfg.enabled === true;
+      const ch = (finalCfg && finalCfg.channels) || {};
+      const pageOn = finalCfg && finalCfg.pageProxy === true;
+      const expectedCount = enabled
+        ? ["gh", "api", "raw", "gist", "codeload"].filter(
+            (k) => ch[k] !== false && (k !== "gh" || pageOn)
+          ).length
+        : 0;
+      assert.equal(
+        finalIds.length,
+        expectedCount,
+        `连点后规则数=${finalIds.length}，与 storage 期望 ${expectedCount} 不一致（P1-1 双写）：` +
+          `enabled=${enabled} ch=${JSON.stringify(ch)} pageProxy=${pageOn} ids=${finalIds}`
+      );
+      console.log(
+        `E2E P1-1 快速连点 5 次单一写者取证通过（最终规则 ${finalIds.length} 条 = storage 期望 ${expectedCount} 条）`
+      );
+    }
+
     console.log(
       "E2E GitHub 加速方案 B 取证通过（src/ 测试副本将 6 个可选主机权限提升为安装时授予，permissions/DNR API 全程真实无 stub）：" +
         "默认态 gh/pageProxy off+path 选中；开启+KEY 后恰 4 条（9102–9105，无 github.com）；" +
         "github.com 地址栏保持不变；raw main_frame 落点 workers.dev/raw/；" +
-        "pageProxy+gh 后 5 条且地址栏改写为代理域（机制对照）；关闭清空；三端徽标一致"
+        "pageProxy+gh 后 5 条且地址栏改写为代理域（机制对照）；关闭清空；三端徽标一致；" +
+        "P1-2 老配置 cookie→path 迁移；P1-1 快速连点规则=storage 一致"
     );
     await ctxB.close();
   }

@@ -8,8 +8,8 @@
 // - 所有 chrome API 调用都 try/catch，返回值可判定。
 
 import {
-  GH_PROXY_CHANNELS,
   RULE_IDS,
+  activeChannelsOf,
   buildProxyRules,
   normalizeGhProxyConfig,
   proxyOriginsOf,
@@ -96,10 +96,13 @@ export async function hasProxyHosts(config, chromeApi = globalThis.chrome) {
   try {
     // 2026-12-04 复核修复（P1-3）：permissions.contains 对多 origin 是 AND 语义，
     // 之前把通配域与精确域放进同一次 contains，只授通配时被误判「未授权」。
-    // 现拆分判定：GitHub 五域 AND + （Worker 通配域 OR 精确域）。
-    const githubOrigins = GH_PROXY_CHANNELS.map((c) => c.origin);
-    if (!(await perms.contains({ origins: githubOrigins }))) return false;
+    // 现拆分判定：GitHub 生效域 AND + （Worker 通配域 OR 精确域）。
+    // 2026-12-05 复核（P2-2）：GitHub 域按生效通道最小化——pageProxy 关闭时 github.com
+    // 不在生效通道内，不再作为授权前提（默认不代理网页，不应强求 github.com 权限）。
     const cfg = normalizeGhProxyConfig(config);
+    const githubOrigins = activeChannelsOf(cfg).map((c) => c.origin);
+    if (!githubOrigins.length) return false; // 无生效通道无需授权
+    if (!(await perms.contains({ origins: githubOrigins }))) return false;
     // Worker 通配域与精确域都来自 proxyOriginsOf（不在本文件拼 URL 字面量，保持 C12 白名单不变）
     const workerOrigins = proxyOriginsOf(cfg).filter(
       (o) => !githubOrigins.includes(o) && o.endsWith("/*")

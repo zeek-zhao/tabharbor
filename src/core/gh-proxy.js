@@ -104,6 +104,9 @@ export const DEFAULT_GH_PROXY = Object.freeze({
   channels: DEFAULT_GH_PROXY_CHANNELS,
   pageProxy: DEFAULT_GH_PROXY_PAGE_PROXY,
   passBackup: false,
+  // 2026-12-05 复核（P1-2）：存量 cookie 模式一次性迁移标记。默认 false 表示「未迁移/新配置」；
+  // 迁移执行后置 true，此后用户显式选回 cookie 也不再覆盖。非敏感，可进导出。
+  modeMigrated: false,
   lastError: "",
 });
 
@@ -165,6 +168,8 @@ export function normalizeGhProxyConfig(raw) {
     // 2026-12-04 复核新增：页面加速开关（github.com 网页代理），非布尔一律回退 false
     pageProxy: src.pageProxy === true,
     passBackup: src.passBackup === true,
+    // 2026-12-05 复核（P1-2）：迁移标记归一化为布尔，缺省/非法回退 false。
+    modeMigrated: src.modeMigrated === true,
     lastError: typeof src.lastError === "string" ? src.lastError : "",
   };
 }
@@ -184,6 +189,8 @@ export function sanitizeGhProxyForExport(raw) {
     // 2026-12-04 复核新增：pageProxy 非敏感，导出保留（恢复后无需重新选择）
     pageProxy: cfg.pageProxy,
     passBackup: cfg.passBackup,
+    // 2026-12-05 复核（P1-2）：迁移标记非敏感，导出保留（恢复后不再重复迁移）。
+    modeMigrated: cfg.modeMigrated,
   };
 }
 
@@ -201,14 +208,22 @@ export function toStoredGhProxy(raw) {
     channels: { ...cfg.channels },
     pageProxy: cfg.pageProxy,
     passBackup: cfg.passBackup,
+    // 2026-12-05 复核（P1-2）：迁移标记入库，避免每次 load 重复迁移。
+    modeMigrated: cfg.modeMigrated,
     lastError: cfg.lastError,
   };
 }
 
-/** 需要申请的 host 权限 origin 列表：五个 GitHub 域 + Worker 通配域。 */
+/**
+ * 需要申请的 host 权限 origin 列表（2026-12-05 复核 P2-2：按生效通道最小化）。
+ * - GitHub 域只申请当前生效通道的 origin：github.com 网页域仅在 pageProxy 开启时才申请，
+ *   默认不申请（默认不代理网页，避免无谓扩张权限）；
+ * - Worker 通配域始终申请（所有通道都重定向到 Worker），填了合法地址再带精确域降级。
+ */
 export function proxyOriginsOf(raw) {
   const cfg = normalizeGhProxyConfig(raw);
-  const origins = GH_PROXY_CHANNELS.map((c) => c.origin);
+  // 【修改原有】由「无条件五域」改为「按生效通道过滤」——github.com 仅在 pageProxy 开启时进入。
+  const origins = activeChannelsOf(cfg).map((c) => c.origin);
   origins.push(GH_PROXY_WILDCARD_ORIGIN);
   // 已填合法地址时把具体 Worker 域也带上，避免通配权限被拒后无法降级到精确域
   if (cfg.hostValid) origins.push(`https://${cfg.host}/*`);
@@ -262,11 +277,39 @@ export function buildProxyRules(raw, opts = {}) {
   });
 }
 
+// 2026-12-05 复核（P1-2）：迁移提示的一次性信号（模块级，不入库、不导出、不写日志）。
+// migrateSettings 判定发生 cookie→path 迁移时置位；UI 启动时取走并 toast 一次。
+let cookieMigrationNotice = false;
+/** 标记本轮发生了 cookie→path 迁移（由 repository.migrateSettings 调用）。 */
+export function markCookieMigration() {
+  cookieMigrationNotice = true;
+}
+/** 取走并清除迁移提示标记（UI 启动读取一次）。 */
+export function takeCookieMigrationNotice() {
+  const had = cookieMigrationNotice;
+  cookieMigrationNotice = false;
+  return had;
+}
+
 /** Cookie 模式的认证页地址；路径模式无需认证返回 null。 */
 export function authUrlOf(raw) {
   const cfg = normalizeGhProxyConfig(raw);
   if (cfg.mode !== "cookie" || !cfg.hostValid || !validateProxyKey(cfg.key)) return null;
   return `https://${cfg.host}/auth/${cfg.key}`;
+}
+
+/**
+ * 2026-12-05 复核（P1-3）：页面加速联动的纯函数——
+ * pageProxy 置 true 且其生效依赖的 gh 通道关闭时，一并打开 gh 通道；
+ * pageProxy 置 false 时不改 channels.gh（保持用户偏好）。
+ * UI applyGhProxyConfig 与 BDD 共用此逻辑，避免「开了页面加速却仍 4 条规则」。
+ */
+export function linkPageProxyChannels(raw) {
+  const cfg = normalizeGhProxyConfig(raw);
+  if (cfg.pageProxy === true && cfg.channels.gh === false) {
+    return { ...cfg, channels: { ...cfg.channels, gh: true } };
+  }
+  return cfg;
 }
 
 /**

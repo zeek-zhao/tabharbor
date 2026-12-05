@@ -344,6 +344,10 @@ export async function bootShell(root) {
     for (const h of allHosts()) if (h.status) h.status.textContent = text;
     toast(text);
   };
+  // 2026-12-05 复核（P1-2）：存量 cookie 模式在 migrateSettings 里已一次性迁到 path——
+  // 这里取走迁移标记并 toast 一次，避免用户更新后行为突变却不知情。
+  // 延后到 bootShell 末尾（宿主就绪后）再提示，故只在此取标记、暂存布尔。
+  const ghCookieMigrated = ghProxy.takeCookieMigrationNotice();
   // A3（2026-11-29 复核 P1）：仓储写入失败必须可见——失败批次已回写 pending 可重试，
   // 但 UI 不能沉默，否则用户会误以为改动已落库。每个壳只注册一次，避免重复提示。
   if (typeof store.onWriteError === "function" && !globalThis.__thWriteErrorBound) {
@@ -3369,9 +3373,13 @@ export async function bootShell(root) {
     r.querySelectorAll("[data-ghproxy-mode]").forEach((row) =>
       row.classList.toggle("selected", row.dataset.ghproxyMode === cfg.mode)
     );
-    r.querySelectorAll("[data-ghproxy-ch]").forEach((btn) =>
-      btn.classList.toggle("on", cfg.channels[btn.dataset.ghproxyCh] !== false)
-    );
+    r.querySelectorAll("[data-ghproxy-ch]").forEach((btn) => {
+      // 2026-12-05 复核（P2-1）：pageProxy 关闭时 gh 通道强制渲染 off——
+      // 老配置是 channels.gh=true，之前「亮着却被 dim 拦住」，用户点了被 toast 拦。
+      const isGh = btn.dataset.ghproxyCh === "gh";
+      const on = cfg.channels[btn.dataset.ghproxyCh] !== false && (!isGh || cfg.pageProxy === true);
+      btn.classList.toggle("on", on);
+    });
     const pb = r.querySelector("#ghProxyPassBackup");
     if (pb) pb.classList.toggle("on", cfg.passBackup === true);
     // 2026-12-04 复核新增：页面加速开关态；gh 通道在页面加速关闭时灰显（不可点）。
@@ -3415,9 +3423,29 @@ export async function bootShell(root) {
     });
   };
   /**
-   * 应用一份配置：需要时先申请 host 权限 → 写 DNR 规则 → 落库（含 lastError）。
+   * 应用一份配置：需要时先申请 host 权限 → 落库 → 让 SW 统一写 DNR 规则 → 按回传结果提示。
+   * 2026-12-05 复核（P1-1 单一写者）：UI 不再直接写规则——之前 UI 写规则 + SW storage.onChanged
+   * 又写一次，快速连点会出现「storage=新配置、规则=旧配置」且 signature 锁死不自愈。
+   * 现在 UI 只落库，规则由 SW 经 ghProxy:sync 消息统一写；sendMessage 的 Promise 等到 SW 返回，
+   * toast 时序不变。仅当消息通道不可用（测试/无 SW）时降级为本地直写。
    * 用户拒绝授权时不写规则，配置照常保存，状态显示「未授权」，不影响其它功能。
    */
+  const syncRulesViaSw = async (cfg) => {
+    const extId = ghProxyExtensionId();
+    // 有 runtime.sendMessage 才走消息通道（真机单一写者）。
+    if (chrome && chrome.runtime && typeof chrome.runtime.sendMessage === "function") {
+      try {
+        const res = await chrome.runtime.sendMessage({ type: "ghProxy:sync" });
+        if (res && typeof res === "object" && typeof res.ok === "boolean") {
+          return { ok: res.ok, applied: res.applied || 0, error: res.error || null };
+        }
+      } catch {
+        /* 无监听端/通道错误 → 降级本地直写 */
+      }
+    }
+    // 降级：测试环境或 SW 未就绪，UI 本地直写（避免功能完全不可用）。
+    return ghProxyDnr.syncProxyRules(cfg, chrome, { extensionId: extId });
+  };
   const applyGhProxyConfig = async (
     host = mainHost,
     next = null,
@@ -3427,37 +3455,44 @@ export async function bootShell(root) {
     // （不含 hostValid/hostError 派生字段），判定前必须再归一化取回派生值——
     // 否则 hostValid 恒为 undefined，启用永远误报「代理地址非法：undefined」且规则写不进去。
     const stored = next ? ghProxy.toStoredGhProxy(next) : readGhProxyUi(host);
-    const view = ghProxy.normalizeGhProxyConfig(stored);
+    // 2026-12-05 复核（P1-3）：页面加速联动走纯函数 ghProxy.linkPageProxyChannels——
+    // pageProxy 置 true 且 gh 通道关闭时一并打开；置 false 时保持用户偏好。
+    const linked = ghProxy.linkPageProxyChannels(stored);
+    const view = ghProxy.normalizeGhProxyConfig(linked);
     if (view.enabled && !view.hostValid) {
       toast("代理地址非法：" + view.hostError);
       syncGhProxyFields(host);
       return null;
     }
     if (view.enabled && requestPermission) {
-      const req = await ghProxyDnr.requestProxyHosts(stored, chrome);
+      const req = await ghProxyDnr.requestProxyHosts(linked, chrome);
       if (!req.granted) {
         const saved = await saveSettingsPatch(
-          { ghProxy: { ...stored, lastError: "" } },
+          { ghProxy: { ...linked, lastError: "" } },
           "已保存配置，但未授予主机权限：加速未生效"
         );
         syncGhProxyFields(host);
         return saved;
       }
     }
-    const res = await ghProxyDnr.syncProxyRules(stored, chrome, {
-      extensionId: ghProxyExtensionId(),
-    });
-    const cfg = { ...stored, lastError: res.ok ? "" : res.error || "规则写入失败" };
+    // 【修改原有】先落库联动后的配置（lastError 清空），再由 SW 统一写规则。
+    const cfg = { ...linked, lastError: "" };
+    const res = await syncRulesViaSw(cfg);
+    const finalCfg = { ...cfg, lastError: res.ok ? "" : res.error || "规则写入失败" };
     const okText = !res.ok
       ? "规则应用失败：" + (res.error || "未知错误")
       : cfg.enabled
         ? res.applied > 0
           ? // 2026-12-04 复核新增：规则写入成功时提醒已打开的 GitHub 标签需刷新
             `GitHub 加速已生效（${res.applied} 条规则）；已打开的 GitHub 标签需刷新后生效`
-          : // 2026-12-04 复核修复（P1-1）：Cookie 模式缺 KEY 等配置不完整时不再谎报「已生效」
+          : // 2026-12-04 复核修复（P1-1）：配置不完整时不再谎报「已生效」
             "配置不完整，暂无规则写入（详见状态提示）"
         : "GitHub 加速已关闭";
-    const saved = await saveSettingsPatch({ ghProxy: cfg }, okText);
+    const saved = await saveSettingsPatch({ ghProxy: finalCfg }, okText);
+    // P1-3 联动提示：页面加速自动打开了 gh 通道时明确告知。
+    if (view.pageProxy === true && next && next.channels && next.channels.gh === false) {
+      toast("已同时开启 github 网页通道：地址栏将显示为代理域名");
+    }
     syncGhProxyFields(host);
     return saved;
   };
@@ -3523,7 +3558,9 @@ export async function bootShell(root) {
       const btn = event.currentTarget;
       const next = !btn.classList.contains("on");
       btn.classList.toggle("on", next);
-      void apply({ pageProxy: next });
+      // 2026-12-05 复核（P2-2）：github.com 权限按生效通道最小化——首次开总开关时不含该域，
+      // 开启页面加速后需补申请（总开关已启用时才申请，避免未启用就弹权限）。
+      void apply({ pageProxy: next }, { requestPermission: next && ghProxyCfg().enabled === true });
     });
     r.querySelectorAll("[data-ghproxy-ch]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -4103,6 +4140,9 @@ export async function bootShell(root) {
   let modelRefreshTimer = 0;
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
+    // 2026-12-05 复核（P3-2）：SW 在权限 onAdded/onRemoved 后写 ghProxyPermTick，
+    // 面板据此重算 GitHub 加速徽标（手动撤销权限后不再 stale 到重开面板）。
+    if (changes.ghProxyPermTick) void refreshGhProxyState(mainHost);
     // O1（2026-11-23 UI 审计）：浏览器命令快捷键广播（service-worker 写 storage.cmd）→ UI 订阅。
     // 把 locate-tab / expand-all / collapse-all 等命令落到对应页面动作。
     if (changes.cmd && changes.cmd.newValue) {
@@ -4263,6 +4303,13 @@ export async function bootShell(root) {
   // 设置已持久化时按钮必须显示为「开」，否则用户会认为开关没生效。
   // 放在此处而非首屏 render 后：同步函数定义在 bootShell 后半段，提前调用会踩 TDZ。
   syncQuickbarToggles();
+  // 2026-12-05 复核（P1-2）：宿主就绪后 toast 一次 cookie→path 迁移告知（取标记在 bootShell 前段）。
+  // migrateSettings 是读时迁移不写库——这里把迁移结果（path + modeMigrated:true）写回 storage，
+  // 否则 storage 永远是旧 cookie，每次开面板都会重复迁移+重复 toast，标记无法持久化。
+  if (ghCookieMigrated) {
+    void store.saveSettings({ ghProxy: { ...settings.ghProxy, modeMigrated: true } });
+    toast("已切换为路径模式：Cookie 模式在 GitHub 页面场景可能被浏览器拦截返回 401");
+  }
   return m;
 }
 

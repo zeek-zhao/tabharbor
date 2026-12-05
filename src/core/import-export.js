@@ -5,6 +5,9 @@
 import { newId, DEFAULT_WINDOW_TITLE } from "./model.js";
 import * as crypto from "./crypto.js";
 import { sanitizeGhProxyForExport, toStoredGhProxy } from "./gh-proxy.js";
+// 2026-12-05 复核（P3-1）：顶层导入白名单取自 DEFAULT_SETTINGS 的键集合。
+// repository 不反向导入本模块，无循环依赖。
+import { DEFAULT_SETTINGS } from "./repository.js";
 
 export const EXPORT_VERSION = 1;
 
@@ -22,11 +25,24 @@ export function settingsForExport(settings) {
 /**
  * 导入时的设置收敛：只认白名单字段，未知字段丢弃；ghProxy.key 缺失/非法置空，
  * 由 UI 提示「请重新填写 PROXY_KEY」，不因备份里没 KEY 就整体拒绝导入。
+ * 2026-12-05 复核：
+ * - P3-1：顶层按 Object.keys(DEFAULT_SETTINGS) 过滤——台账口径「导入经白名单收敛」对整体成立，
+ *   不再让任意未知顶层键原样进入 migrateSettings；
+ * - P3-4：导出脱敏 key 置空但保留 enabled，另一台机器导入后开关亮着却「配置不完整」——
+ *   导入时若 key 为空则强制 enabled:false。
  */
 export function normalizeImportedSettings(settings) {
   const src = settings && typeof settings === "object" ? settings : {};
-  if (!src.ghProxy) return { ...src };
-  return { ...src, ghProxy: toStoredGhProxy(src.ghProxy) };
+  // 【新增】顶层白名单：仅保留 DEFAULT_SETTINGS 声明过的键。
+  const out = {};
+  for (const key of Object.keys(DEFAULT_SETTINGS)) {
+    if (key in src) out[key] = src[key];
+  }
+  if (!src.ghProxy) return out;
+  const gh = toStoredGhProxy(src.ghProxy);
+  // 【新增】P3-4：空 KEY 强制关闭，避免「开关亮着但配置不完整」。
+  if (!gh.key) gh.enabled = false;
+  return { ...out, ghProxy: gh };
 }
 
 /**

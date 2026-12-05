@@ -6,6 +6,8 @@ import { alignLeafOrder, clearAutoInserted } from "../core/order.js";
 import { fetchNeteasePlaylistDetail } from "../core/music-provider/netease.js";
 // 2026-12-04 GitHub 加速集成：DNR 规则由 service worker 统一写（配置变更/启动/安装各同步一次）。
 import { syncProxyRules } from "../core/gh-proxy-dnr.js";
+// 2026-12-05 复核（P1-1/P2-2）：signature 用生效通道数做跳过判定，lastError 作为结果字段不参与。
+import { activeChannelsOf } from "../core/gh-proxy.js";
 
 // U3 / Q3（2026-11-24 UI 审计）：点击图标/快捷键开窗时——
 // 先找已存在的 window/window.html 实例；命中则聚焦该窗口与其内工具标签，不重复弹窗；
@@ -68,13 +70,22 @@ async function syncAutoBackupAlarm(chromeApi) {
 // - 配置未变时跳过（signature 比对），避免任意设置变更都重写规则；
 // - 失败不抛异常：规则写不进去只影响加速本身，不影响标签同步与备份。
 let lastProxySignature = "";
-async function syncProxyRulesFromSettings(chromeApi) {
+// 2026-12-05 复核（P1-1 单一写者）：lastError 是「写入结果」而非输入，不进 signature，
+// 否则失败写入后 signature 反复变化、跳过失效。签名只取影响规则内容的字段。
+function proxySignatureOf(cfg, extensionId) {
+  const { lastError, ...input } = cfg || {};
+  return JSON.stringify(input) + "|" + extensionId;
+}
+// 2026-12-05 复核（P1-1）：force=true 用于 UI 经消息通道请求的即时同步——
+// 即便 signature 命中也重新执行，保证返回真实 applied/error 给 UI 生成 toast。
+async function syncProxyRulesFromSettings(chromeApi, { force = false } = {}) {
   const { settings } = await loadAll(chromeApi).catch(() => ({ settings: null }));
   const cfg = settings && settings.ghProxy;
-  if (!cfg) return { ok: true, skipped: true };
+  if (!cfg) return { ok: true, skipped: true, applied: 0 };
   const extensionId = (chromeApi.runtime && chromeApi.runtime.id) || "";
-  const signature = JSON.stringify(cfg) + "|" + extensionId;
-  if (signature === lastProxySignature) return { ok: true, skipped: true };
+  const signature = proxySignatureOf(cfg, extensionId);
+  if (!force && signature === lastProxySignature)
+    return { ok: true, skipped: true, applied: activeChannelsOf(cfg).length };
   const result = await syncProxyRules(cfg, chromeApi, { extensionId });
   if (result.ok) lastProxySignature = signature;
   return result;
@@ -131,6 +142,20 @@ export function initServiceWorker(chromeApi = globalThis.chrome) {
       void syncProxyRulesFromSettings(chromeApi);
     }
   });
+  // 2026-12-05 复核（P3-2）：用户在 chrome://extensions 手动撤销/追加 host 权限后，
+  // 徽标此前不会刷新（直到重开面板）。监听权限变更，强制重建规则并广播给 UI 重算徽标。
+  const onProxyPermissionChanged = () => {
+    void (async () => {
+      await syncProxyRulesFromSettings(chromeApi, { force: true });
+      try {
+        await chromeApi.storage.local.set({ ghProxyPermTick: Date.now() });
+      } catch {
+        /* 广播失败不影响规则本身 */
+      }
+    })();
+  };
+  chromeApi.permissions?.onAdded?.addListener?.(onProxyPermissionChanged);
+  chromeApi.permissions?.onRemoved?.addListener?.(onProxyPermissionChanged);
   void syncAutoBackupAlarm(chromeApi);
   void syncProxyRulesFromSettings(chromeApi);
 
@@ -322,6 +347,28 @@ export function initServiceWorker(chromeApi = globalThis.chrome) {
           sendResponse?.({ ok: true, payload });
         } catch (e) {
           sendResponse?.({ ok: false, message: (e && e.message) || "网易云列表获取失败" });
+        }
+      })();
+      return true; // 异步 sendResponse
+    }
+    // 2026-12-05 复核（P1-1 单一写者）：UI 只落库，规则统一由本 SW 写。
+    // UI 需要即时反馈时用本消息让 SW 同步执行并回传 {applied, error}，
+    // sendMessage 的 Promise 等到 SW 返回，toast 时序与原来一致。
+    if (msg?.type === "ghProxy:sync") {
+      void (async () => {
+        try {
+          const r = await syncProxyRulesFromSettings(chromeApi, { force: true });
+          sendResponse?.({
+            ok: r.ok !== false,
+            applied: Number.isFinite(r.applied) ? r.applied : 0,
+            error: r.error || null,
+          });
+        } catch (e) {
+          sendResponse?.({
+            ok: false,
+            applied: 0,
+            error: (e && e.message) || "规则同步失败",
+          });
         }
       })();
       return true; // 异步 sendResponse
