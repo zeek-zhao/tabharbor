@@ -18,8 +18,12 @@ export const EXPORT_VERSION = 1;
  */
 export function settingsForExport(settings) {
   const src = settings && typeof settings === "object" ? settings : {};
-  if (!src.ghProxy) return { ...src };
-  return { ...src, ghProxy: sanitizeGhProxyForExport(src.ghProxy) };
+  // 2026-12-06 v0.5.2（P1）：ghToken 是本机凭证，绝不能进任何导出文件
+  // （明文 JSON / .tbh 加密信封 / Gist 密文三条路径都经此函数）。与 ghProxy.key 同等处理：
+  // 置空而非删除字段，恢复后 UI 提示用户重新填写，不因缺 Token 拒绝导入。
+  const out = { ...src, ghToken: "" };
+  if (!src.ghProxy) return out;
+  return { ...out, ghProxy: sanitizeGhProxyForExport(src.ghProxy) };
 }
 
 /**
@@ -632,11 +636,21 @@ export async function restoreSealedSnapshot(sealedText, password, currentModel =
  */
 export function classifyBackupError(error) {
   const msg = String((error && error.message) || error || "");
+  // 2026-12-06 v0.5.2：Chrome storage.local 配额错误（quota / QUOTA_BYTES / QUOTA_EXCEEDED）。
+  if (error?.code === "storage-quota" || /quota|QUOTA_BYTES|存储.*上限|空间不足/i.test(msg))
+    return "quota";
   if (/密码|password|认证失败|OperationError/i.test(msg)) return "password";
   if (/版本|version|不兼容/i.test(msg)) return "version";
   if (/结构|字段|节点|父节点|树|validate/i.test(msg)) return "structure";
   if (/损坏|解析|JSON|信封|corrupt|parse/i.test(msg)) return "corrupt";
   return "unknown";
+}
+
+/** 构造带结构化 code 的配额错误，供 UI 归类为可读中文。 */
+export function quotaError(message) {
+  const err = new Error(message);
+  err.code = "storage-quota";
+  return err;
 }
 
 /** R9：把恢复异常渲染成中文可理解原因。 */
@@ -770,9 +784,29 @@ export async function registerAutoBackup(chrome, settings = {}) {
 export async function runAutoBackup(chrome, model, settings, fetchImpl = globalThis.fetch) {
   if (!settings?.ghToken) throw new Error("GitHub Gist 备份缺少 Token");
   const login = await fetchGitHubLogin(chrome, settings, fetchImpl);
-  const sealed = await sealSnapshot(model, settings, login);
+  // 2026-12-06 v0.5.2（P1）：密码不再只用公开 login。复用本地随机盐（非秘密），
+  // 首次备份生成并通过注入的 chrome 持久化；换设备可随设置导出迁移该盐。
+  let salt = String(settings?.ghBackupSalt || "").trim();
+  let saltGenerated = false;
+  if (!salt) {
+    salt = crypto.newBackupSalt();
+    saltGenerated = true;
+    if (chrome?.storage?.local?.set) {
+      await chrome.storage.local.set({ ghBackupSalt: salt });
+    }
+  }
+  const password = crypto.deriveGistPassword(login, salt);
+  const sealed = await sealSnapshot(model, settings, password);
   const result = await uploadGist(chrome, settings, sealed, fetchImpl);
-  return { ...result, format: "encrypted", bytes: sealed.length, loginKnown: true };
+  return {
+    ...result,
+    format: "encrypted",
+    bytes: sealed.length,
+    loginKnown: true,
+    saltUsed: true,
+    saltGenerated,
+    salt,
+  };
 }
 
 /**
@@ -884,13 +918,25 @@ export async function restoreFromGist(
       login = "";
     }
   }
-  let model;
+  let model = null;
   let usedFallback = false;
+  let compatPath = "";
+  // 2026-12-06 v0.5.2（P1）：解密顺序——先「login + 本地盐」新派生，
+  // 失败再回退旧「纯 login」（兼容旧 Gist / 换设备未迁盐），最后才用用户旧密码。
+  const salt = String(settings?.ghBackupSalt || "").trim();
   if (login) {
-    try {
-      model = await restoreSealedSnapshot(content, login, {});
-    } catch {
-      model = null;
+    const candidates = [];
+    if (salt) candidates.push({ pw: crypto.deriveGistPassword(login, salt), path: "salt" });
+    // 旧逻辑始终试一次纯 login；新备份用盐加密时此路失败，旧备份则在此成功。
+    candidates.push({ pw: crypto.deriveGistPassword(login, ""), path: "legacy-login" });
+    for (const c of candidates) {
+      try {
+        model = await restoreSealedSnapshot(content, c.pw, {});
+        compatPath = c.path;
+        break;
+      } catch {
+        model = null;
+      }
     }
   }
   if (!model) {
@@ -902,8 +948,9 @@ export async function restoreFromGist(
     }
     model = await restoreSealedSnapshot(content, fallbackPassword, {});
     usedFallback = true;
+    compatPath = "fallback-password";
   }
-  return { ...model, usedFallback };
+  return { ...model, usedFallback, compatPath };
 }
 
 /**
@@ -911,6 +958,10 @@ export async function restoreFromGist(
  */
 const BACKUP_STORAGE_KEY = "localBackups";
 const MAX_LOCAL_BACKUPS = 20;
+// 2026-12-06 v0.5.2：storage.local 无 unlimitedStorage 权限，配额 10MB。
+// 预留余量，达到 8MB 即拒绝新快照，避免把模型/回收站/设置的共享配额写爆。
+export const LOCAL_QUOTA_PRECHECK_BYTES = 8 * 1024 * 1024;
+export const LOCAL_QUOTA_HINT = "本地存储接近上限：请清理本地快照或回收站后再备份";
 
 /**
  * 保存可恢复的本地快照（2026-11-25：明文/加密两种，绝不保存任何密码字段）。
@@ -930,9 +981,27 @@ export async function saveLocalBackup(chrome, content, model, opts = {}) {
   };
   // 防御：即使调用方误传密码，也不写入条目（密码不落盘红线）。
   void legacyPassword;
+  if (!chrome?.storage?.local) throw quotaError("本地存储不可用，无法保存快照");
+  // 2026-12-06 v0.5.2（P1）：写入前 getBytesInUse 预检。注入的 storage 可能无该方法（BDD/老环境），
+  // 此时跳过预检、仍由 try/catch 兜底；超阈值直接拒绝，不改动现有快照列表。
+  if (typeof chrome.storage.local.getBytesInUse === "function") {
+    let used = 0;
+    try {
+      used = Number(await chrome.storage.local.getBytesInUse(null)) || 0;
+    } catch {
+      used = 0; // 预检失败不阻断写入，交由 set 的 try/catch 处理真实配额错误
+    }
+    if (used >= LOCAL_QUOTA_PRECHECK_BYTES) throw quotaError(LOCAL_QUOTA_HINT);
+  }
   const got = await chrome.storage.local.get([BACKUP_STORAGE_KEY]);
   const backups = [entry, ...(got[BACKUP_STORAGE_KEY] || [])].slice(0, MAX_LOCAL_BACKUPS);
-  await chrome.storage.local.set({ [BACKUP_STORAGE_KEY]: backups });
+  try {
+    await chrome.storage.local.set({ [BACKUP_STORAGE_KEY]: backups });
+  } catch (err) {
+    // 原生 QuotaExceededError 可能带各种文案，统一包装成可分类的结构化错误。
+    const msg = String((err && err.message) || err || "");
+    throw quotaError(LOCAL_QUOTA_HINT + (msg ? `（${msg}）` : ""));
+  }
   return entry;
 }
 

@@ -3204,6 +3204,8 @@ export async function bootShell(root) {
     const n = (m.trash || []).length;
     btn.disabled = !n;
     btn.classList.toggle("armed", !!n && trashPurgeArmed);
+    // 2026-12-06 v0.5.2（P1）：显示回收站条数/上限（超出淘汰最旧）。
+    btn.title = `回收站 ${n}/${store.MAX_TRASH_ENTRIES} 条（满后自动淘汰最旧）`;
     btn.textContent = !n || !trashPurgeArmed ? "清空回收站" : `确认清空 ${n} 条？再次点击执行`;
   };
   const resetTrashPurge = () => {
@@ -3710,7 +3712,12 @@ export async function bootShell(root) {
           if (restored.settings) settings = await store.saveSettings(restored.settings);
           await applyOpenState();
           await refreshOpen();
-          say("完整快照已恢复（全量覆盖，含回收站、设置与主页配置）");
+          // v0.5.2（P1）：导出文件自 0.5.2 起剔除 ghToken，恢复后需用户重新填写。
+          // say 覆盖 status 文本，提示须合并进同一句，不能分两次调用冲掉主文案。
+          const tokenTip1 = !restored.settings?.ghToken
+            ? "；Token 未随备份导出，请重新填写 GitHub Token"
+            : "";
+          say("完整快照已恢复（全量覆盖，含回收站、设置与主页配置）" + tokenTip1);
           return;
         } else if (sniffed.kind === "html") {
           imported = await io.importHTML(text, m);
@@ -3754,7 +3761,11 @@ export async function bootShell(root) {
           if (restored.settings) settings = await store.saveSettings(restored.settings);
           await applyOpenState();
           await refreshOpen();
-          say("加密备份已恢复（全量覆盖，含主页配置）");
+          // v0.5.2（P1）：加密备份也剔除了 ghToken，恢复后需用户重新填写（合并进同一句）。
+          const tokenTip2 = !restored.settings?.ghToken
+            ? "；Token 未随备份导出，请重新填写 GitHub Token"
+            : "";
+          say("加密备份已恢复（全量覆盖，含主页配置）" + tokenTip2);
           return;
         } else {
           throw new Error("无法识别的导入内容（应为 JSON、HTML 书签、主页配置或加密备份）");
@@ -3812,7 +3823,15 @@ export async function bootShell(root) {
           m.settings = settings;
           syncBackupFields(host);
         }
-        say(`加密快照已备份到私有 Gist：${result.gistId}（密码自动使用 GitHub 登录名）`);
+        say(
+          `加密快照已备份到私有 Gist：${result.gistId}（密码由 GitHub 登录名 + 本机随机盐派生，盐未上传）`
+        );
+        // 首次备份生成了盐：core 层已持久化，这里用真实盐刷新内存 settings，
+        // 避免下次「保存并校验配置」写回旧 settings 时把盐覆盖掉。
+        if (result?.saltGenerated && result?.salt) {
+          settings = await store.saveSettings({ ghBackupSalt: result.salt });
+          m.settings = settings;
+        }
       } catch (error) {
         say("备份失败：" + io.describeRestoreError(error));
       }

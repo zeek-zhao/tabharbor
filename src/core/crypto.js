@@ -9,6 +9,28 @@ export const KDF_NAME = "PBKDF2-SHA256";
 export const ALG_NAME = "AES-256-GCM";
 export const DEFAULT_ITERATIONS = 120000;
 
+// ===== 2026-12-06 v0.5.2：Gist 加密密码派生 =====
+// 旧版仅用 GitHub login（公开信息）派生密码——私有 Gist 一旦泄露即可解出内容。
+// 新版在 login 之外叠加一个本地随机盐（非秘密，可存 storage / 随设置导出以迁设备），
+// 派生出「login + 盐」的密码。盐不进 Gist 文件本体，泄露 Gist 仍无法离线解出。
+export const GIST_SALT_BYTES = 16;
+
+/** 生成十六进制随机盐（32 hex 字符）。需安全随机源；Node(BDD) 与扩展页均支持。 */
+export function newBackupSalt() {
+  return Array.from(randomBytes(GIST_SALT_BYTES), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * 由 GitHub login + 本地随机盐派生 Gist 备份密码。
+ * 盐为空时退化为旧口径（仅 login），用于兼容旧 Gist / 换设备未迁盐场景。
+ * 纯字符串派生，不依赖 WebCrypto 的异步，便于 BDD 断言行文一致性。
+ */
+export function deriveGistPassword(login, salt) {
+  const name = String(login || "").trim();
+  const s = String(salt || "").trim();
+  return s ? `${name}\u0000${s}` : name;
+}
+
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 

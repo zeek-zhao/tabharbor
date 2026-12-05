@@ -97,11 +97,11 @@
 
 ## 9. GitHub 加速（可选）
 
-把 `github.com` / `api.github.com` / `raw.githubusercontent.com` / `gist.githubusercontent.com` / `codeload.github.com` 五个域的网络请求重定向到你自建的 Cloudflare Worker 代理（与命令行 git 加速共用同一个 Worker 与同一把 PROXY_KEY）。入口：设置 → 备份 → 「GitHub 加速」。
+把 `api.github.com` / `raw.githubusercontent.com` / `gist.githubusercontent.com` / `codeload.github.com` 四个域（默认）的网络请求重定向到你自建的 Cloudflare Worker 代理（与命令行 git 加速共用同一个 Worker 与同一把 PROXY_KEY）；`github.com` 网页通道为实验项、默认关闭，开启「页面加速」后才加入。入口：设置 → 备份 → 「GitHub 加速」。
 
 1. **配置**：打开总开关 → 填 Worker 地址（仅 `*.workers.dev` 子域）→ 填 32 位十六进制 PROXY_KEY → 选择鉴权模式。Cookie 模式（推荐）点一次「打开认证页」，见到 ✓ 即生效，之后重定向地址不含 KEY；路径模式重定向地址自带 `/KEY/`，与 git 一致但 KEY 会出现在地址栏。
 2. **通道**：五个通道可独立开关。`github` 网页通道按需开启（Worker 出口 IP 访问 GitHub 网页可能被上游限流），api / raw / gist / codeload 四个通道日常使用不受影响。
-3. **权限**：首次开启会弹出浏览器权限申请（5 个 GitHub 域 + `*.workers.dev`）；拒绝则保存配置但功能显示「未授权」，不影响其它功能，之后点「重新应用」可再申请。
+3. **权限**：首次开启会弹出浏览器权限申请（默认 4 个 GitHub 域 + `*.workers.dev`）；`github.com` 域仅在开启页面加速（实验）时才申请，默认不申请、不代理。拒绝则保存配置但功能显示「未授权」，不影响其它功能，之后点「重新应用」可再申请。
 4. **备份与代理**：`passBackup` 默认关——扩展自己的 GitHub 备份请求（含 Token）被排除在重定向之外，Token 不经代理；确认需要时再打开「备份请求也走代理」。
 5. **状态徽标**：已生效 N 条 / 未授权 / 配置不完整 / 规则应用失败（可点「重新应用」重试）。
 6. **PROXY_KEY 边界**：KEY 只存本机扩展存储；所有备份导出（明文 JSON、加密信封、Gist）都会剔除 KEY，恢复备份后需重新填写。

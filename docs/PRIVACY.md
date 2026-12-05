@@ -26,7 +26,9 @@
 ## 3. 存储位置与保留
 
 - 书签树、回收站、设置、主页配置、本地快照与 Token 默认保存在 **Chrome 本地扩展存储**，不上传（GitHub 备份除外）。
-- 备份密码**不落盘、不写入备份文件、不写日志、不做会话暂存**：每次加密 / 解密由用户临时输入，用完即清。
+- **本地文件备份密码**不落盘、不写入备份文件、不写日志、不做会话暂存：每次加密 / 解密由用户临时输入，用完即清。
+- **GitHub Gist 备份的加密密码**（2026-12-06 v0.5.2 起）由你的 GitHub 登录名 + 一个本机生成的随机盐（非秘密）派生；盐保存在本机扩展存储、**不随 Gist 文件本体上传**，仅当你主动导出设置时才会随设置一起导出（便于换设备迁移）。旧版仅用登录名派生的 Gist 备份仍可恢复（解密时自动兼容）。
+- **导出文件（明文 JSON / 本地加密快照 / Gist 密文）自 v0.5.2 起均不含 GitHub Token**：Token 属本机凭证，不随备份迁移；从备份恢复后需在设置里重新填写 Token。
 - 本地加密快照下载到用户设备；GitHub 备份是加密完整快照（含书签树 + 回收站 + 设置 + 主页配置）。
 - 用户可随时在扩展内导出数据、清空回收站；卸载扩展后本地扩展存储按 Chrome 机制清理。
 
@@ -52,7 +54,7 @@
 
 ## 5. 认证信息
 
-GitHub Token 属于认证信息，以明文保存在本机扩展存储（界面已明确提示）。请勿在公用设备使用，不要把 Token 粘贴到 issue、日志或截图。远端 Gist 需用户在 GitHub 侧自行删除。
+GitHub Token 属于认证信息，以明文保存在本机扩展存储（界面已明确提示），**不写入任何导出文件**（v0.5.2 起）。请勿在公用设备使用，不要把 Token 粘贴到 issue、日志或截图。远端 Gist 需用户在 GitHub 侧自行删除。
 
 ## 6. 权限说明
 
@@ -62,16 +64,16 @@ GitHub Token 属于认证信息，以明文保存在本机扩展存储（界面�
 | `storage` | 在本机保存标签结构、回收站、外观 / 复制 / 备份设置与主页配置。 |
 | `sidePanel` | 在浏览器侧边栏展示标签树。 |
 | `contextMenus` | 在工具栏图标右键菜单提供「打开侧边栏」入口。 |
-| `alarms` | GitHub Gist 定时备份；触发时用已保存 Token 重新获取 GitHub 登录名派生加密密码（密码不落盘），Token 缺失不发网络请求。 |
+| `alarms` | GitHub Gist 定时备份；触发时用已保存 Token 重新获取 GitHub 登录名，与本机随机盐派生加密密码（盐不上传、不落明文密码），Token 缺失不发网络请求。 |
 | `commands` | 支持键盘快捷键唤起扩展与常用树操作。 |
 | `downloads` | 保存用户主动导出的书签文件或加密备份到本地。 |
-| `declarativeNetRequest` | GitHub 加速（可选功能）：按用户配置维护 5 条动态重定向规则（固定号段 9101–9105），把 5 个 GitHub 域的请求改写到用户自建 Cloudflare Worker。只改写请求落点，不读取、不记录、不拦截任何请求内容；关闭功能即清空规则。 |
+| `declarativeNetRequest` | GitHub 加速（可选功能）：按用户配置最多维护 5 条动态重定向规则（号段 9101–9105），默认 4 条（api / raw / gist / codeload），把对应 GitHub 域的请求改写到用户自建 Cloudflare Worker；`github.com` 网页通道为实验项、默认关闭，用户显式开启页面加速后才生成第 5 条。只改写请求落点，不读取、不记录、不拦截任何请求内容；关闭功能即清空规则。 |
 | `geolocation` | 扩展具备定位能力；仅当用户在天气卡片主动点击"使用当前位置"时调用一次 `getCurrentPosition`（浏览器弹出原生授权），不后台监听、不在未授权时请求。 |
 | 可选主机 `https://api.github.com/*` | 用户配置 GitHub 备份并授权后，创建 / 更新私有 Gist，不访问其他站点。 |
 | 可选主机 `https://wallhaven.cc/*`、`https://w.wallhaven.cc/*`、`https://nekos.best/*` | 用户在壁纸设置主动点击「加载候选」后向图源查询一次并加载缩略图/原图；不自动轮询。 |
 | 可选主机 `https://api.open-meteo.com/*`、`https://geocoding-api.open-meteo.com/*` | 仅天气卡片启用且主页打开时，按用户配置请求一次天气/地名数据；不后台轮询。 |
 | 可选主机 `https://music.163.com/*` | 用户在音乐设置主动点击「获取网易云歌单」并授权后，经 service worker 拉取一次公开歌单详情（标题/曲目名/歌手/时长/封面），构建会话内曲目队列；不读取账号、Cookie 或登录态，不后台轮询，拒绝授权仍可用外链试听。 |
-| 可选主机 `https://github.com/*`、`https://raw.githubusercontent.com/*`、`https://gist.githubusercontent.com/*`、`https://codeload.github.com/*`、`https://*.workers.dev/*` | 仅当用户在设置「GitHub 加速」中主动启用并授权后生效：把 5 个 GitHub 域（仓库页 / API / raw / Gist / codeload）的网络请求重定向到用户自建的 Cloudflare Worker 代理，实现 GitHub 访问加速。扩展不读取请求内容、不缓存响应；`passBackup` 默认关闭，扩展自身的备份请求（含 GitHub Token）不经代理。未授权时该功能降级为未授权态，不影响其它功能。代理地址仅允许 `*.workers.dev` 子域。 |
+| 可选主机 `https://github.com/*`、`https://raw.githubusercontent.com/*`、`https://gist.githubusercontent.com/*`、`https://codeload.github.com/*`、`https://*.workers.dev/*` | 仅当用户在设置「GitHub 加速」中主动启用并授权后生效：把对应 GitHub 域的网络请求重定向到用户自建的 Cloudflare Worker 代理，实现 GitHub 访问加速；默认 4 个域（api / raw / Gist / codeload），其中 `https://github.com/*`（仓库页）为实验性网页通道，**仅当用户开启页面加速时才申请并重定向**，默认不申请、不代理。扩展不读取请求内容、不缓存响应；`passBackup` 默认关闭，扩展自身的备份请求（含 GitHub Token）不经代理。未授权时该功能降级为未授权态，不影响其它功能。代理地址仅允许 `*.workers.dev` 子域。 |
 
 ## 7. 数据类别（Dashboard 勾选建议）
 

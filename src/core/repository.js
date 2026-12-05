@@ -62,6 +62,9 @@ export const DEFAULT_SETTINGS = {
   keymap: defaultKeymap(),
   // M8/B5/Q3（2026-11-24 菜单审计）：GitHub 备份改私有 Gist（去 repo/branch/path）
   ghToken: "", // B10：明文存本机扩展存储，UI 已明确提示
+  // 2026-12-06 v0.5.2：Gist 加密密码派生的本地随机盐（非秘密，可存 storage / 随设置导出迁设备）。
+  // 与 ghToken 不同，盐不进 Gist 文件本体，仅参与 login+盐 的密码派生。
+  ghBackupSalt: "",
   ghGistId: "", // 已有 Gist ID（20+ hex）→ PATCH 更新；空 → POST 新建
   ghDesc: "TabHarbor encrypted backup",
   ghFileName: "tabharbor-backup.tbh",

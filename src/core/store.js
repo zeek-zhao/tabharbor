@@ -27,10 +27,17 @@ export const saveSettings = (patch, chromeApi = globalThis.chrome) =>
 export const saveBounds = (patch, chromeApi = globalThis.chrome) =>
   repo.saveBounds(patch, chromeApi);
 
+// 2026-12-06 v0.5.2（P1）：回收站容量上限（与 storage.local 10MB 配额共享）。
+// 默认 200 条，超出淘汰最旧（数组尾部），避免 trash 无上限只增不减把配额写爆。
+export const MAX_TRASH_ENTRIES = 200;
+
 // 回收站单条追加（兼容导出）：委托仓储层 saveTrash，写前统一规范化。
 export async function appendTrash(entry) {
   const { trash } = await repo.readAll();
-  const next = [{ ...entry, savedAt: entry.savedAt || new Date().toISOString() }, ...trash];
+  const next = [{ ...entry, savedAt: entry.savedAt || new Date().toISOString() }, ...trash].slice(
+    0,
+    MAX_TRASH_ENTRIES
+  );
   return repo.saveTrash(next);
 }
 

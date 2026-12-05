@@ -42,7 +42,7 @@ TabHarbor 是一款 Chrome MV3 标签管理扩展，把真实浏览器窗口、�
 | `commands` | 支持键盘快捷键唤起扩展与常用树操作。 |
 | `downloads` | 保存用户主动导出的书签文件或加密备份到本地。 |
 | `geolocation` | 仅当用户在天气卡片主动点击「使用当前位置」时调用一次定位（浏览器原生授权），不后台监听。 |
-| `declarativeNetRequest` | GitHub 加速（可选功能）：按用户配置维护 5 条动态重定向规则（固定号段 9101–9105），把 5 个 GitHub 域的请求改写到用户自建 Cloudflare Worker。只改写请求落点，不读取、不记录、不拦截请求内容；关闭功能即清空规则。 |
+| `declarativeNetRequest` | GitHub 加速（可选功能）：按用户配置最多维护 5 条动态重定向规则（号段 9101–9105），默认 4 条（api / raw / gist / codeload），把对应 GitHub 域的请求改写到用户自建 Cloudflare Worker；`github.com` 网页通道为实验项，默认关闭，用户显式开启后才生成第 5 条。只改写请求落点，不读取、不记录、不拦截请求内容；关闭功能即清空规则。 |
 
 ## 4. 可选主机权限理由（12 项，需逐项说明用途）
 
@@ -54,7 +54,7 @@ TabHarbor 是一款 Chrome MV3 标签管理扩展，把真实浏览器窗口、�
 | `https://api.open-meteo.com/*`、`https://geocoding-api.open-meteo.com/*` | 仅天气卡片启用且主页打开时，按用户配置请求一次天气 / 地名数据；不后台轮询。 |
 | `https://music.163.com/*` | 用户主动点击「获取网易云歌单」并授权后，拉取一次公开歌单元数据（标题 / 曲目名 / 歌手 / 时长 / 封面）构建会话队列；不读取账号 / Cookie / 登录态。 |
 | `https://wallhaven.cc/*`、`https://w.wallhaven.cc/*`、`https://nekos.best/*` | 用户在壁纸设置主动点击「加载候选」后查询一次图源并加载缩略图 / 原图；SFW 过滤，不自动轮询。 |
-| `https://github.com/*`、`https://raw.githubusercontent.com/*`、`https://gist.githubusercontent.com/*`、`https://codeload.github.com/*`、`https://*.workers.dev/*` | GitHub 加速（可选）：用户主动启用并授权后，把 5 个 GitHub 域的请求重定向到用户自建 Worker 代理以加速访问。扩展不读取请求内容、不缓存响应；`passBackup` 默认关闭，扩展自身备份请求（含 Token）不经代理；代理地址仅允许 `*.workers.dev` 子域。 |
+| `https://github.com/*`、`https://raw.githubusercontent.com/*`、`https://gist.githubusercontent.com/*`、`https://codeload.github.com/*`、`https://*.workers.dev/*` | GitHub 加速（可选）：用户主动启用并授权后，把对应 GitHub 域的请求重定向到用户自建 Worker 代理以加速访问；其中 `https://github.com/*`（`github.com` 网页通道）为实验项，**仅当用户开启页面加速时申请并代理**，默认 4 域（api / raw / gist / codeload）。扩展不读取请求内容、不缓存响应；`passBackup` 默认关闭，扩展自身备份请求（含 Token）不经代理；代理地址仅允许 `*.workers.dev` 子域。 |
 
 ## 5. 隐私政策 URL（公开可访问，已验证）
 
@@ -77,7 +77,7 @@ TabHarbor 是一款 Chrome MV3 标签管理扩展，把真实浏览器窗口、�
 
 ## 7. 截图与推广图索引
 
-截图（真实扩展 + 样例数据，1280×800，侧边栏 420×800）：
+截图（真实扩展 + 样例数据，全部 1280×800，符合 Chrome Web Store 截图规格；侧边栏视图以真实侧边栏渲染为主体、品牌留白合成，不使用不合规的 420 宽）：
 
 | 文件 | 内容 |
 | --- | --- |
@@ -96,11 +96,20 @@ TabHarbor 是一款 Chrome MV3 标签管理扩展，把真实浏览器窗口、�
 | `evidence/store/promo-marquee-1400x560.png` | 1400×560 | Marquee promo tile |
 | `evidence/store/promo-small-440x280.png` | 440×280 | Small promo tile |
 
-> Chrome Web Store 至少需 1 张截图（1280×800 或 640×400）；推广图按需选用。全部素材由真实扩展渲染 / 裁切生成，文案对应已实现功能，无夸大。
+**尺寸合规核对（2026-12-06 逐条核验，全部符合）：**
+
+| 文件 | 尺寸 | 商店要求 | 结论 |
+| --- | --- | --- | --- |
+| 01–06 截图 | 1280×800 | 截图须 1280×800 或 640×400 | ✅ 符合 |
+| promo-large | 920×680 | Large tile 920×680 | ✅ 符合 |
+| promo-marquee | 1400×560 | Marquee tile 1400×560 | ✅ 符合 |
+| promo-small | 440×280 | Small tile 440×280 | ✅ 符合 |
+
+> Chrome Web Store 截图只接受 1280×800 或 640×400；v0.5.2 已将原 420×800 的侧边栏图重制为 1280×800。全部素材由真实扩展渲染 / 裁切生成，文案对应已实现功能，无夸大。
 
 ## 8. 提交前核对
 
-- [ ] 商店版本号与 `src/manifest.json`（0.5.1）一致；
+- [ ] 商店版本号与 `src/manifest.json`（0.5.2）一致；
 - [ ] 隐私政策 URL 仍返回 200；
 - [ ] 9 项权限理由与 12 项可选主机域理由已逐项填写；
 - [ ] 数据类别仅勾选 Web history/website content 与 Authentication information；

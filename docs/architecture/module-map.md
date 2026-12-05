@@ -7,7 +7,8 @@
 ```
 src/
 ├── manifest.json          # MV3 清单：9 项必需权限（含 declarativeNetRequest）+
-│                          #   可选主机权限 api.github.com + 5 个 GitHub 域 + *.workers.dev
+│                          #   可选主机权限 api.github.com + 4 个默认 GitHub 域（api/raw/gist/codeload）
+│                          #   + github.com 网页域（仅页面加速开启时申请）+ *.workers.dev
 ├── background/
 │   └── service-worker.js  # 工具栏/命令/右键菜单、启动默认值、定时备份 alarm、后台同步事件
 ├── core/                  # 纯逻辑层（可单测，不依赖 DOM）
@@ -90,6 +91,7 @@ src/
 | geolocation | 天气卡片「使用当前位置」一次性定位 |
 | declarativeNetRequest | GitHub 加速：维护 9101–9105 号段动态重定向规则（不读请求内容、不做拦截） |
 | optional: `https://api.github.com/*` | 用户显式授权后仅 backup 模块写 Gist |
-| optional: `https://github.com/*` / `https://raw.githubusercontent.com/*` / `https://gist.githubusercontent.com/*` / `https://codeload.github.com/*` / `https://*.workers.dev/*` | GitHub 加速运行时申请：仅把 5 个 GitHub 域的请求重定向到用户自建 Cloudflare Worker；未授权时功能降级为「未授权」态，不影响其它功能 |
+| optional: `https://raw.githubusercontent.com/*` / `https://gist.githubusercontent.com/*` / `https://codeload.github.com/*` / `https://*.workers.dev/*` | GitHub 加速运行时申请：默认 4 域（api / raw / gist / codeload），把对应请求重定向到用户自建 Cloudflare Worker；未授权时功能降级为「未授权」态，不影响其它功能 |
+| optional: `https://github.com/*` | GitHub 加速的网页通道（实验）：仅当用户开启页面加速时申请并重定向，默认不申请、不代理 |
 
-红线：不申请 `bookmarks`/`cookies`/`webRequest`/`all_urls`；代码主动出站仅 backup 模块（唯一例外见上），首页壁纸的 https 图片链接为用户主动输入的运行时资源例外（非代码请求，`normalizeWallpaperUrl` 校验拒绝伪协议）；`tabs-op` 只信 tabId。GitHub 加速的 5 个域字面量仅出现在 DNR 重定向规则与 manifest 可选主机权限（浏览器网络层改写，`gh-proxy.js` 不发起任何网络请求），C11/C12 白名单按此口径扩展（2026-12-04）。
+红线：不申请 `bookmarks`/`cookies`/`webRequest`/`all_urls`；代码主动出站仅 backup 模块（唯一例外见上），首页壁纸的 https 图片链接为用户主动输入的运行时资源例外（非代码请求，`normalizeWallpaperUrl` 校验拒绝伪协议）；`tabs-op` 只信 tabId。GitHub 加速的 5 个通道域字面量（api / raw / gist / codeload / github.com）仅出现在 DNR 重定向规则与 manifest 可选主机权限（浏览器网络层改写，`gh-proxy.js` 不发起任何网络请求）；其中 github.com 网页通道默认不生成规则、不申请权限，仅页面加速开启时生效（2026-12-06 修正），C11/C12 白名单按此口径扩展（2026-12-04）。
