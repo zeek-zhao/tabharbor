@@ -664,3 +664,27 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 - 残余已知限制（知情保留）：路径模式 KEY 进 URL（历史记录/Referer/Worker 访问日志，设置页已披露）；开启加速后已打开的 GitHub 标签需手动刷新；pageProxy 开启期间 GitHub 网页登录态可能失效（已用角标与 toast 提示）。
 
 证据：`npm test` 620/620（614→620：方案 B 新增 6 场景并适配既有 5 条规则断言场景）；`npm run test:e2e` PASS（重写 UI 取证段）；constraints/compliance/committer/contrast/format:check 全绿。
+
+## 44. 2026-12-05 发布前复核收口 + v0.5.0 发版（来源：《TabHarbor 发布前复核与 v0.5.0 发布策略》）
+
+> 基线 `refactor/backup-three-categories` @ `f36eeee`；先修 10 项已知问题（P1×3 + P2×2 + P3×5），
+> 再定版本 0.5.0、出 annotated tag。合并路径：分支领先 main 5 提交、main 多 1 docs 提交（已分叉），
+> 先 `git merge --no-ff origin/main` 合回 docs 提交，PR 以 merge commit 合入 main。
+
+| 项 | 落地内容 | 状态 |
+| --- | --- | --- |
+| P1-1 单一写者 | UI `applyGhProxyConfig` 不再直接 `syncProxyRules`，改为落库后 `chrome.runtime.sendMessage({type:"ghProxy:sync"})` 让 SW 统一写并回传 `{applied,error}`；SW 增 `ghProxy:sync` handler（force 重读最新配置）；signature 剔除 lastError 结果字段；无消息通道时降级本地直写。消除快速连点「storage=新配置、规则=旧配置」且 signature 锁死不自愈 | 已验证（BDD 静态契约 + 真机连点 5 次） |
+| P1-2 cookie→path 迁移 | `migrateSettings` 内读原始 ghProxy：cookie 且未迁移 → path + `modeMigrated:true`；UI 检测迁移标记 toast 一次并写回 storage 持久化（读时迁移不写库会重复迁移）；显式选回 cookie 不再覆盖。`modeMigrated` 入落库投影与导出（非敏感） | 已验证（BDD + 真机老配置重开面板） |
+| P1-3 页面加速联动 | 新增纯函数 `linkPageProxyChannels`：pageProxy 置 true 且 gh 通道关 → 一并开 gh（toast「已同时开启 github 网页通道」）；置 false 不改 channels.gh 存储值 | 已验证（BDD + 真机） |
+| P2-1 gh 开关渲染 | `syncGhProxyFields` 中 pageProxy !== true 时 gh 开关强制渲染 off（不再「亮着却被 dim 拦住」），保留 dim 视觉与 toast | 已验证（BDD 静态契约 + 真机） |
+| P2-2 权限最小化 | `proxyOriginsOf` 按 `activeChannelsOf` 过滤：pageProxy 关时 github.com 域不申请；`hasProxyHosts` 同步按生效通道 AND + （Worker 通配/精确 OR）判定；页面加速开启时补申请 github.com 权限 | 已验证（BDD + 真机 `permissions.getAll`） |
+| P3-1 导入白名单 | `normalizeImportedSettings` 顶层按 `Object.keys(DEFAULT_SETTINGS)` 过滤，未知顶层键丢弃（ghProxy 仍走 `toStoredGhProxy`） | 已验证（BDD） |
+| P3-2 权限变更刷新 | SW 监听 `chrome.permissions.onAdded/onRemoved`，强制重建规则并写 `ghProxyPermTick`，UI 订阅后重算徽标 | 已实现（真机 API 路径） |
+| P3-3 最低 Chrome 版本 | manifest 新增 `minimum_chrome_version: 101`（DNR `excludedInitiatorDomains` 依赖下限），依据记入 AGENTS §6 | 已验证（BDD） |
+| P3-4 空 KEY 导入 | 导入时 ghProxy.key 为空则强制 `enabled:false`，避免「开关亮着却配置不完整」 | 已验证（BDD） |
+| P3-5 release 版本校验 | release.yml 增「tag 去 v == manifest.version」校验，不一致直接 fail；必须在 tag 前合入 | 已验证（BDD 静态契约） |
+
+- 真机七步取证（`tests/e2e-chromium.mjs` 方案 B 段扩展，permissions / DNR API 全程真实无 stub）：① 老配置（cookie / gh:true / pageProxy 缺省）写入 storage → 重开面板：UI 展示 path、有迁移 toast、gh 开关 off、徽标不谎报 5 条、storage 回写 path+modeMigrated；② 默认态 gh/pageProxy off + path 选中，开启 + KEY 后恰 4 条（9102–9105，无 github.com）；③ github.com 地址栏保持不变、raw main_frame 落点 workers.dev/raw/；④ 对照组开 pageProxy + gh → 5 条且地址栏改写（机制对照）；⑤ 快速连点总开关 5 次 → `getDynamicRules()` 与 storage 配置一致（最终 4 条 = storage 期望 4 条）；⑥ 关闭总开关 → 9101–9105 全清空；⑦ 三端徽标一致。
+- 已知限制（写入 Release Notes）：默认不代理 github 网页；页面加速改地址栏 + 登录态风险；路径模式 KEY 进 URL；git clone 不加速需自配 url.insteadOf；已开标签需手动刷新；E2E 基于权限提升副本；大面积异常时关总开关即止血。
+
+证据：`npm test` **633/633**（620→633，`features/69_2026_12_05_release_gates.feature` +13）；`npm run test:e2e` PASS（新增 P1-2 迁移、P1-1 连点两段真机取证）；constraints/compliance/committer/contrast/format:check 全绿；`git diff --check` 干净。版本落点 5 处（package.json / package-lock.json / manifest.json / docs/release/v0.5.0.md / AGENTS§6+README）统一 0.5.0。
