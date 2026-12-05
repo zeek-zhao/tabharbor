@@ -45,6 +45,9 @@ import {
   leafByTabId,
 } from "../core/model.js";
 import { conversionRule, kindByMembership, rejection } from "../core/levels.js";
+// 2026-12-04 GitHub 加速集成：纯函数（状态机/规则构造）与 DNR 薄封装。
+import * as ghProxy from "../core/gh-proxy.js";
+import * as ghProxyDnr from "../core/gh-proxy-dnr.js";
 
 // FR-045/054：主题解析——仅接受 light，其余（含缺省）一律深色
 export function themeOf(settings) {
@@ -341,6 +344,10 @@ export async function bootShell(root) {
     for (const h of allHosts()) if (h.status) h.status.textContent = text;
     toast(text);
   };
+  // 2026-12-05 复核（P1-2）：存量 cookie 模式在 migrateSettings 里已一次性迁到 path——
+  // 这里取走迁移标记并 toast 一次，避免用户更新后行为突变却不知情。
+  // 延后到 bootShell 末尾（宿主就绪后）再提示，故只在此取标记、暂存布尔。
+  const ghCookieMigrated = ghProxy.takeCookieMigrationNotice();
   // A3（2026-11-29 复核 P1）：仓储写入失败必须可见——失败批次已回写 pending 可重试，
   // 但 UI 不能沉默，否则用户会误以为改动已落库。每个壳只注册一次，避免重复提示。
   if (typeof store.onWriteError === "function" && !globalThis.__thWriteErrorBound) {
@@ -3296,6 +3303,307 @@ export async function bootShell(root) {
     if (enc) enc.classList.toggle("on", settings.localBackupEncrypted === true);
     const pwdRow = host.root.querySelector("#localPwdRow");
     if (pwdRow) pwdRow.classList.toggle("hidden", settings.localBackupEncrypted !== true);
+    // 2026-12-04：GitHub 加速分区与备份卡片同一套同步入口（打开设置 / 设置变更 / PiP 建宿主）。
+    syncGhProxyFields(host);
+  };
+
+  // ---- GitHub 加速（2026-12-04 集成）----
+  // 状态判定、规则构造、配置归一化全部在 core/gh-proxy.js（纯函数，BDD 直测）；
+  // 这里只做三件事：把配置画到 DOM、把用户操作落库、调 DNR 封装应用/清理规则。
+  const ghProxyCfg = () => ghProxy.toStoredGhProxy(settings && settings.ghProxy);
+  const ghProxyExtensionId = () => {
+    try {
+      return (chrome && chrome.runtime && chrome.runtime.id) || "";
+    } catch {
+      return "";
+    }
+  };
+  const renderGhProxyBadge = (host, state, cfg = null) => {
+    const r = host.root;
+    const badge = r.querySelector("#ghProxyBadge");
+    if (!badge) return;
+    badge.textContent = state.text;
+    badge.classList.toggle("on", state.state === "active");
+    badge.classList.toggle(
+      "warn",
+      state.state === "invalid" || state.state === "error" || state.state === "unauthorized"
+    );
+    // 2026-12-04 复核新增：页面加速角标——pageProxy 与 gh 通道同时开启且规则确实生效时提醒地址栏代价
+    const pageWarn = r.querySelector("#ghProxyPageWarn");
+    if (pageWarn)
+      pageWarn.hidden = !(
+        state.state === "active" &&
+        cfg &&
+        cfg.pageProxy === true &&
+        cfg.channels &&
+        cfg.channels.gh !== false
+      );
+    const err = r.querySelector("#ghProxyError");
+    if (err) {
+      const text =
+        state.state === "invalid" || state.state === "error" || state.state === "unauthorized"
+          ? state.text
+          : "";
+      err.textContent = text;
+      err.hidden = !text;
+    }
+  };
+  // 异步补「权限是否已授予」与「实际写入几条规则」，避免徽标只看配置不看真实状态。
+  const refreshGhProxyState = async (host = mainHost) => {
+    const cfg = ghProxyCfg();
+    if (!cfg.enabled) {
+      renderGhProxyBadge(host, ghProxy.proxyStateOf(cfg, true), cfg);
+      return;
+    }
+    const granted = await ghProxyDnr.hasProxyHosts(cfg, chrome);
+    const applied = (await ghProxyDnr.readAppliedRules(chrome)).length;
+    renderGhProxyBadge(host, ghProxy.proxyStateOf(cfg, granted, { applied }), cfg);
+  };
+  const syncGhProxyFields = (host = mainHost) => {
+    const r = host.root;
+    const cfg = ghProxyCfg();
+    const sw = r.querySelector("#ghProxyEnabled");
+    if (sw) sw.classList.toggle("on", cfg.enabled);
+    const sub = r.querySelector("#ghProxySub");
+    if (sub) sub.classList.toggle("hidden", !cfg.enabled);
+    const hostInput = r.querySelector("#ghProxyHost");
+    if (hostInput && host.doc.activeElement !== hostInput) hostInput.value = cfg.host;
+    const keyInput = r.querySelector("#ghProxyKey");
+    if (keyInput && host.doc.activeElement !== keyInput) keyInput.value = cfg.key;
+    r.querySelectorAll("[data-ghproxy-mode]").forEach((row) =>
+      row.classList.toggle("selected", row.dataset.ghproxyMode === cfg.mode)
+    );
+    r.querySelectorAll("[data-ghproxy-ch]").forEach((btn) => {
+      // 2026-12-05 复核（P2-1）：pageProxy 关闭时 gh 通道强制渲染 off——
+      // 老配置是 channels.gh=true，之前「亮着却被 dim 拦住」，用户点了被 toast 拦。
+      const isGh = btn.dataset.ghproxyCh === "gh";
+      const on = cfg.channels[btn.dataset.ghproxyCh] !== false && (!isGh || cfg.pageProxy === true);
+      btn.classList.toggle("on", on);
+    });
+    const pb = r.querySelector("#ghProxyPassBackup");
+    if (pb) pb.classList.toggle("on", cfg.passBackup === true);
+    // 2026-12-04 复核新增：页面加速开关态；gh 通道在页面加速关闭时灰显（不可点）。
+    const pageSw = r.querySelector("#ghProxyPage");
+    if (pageSw) pageSw.classList.toggle("on", cfg.pageProxy === true);
+    r.querySelectorAll('[data-ghproxy-ch-row="gh"]').forEach((row) =>
+      row.classList.toggle("dim", cfg.pageProxy !== true)
+    );
+    // 认证页只在 Cookie 模式有意义（路径模式地址自带 KEY）。
+    const authBtn = r.querySelector("#ghProxyAuth");
+    if (authBtn) authBtn.disabled = cfg.mode !== "cookie";
+    // 2026-12-04 复核修复（P1-2）：初次渲染不假设已授权（granted 传 null），
+    // 由异步 refreshGhProxyState 用真实权限/规则数覆盖，避免开关瞬间闪「已生效 N 条」。
+    renderGhProxyBadge(host, ghProxy.proxyStateOf(cfg, null), cfg);
+    void refreshGhProxyState(host);
+  };
+  // 从 DOM 读回当前配置（含未保存的输入），交给纯函数归一化后落库。
+  const readGhProxyUi = (host) => {
+    const r = host.root;
+    const base = ghProxyCfg();
+    const channels = { ...base.channels };
+    r.querySelectorAll("[data-ghproxy-ch]").forEach((btn) => {
+      channels[btn.dataset.ghproxyCh] = btn.classList.contains("on");
+    });
+    const modeRow = [...r.querySelectorAll("[data-ghproxy-mode]")].find((row) =>
+      row.classList.contains("selected")
+    );
+    return ghProxy.toStoredGhProxy({
+      ...base,
+      host: r.querySelector("#ghProxyHost") ? r.querySelector("#ghProxyHost").value : base.host,
+      key: r.querySelector("#ghProxyKey") ? r.querySelector("#ghProxyKey").value : base.key,
+      mode: modeRow ? modeRow.dataset.ghproxyMode : base.mode,
+      channels,
+      pageProxy: !!(
+        r.querySelector("#ghProxyPage") && r.querySelector("#ghProxyPage").classList.contains("on")
+      ),
+      passBackup: !!(
+        r.querySelector("#ghProxyPassBackup") &&
+        r.querySelector("#ghProxyPassBackup").classList.contains("on")
+      ),
+    });
+  };
+  /**
+   * 应用一份配置：需要时先申请 host 权限 → 落库 → 让 SW 统一写 DNR 规则 → 按回传结果提示。
+   * 2026-12-05 复核（P1-1 单一写者）：UI 不再直接写规则——之前 UI 写规则 + SW storage.onChanged
+   * 又写一次，快速连点会出现「storage=新配置、规则=旧配置」且 signature 锁死不自愈。
+   * 现在 UI 只落库，规则由 SW 经 ghProxy:sync 消息统一写；sendMessage 的 Promise 等到 SW 返回，
+   * toast 时序不变。仅当消息通道不可用（测试/无 SW）时降级为本地直写。
+   * 用户拒绝授权时不写规则，配置照常保存，状态显示「未授权」，不影响其它功能。
+   */
+  const syncRulesViaSw = async (cfg) => {
+    const extId = ghProxyExtensionId();
+    // 有 runtime.sendMessage 才走消息通道（真机单一写者）。
+    if (chrome && chrome.runtime && typeof chrome.runtime.sendMessage === "function") {
+      try {
+        const res = await chrome.runtime.sendMessage({ type: "ghProxy:sync" });
+        if (res && typeof res === "object" && typeof res.ok === "boolean") {
+          return { ok: res.ok, applied: res.applied || 0, error: res.error || null };
+        }
+      } catch {
+        /* 无监听端/通道错误 → 降级本地直写 */
+      }
+    }
+    // 降级：测试环境或 SW 未就绪，UI 本地直写（避免功能完全不可用）。
+    return ghProxyDnr.syncProxyRules(cfg, chrome, { extensionId: extId });
+  };
+  const applyGhProxyConfig = async (
+    host = mainHost,
+    next = null,
+    { requestPermission = false } = {}
+  ) => {
+    // 2026-12-04 复核修复（P0-1）：next / readGhProxyUi 都是 toStoredGhProxy 投影
+    // （不含 hostValid/hostError 派生字段），判定前必须再归一化取回派生值——
+    // 否则 hostValid 恒为 undefined，启用永远误报「代理地址非法：undefined」且规则写不进去。
+    const stored = next ? ghProxy.toStoredGhProxy(next) : readGhProxyUi(host);
+    // 2026-12-05 复核（P1-3）：页面加速联动走纯函数 ghProxy.linkPageProxyChannels——
+    // pageProxy 置 true 且 gh 通道关闭时一并打开；置 false 时保持用户偏好。
+    const linked = ghProxy.linkPageProxyChannels(stored);
+    const view = ghProxy.normalizeGhProxyConfig(linked);
+    if (view.enabled && !view.hostValid) {
+      toast("代理地址非法：" + view.hostError);
+      syncGhProxyFields(host);
+      return null;
+    }
+    if (view.enabled && requestPermission) {
+      const req = await ghProxyDnr.requestProxyHosts(linked, chrome);
+      if (!req.granted) {
+        const saved = await saveSettingsPatch(
+          { ghProxy: { ...linked, lastError: "" } },
+          "已保存配置，但未授予主机权限：加速未生效"
+        );
+        syncGhProxyFields(host);
+        return saved;
+      }
+    }
+    // 【修改原有】先落库联动后的配置（lastError 清空），再由 SW 统一写规则。
+    const cfg = { ...linked, lastError: "" };
+    const res = await syncRulesViaSw(cfg);
+    const finalCfg = { ...cfg, lastError: res.ok ? "" : res.error || "规则写入失败" };
+    const okText = !res.ok
+      ? "规则应用失败：" + (res.error || "未知错误")
+      : cfg.enabled
+        ? res.applied > 0
+          ? // 2026-12-04 复核新增：规则写入成功时提醒已打开的 GitHub 标签需刷新
+            `GitHub 加速已生效（${res.applied} 条规则）；已打开的 GitHub 标签需刷新后生效`
+          : // 2026-12-04 复核修复（P1-1）：配置不完整时不再谎报「已生效」
+            "配置不完整，暂无规则写入（详见状态提示）"
+        : "GitHub 加速已关闭";
+    const saved = await saveSettingsPatch({ ghProxy: finalCfg }, okText);
+    // P1-3 联动提示：页面加速自动打开了 gh 通道时明确告知。
+    if (view.pageProxy === true && next && next.channels && next.channels.gh === false) {
+      toast("已同时开启 github 网页通道：地址栏将显示为代理域名");
+    }
+    syncGhProxyFields(host);
+    return saved;
+  };
+  const bindGhProxyControls = (host) => {
+    const r = host.root;
+    const apply = (patch = {}, opts = {}) =>
+      applyGhProxyConfig(host, { ...readGhProxyUi(host), ...patch }, opts);
+    r.querySelector("#ghProxyEnabled")?.addEventListener("click", (event) => {
+      const btn = event.currentTarget;
+      const next = !btn.classList.contains("on");
+      btn.classList.toggle("on", next);
+      // 首次开启需要 host 权限：勾上就先申请（用户拒绝则降级为未授权）。
+      void apply({ enabled: next }, { requestPermission: next });
+    });
+    r.querySelector("#ghProxyResetHost")?.addEventListener("click", () => {
+      const input = r.querySelector("#ghProxyHost");
+      if (input) input.value = ghProxy.DEFAULT_GH_PROXY_HOST;
+      void apply({ host: ghProxy.DEFAULT_GH_PROXY_HOST });
+    });
+    r.querySelector("#ghProxyHost")?.addEventListener("change", async (event) => {
+      const check = ghProxy.normalizeProxyHost(event.target.value);
+      if (!check.ok) {
+        toast("代理地址非法：" + check.error);
+        event.target.value = ghProxyCfg().host;
+        return;
+      }
+      event.target.value = check.host;
+      const saved = await apply({ host: check.host });
+      // 2026-12-04 复核修复（P2-1）：换成新 workers.dev 子域后，精确域权限可能未覆盖——
+      // 已启用且权限未授予时主动补申请一次（通配域已授则不打扰用户）。
+      if (saved && ghProxyCfg().enabled) {
+        const cfgNow = ghProxyCfg();
+        const granted = await ghProxyDnr.hasProxyHosts(cfgNow, chrome);
+        if (!granted) {
+          const req = await ghProxyDnr.requestProxyHosts(cfgNow, chrome);
+          if (req.granted) {
+            toast("新代理地址权限已授予，重新应用规则");
+            void applyGhProxyConfig(host);
+          } else {
+            toast("新代理地址未授权：加速暂不生效，可稍后点「重新应用」");
+          }
+        }
+      }
+    });
+    r.querySelectorAll("[data-ghproxy-mode]").forEach((row) => {
+      row.addEventListener("click", () => {
+        r.querySelectorAll("[data-ghproxy-mode]").forEach((x) =>
+          x.classList.toggle("selected", x === row)
+        );
+        void apply({ mode: row.dataset.ghproxyMode });
+      });
+    });
+    r.querySelector("#ghProxyKey")?.addEventListener("change", (event) => {
+      const key = String(event.target.value || "").trim();
+      if (key && !ghProxy.validateProxyKey(key)) {
+        toast("PROXY_KEY 应为 32 位十六进制");
+        return;
+      }
+      void apply({ key });
+    });
+    // 2026-12-04 复核新增：页面加速开关（github.com 网页代理的总闸，默认关）。
+    r.querySelector("#ghProxyPage")?.addEventListener("click", (event) => {
+      const btn = event.currentTarget;
+      const next = !btn.classList.contains("on");
+      btn.classList.toggle("on", next);
+      // 2026-12-05 复核（P2-2）：github.com 权限按生效通道最小化——首次开总开关时不含该域，
+      // 开启页面加速后需补申请（总开关已启用时才申请，避免未启用就弹权限）。
+      void apply({ pageProxy: next }, { requestPermission: next && ghProxyCfg().enabled === true });
+    });
+    r.querySelectorAll("[data-ghproxy-ch]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        // 页面加速关闭时 gh 通道灰显不可开（main_frame 重定向会改写地址栏）。
+        if (
+          btn.dataset.ghproxyCh === "gh" &&
+          !r.querySelector("#ghProxyPage")?.classList.contains("on")
+        ) {
+          toast("页面加速未开启：github 网页代理默认关闭，请先打开「页面加速（实验）」");
+          return;
+        }
+        btn.classList.toggle("on");
+        const channels = {};
+        r.querySelectorAll("[data-ghproxy-ch]").forEach((x) => {
+          channels[x.dataset.ghproxyCh] = x.classList.contains("on");
+        });
+        void apply({ channels });
+      });
+    });
+    r.querySelector("#ghProxyPassBackup")?.addEventListener("click", (event) => {
+      const btn = event.currentTarget;
+      const next = !btn.classList.contains("on");
+      btn.classList.toggle("on", next);
+      void apply({ passBackup: next });
+    });
+    r.querySelector("#ghProxyAuth")?.addEventListener("click", () => {
+      const cfg = readGhProxyUi(host);
+      const url = ghProxy.authUrlOf(cfg);
+      if (!url) {
+        toast("认证前需先填写代理地址与 32 位 PROXY_KEY");
+        return;
+      }
+      void apply(cfg);
+      try {
+        chrome.tabs.create({ url });
+        toast("认证页已打开：见到 ✓ 即成功，之后可关闭");
+      } catch {
+        toast("打开认证页失败，请检查浏览器标签权限");
+      }
+    });
+    r.querySelector("#ghProxyRetry")?.addEventListener("click", () => {
+      void apply({}, { requestPermission: true });
+    });
   };
   const refreshBackups = async (host = mainHost) => {
     const list = host.root.querySelector("#backupList");
@@ -3625,6 +3933,8 @@ export async function bootShell(root) {
         say("恢复失败：" + io.describeRestoreError(error));
       }
     });
+    // 2026-12-04：GitHub 加速分区控件与备份卡片同宿主绑定（侧边栏/独立窗/PiP 三端一致）。
+    bindGhProxyControls(host);
   };
   bindBackupControls(mainHost);
   bindTrashControls(mainHost);
@@ -3830,6 +4140,9 @@ export async function bootShell(root) {
   let modelRefreshTimer = 0;
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
+    // 2026-12-05 复核（P3-2）：SW 在权限 onAdded/onRemoved 后写 ghProxyPermTick，
+    // 面板据此重算 GitHub 加速徽标（手动撤销权限后不再 stale 到重开面板）。
+    if (changes.ghProxyPermTick) void refreshGhProxyState(mainHost);
     // O1（2026-11-23 UI 审计）：浏览器命令快捷键广播（service-worker 写 storage.cmd）→ UI 订阅。
     // 把 locate-tab / expand-all / collapse-all 等命令落到对应页面动作。
     if (changes.cmd && changes.cmd.newValue) {
@@ -3990,6 +4303,13 @@ export async function bootShell(root) {
   // 设置已持久化时按钮必须显示为「开」，否则用户会认为开关没生效。
   // 放在此处而非首屏 render 后：同步函数定义在 bootShell 后半段，提前调用会踩 TDZ。
   syncQuickbarToggles();
+  // 2026-12-05 复核（P1-2）：宿主就绪后 toast 一次 cookie→path 迁移告知（取标记在 bootShell 前段）。
+  // migrateSettings 是读时迁移不写库——这里把迁移结果（path + modeMigrated:true）写回 storage，
+  // 否则 storage 永远是旧 cookie，每次开面板都会重复迁移+重复 toast，标记无法持久化。
+  if (ghCookieMigrated) {
+    void store.saveSettings({ ghProxy: { ...settings.ghProxy, modeMigrated: true } });
+    toast("已切换为路径模式：Cookie 模式在 GitHub 页面场景可能被浏览器拦截返回 401");
+  }
   return m;
 }
 

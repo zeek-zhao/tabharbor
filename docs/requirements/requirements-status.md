@@ -604,3 +604,87 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | 性能 | 每次同步两次全量 `JSON.stringify` | `alignLeafOrder` 改按 `absorbed/reordered` 计数判定 changed（本函数只改 parentId 与数组槽位），省掉两次全量序列化；`syncBrowserSnapshot` 的序列化与全树 `validateTree` 留待取样 | 已实现（BDD 全绿） |
 
 证据：`npm test` 589/589（580→589：`features/62` 净 +3、`63` +1、`67` 新增 5）；`npm run test:e2e` PASS（新增真机段：拖出组的散叶经 SW 同步后仍直挂窗口 + 应答通道 + `_autoInserted` 不入库）；constraints/compliance/committer/contrast/format:check 全绿；GitHub CI run 47309021877（`test` + `e2e` 双 job success，提交 `91fa1b8`）。结构限制：容器内「组恒在前、散叶恒在后」，顶层组无法拖到散叶之间（需产品先决定是否允许交错、渲染改合并序列）；整组/跨窗口真机拖拽未自动化，按报告清单手工复核。详见 `docs/2026-12-04_ABSORB_SINGLE_WRITER_EXEC_REPORT.md`。
+
+## 41. 2026-12-04 GitHub 加速集成（来源：ai-tools/proxy/cloudflare-github-proxy/extension）
+
+> 已定口径（用户拍板）：只支持 `*.workers.dev`（不做自定义域名）；`passBackup` 默认关；
+> 集成后下线独立扩展（ai-tools 仓库该目录标 deprecated，不再维护双轨）。
+
+| 编号 | 项 | 落地内容 | 状态 |
+| --- | --- | --- | --- |
+| P0 | 纯函数层 | `src/core/gh-proxy.js`【新增】：`normalizeProxyHost`（只接受 `*.workers.dev`）、`validateProxyKey`（32 位 hex）、`normalizeGhProxyConfig`（字段白名单）、`buildProxyRules`（号段 9101–9105，resourceTypes 不含 websocket）、`authUrlOf`、`proxyStateOf`（off/invalid/unauthorized/error/active）、`toStoredGhProxy` / `sanitizeGhProxyForExport`。零 DOM、零 chrome API、零网络 | 已验证（BDD） |
+| P0 | DNR 薄封装 | `src/core/gh-proxy-dnr.js`【新增】：`applyProxyRules` / `clearProxyRules`（只删 9101–9105）/ `readAppliedRules` / `syncProxyRules` / `hasProxyHosts` / `requestProxyHosts`，全部 try/catch 回传 `{ok,error}` | 已验证（BDD） |
+| P1 | 设置分区 | 设置「备份」分类新增「GitHub 加速」卡片：总开关、代理地址（含恢复默认）、Cookie/路径模式、PROXY_KEY（password）、五通道开关、打开认证页、`passBackup` 开关（默认关）、状态徽标（已生效 N 条 / 未授权 / 配置不完整 / 规则应用失败 + 重新应用）；侧边栏/独立窗/PiP 三端复用同一 DOM 与绑定 | 已实现（BDD 静态契约 + 真机加载） |
+| P2 | 权限 | manifest 仅新增 `declarativeNetRequest`（permissions）与 5 个 host 权限（`optional_host_permissions`：github.com / raw / gist / codeload / `*.workers.dev`）；UI 走 `chrome.permissions.request`，用户拒绝即保存配置但不写规则、状态「未授权」，不影响其它功能 | 已实现（真机：动态规则写入成功，Chrome 仅在授权后执行重定向） |
+| P2 | passBackup | 关闭时规则 `condition.excludedInitiatorDomains` 含本扩展（Token 不经代理）；开启时不含 | 已验证（BDD） |
+| P2 | KEY 不出本机 | 导出三路径（明文 JSON / 加密信封 / Gist 上传）统一经 `settingsForExport` 剔除 `ghProxy.key`；导入经 `normalizeImportedSettings` 白名单收敛、KEY 缺失置空 | 已验证（BDD） |
+| P3 | SW 写规则 | service worker 启动/安装/设置变更时按配置同步规则（signature 去重；失败不抛异常，不影响标签同步与备份） | 已验证（真机 E2E：写入 4 条 / 关闭清空） |
+
+- 红线口径变更：C12 白名单新增 `github.com` / `raw` / `gist` / `codeload` / `*.workers.dev` 五个域，并豁免 `src/core/gh-proxy.js`——**仅限 declarativeNetRequest 重定向规则与 manifest 主机权限字面量，不是代码主动出站**；代码主动出站仍由 C11 限制在原有四个文件内（gh-proxy 不发起任何网络请求）。
+- 待下一版发布说明的两条：① 新权限用途——`declarativeNetRequest` + 5 个 GitHub 域与 Worker 域可选主机权限，仅用于把 5 个 GitHub 域的请求重定向到用户自建 Cloudflare Worker；② 若曾安装独立版 GitHub Proxy Redirector，请先卸载再启用本功能，避免规则叠加导致路径双写。
+- 真机边界（诚实声明）：E2E 验证了规则随配置写入/清空与替换目标正确；重定向后的实际网络行为依赖用户自建 Worker 与 host 授权，不在冒烟范围。
+
+证据：`npm test` 608/608（589→608：`features/68` 新增 19 场景）；`npm run test:e2e` PASS（新增真机段：api/raw/gist/codeload 四通道规则写入 + 关闭清空）；constraints/compliance/committer/contrast/format:check 全绿；GitHub CI run 47322343762（`test` + `e2e` 双 job success，提交 `3884df1`，PR #38）。
+
+## 42. 2026-12-04 GitHub 加速启用失败 · 复核修复（来源：根因定位文档）
+
+| 编号 | 问题 | 修复 | 状态 |
+| --- | --- | --- | --- |
+| P0-1 | UI 启用判定用 `readGhProxyUi`（toStoredGhProxy 投影，无 hostValid）→ hostValid 恒 undefined → 每次开启误报「代理地址非法：undefined」，规则永远写不进 | `applyGhProxyConfig` 改「投影 → 再归一化」：`view = normalizeGhProxyConfig(stored)`，用 `view.hostValid/hostError` 判定与提示 | 已验证（真机） |
+| P0-2 | `excludedInitiatorDomains` 含 `chrome-extension://<id>`（含 `:` `/`，非合法域名）→ updateDynamicRules 整批抛错 | 只保留 `[extensionId]` | 已验证（真机：排除域=[extId]，5 条规则真实写入） |
+| P1-1 | Cookie 模式不校验 KEY，空 KEY 也出规则 → 重定向 401 | `buildProxyRules` 两种模式都要求合法 KEY；`proxyStateOf` 空 KEY → invalid「Cookie 模式需先填写 32 位 PROXY_KEY 并完成认证」；UI 提示不再谎报「已生效」 | 已验证（真机：空 KEY 0 条规则 + 徽标「配置不完整」） |
+| P1-2 | 徽标初次渲染 granted 硬编码 true，开关瞬间闪「已生效 N 条」 | `syncGhProxyFields` 初渲染传 `null`，由异步真实权限/规则数覆盖 | 已实现（真机渲染正确） |
+| P1-3 | `hasProxyHosts` 用一次 `permissions.contains` 校验通配域+精确域（AND 语义），只授通配时误判「未授权」 | 拆分判定：GitHub 五域 AND + （Worker 通配域 OR 精确域）；URL 拼接收敛回 `proxyOriginsOf` | 已验证（BDD 三种授予组合） |
+| P2-1 | host 输入 change 后不重新申请权限 | change 应用后检测权限覆盖，未授予时主动 `permissions.request` 一次并提示 | 已实现（真机路径可走通） |
+| P2-2 | `applyProxyRules` 先删后加失败时号段被清空且不回滚 | 失败后读现状补回缺失旧规则（幂等恢复，回滚失败不掩盖原错误）；错误文案经 messageOf 脱敏（32 位 hex → `***`） | 已验证（BDD：旧规则回写 + KEY 掩码） |
+
+- E2E 取证口径（如实记录）：headless Chromium 无法自动确认 Chrome 原生权限弹窗，真机段在扩展页面上下文把 `permissions.request/contains` 替换为同语义「直接放行」；**declarativeNetRequest 为真实 API**——UI 点击开关 → 9101–9105 真实写入/清空、排除域=[extId]、resourceTypes 无 websocket、Cookie 模式替换目标不含 KEY、空 KEY 徽标「配置不完整」、三端徽标一致。
+- 真 Chromium 重定向后的网络行为仍依赖用户自建 Worker + host 授权（环境限制，未在冒烟范围）。
+- 连带：原存储驱动 E2E 段配置改为合法 KEY（P1-1 修复后空 KEY 正确出 0 条规则）。
+
+证据：`npm test` 614/614（608→614：`features/68` 复核修复 6 场景）；`npm run test:e2e` 本地三次全 PASS（新增 UI 启用路径取证段）；constraints/compliance/committer/contrast/format:check 全绿；GitHub CI run 47326375974（提交 `990bc34`，PR #38）：`test` job success，`e2e` job 前两次失败、第三次重跑 success——两次失败点漂移（①侧边栏窗口树等待 30s 超时、②「容器加号相邻插入」前置缺已绑定真实窗口），均位于本次未改动的依赖真机窗口自动配对的段，判定为 runner 时序 flake（本地 5 次连跑全绿；`tests/e2e-chromium.mjs:762/769` 的 `waitForFunction` 把 options 误传为 arg 属既有笔误，超时实际走默认 30s）。
+
+## 43. 2026-12-04 GitHub 加速 · 方案 B 落地：默认不代理 github 网页 + pageProxy 开关（来源：地址栏被改写复核文档）
+
+> 结论口径：DNR main_frame 重定向必然改写地址栏（机制限制，webRequest 阻塞在 MV3 已移除且被红线禁用）；
+> github.com 的 HTML 被代理会破坏会话 Cookie 作用域 / 同源 fetch / OAuth redirect_uri。
+> 选定方案 B：默认只代理 api/raw/gist/codeload 四个数据通道；保留 github 网页通道但拆出
+> 「页面加速（实验）」独立开关（默认关，开启需知晓地址栏/登录态代价）。
+
+| 项 | 落地内容 | 状态 |
+| --- | --- | --- |
+| 默认值收口 | `DEFAULT_GH_PROXY`：`channels.gh=false`、`mode="path"`（Cookie 模式保留并标注第三方 Cookie 拦截风险）；已有配置不被覆盖（存储值经 `toStoredGhProxy` 归一化，仅新装默认值变化） | 已验证（BDD） |
+| pageProxy 字段 | 新增 boolean（默认 false）：归一化非法值回退 false；落库投影与导出脱敏均保留（非敏感）；`activeChannelsOf` 对 gh 通道增加 pageProxy 闸——pageProxy=false 时 `buildProxyRules` 只出 4 条（9102–9105），无 `^https://github\.com` 规则 | 已验证（BDD + 真机） |
+| 设置页（三端同构） | gh 通道行改名「github 网页（实验 · 会改变地址栏）」+ tooltip；新增「页面加速（实验）」开关行（pageProxy 关 → gh 通道灰显不可开）；路径模式标注（推荐）；Cookie 模式补「浏览器第三方 Cookie 策略可能拦截，导致部分资源 401」 | 已验证（真机 DOM） |
+| 提示 | 开关打开成功且规则数 > 0 时 toast 追加「已打开的 GitHub 标签需刷新后生效」；pageProxy+gh 同时生效时徽标旁追加 warn 角标「页面加速中 · 地址栏为代理域名」 | 已验证（真机） |
+| 红线 | 未引入 webRequest / cookies / all_urls / content_scripts；未申请自定义域名；未改 Worker 代码 | 已验证（constraints 全绿） |
+
+- 真机取证（`tests/e2e-chromium.mjs` 方案 B 段）：headless 无法自动确认 Chrome 原生权限弹窗，且 **DNR redirect 需真实授予的 host 权限才在网络层生效**——取证段使用 `src/` 测试副本（仅把 6 个可选主机权限提升为 `host_permissions`，load-unpacked 安装即授予），permissions / declarativeNetRequest API 全程真实无 stub。断言输出：默认态 gh/pageProxy off + 路径模式选中；开启 + KEY 后 `getDynamicRules()` **恰 4 条（9102–9105，无 github.com 规则）**；**打开 https://github.com/zeek-zhao/tabharbor 地址栏保持 github.com 不变（核心证据）**；raw 文件 main_frame 落点 `cloudflare-github-proxy.zeek-zhao.workers.dev/raw/`（真实 Worker，HTTP 可达）；对照组手动开 pageProxy + gh → 5 条（9101–9105）且 github.com 地址栏改写为代理域（证明确为机制限制）；关闭总开关 → 9101–9105 全清空；侧边栏/独立窗徽标一致。
+- Worker 侧待办（另一仓库 ai-tools，本次未动）：① Cookie 属性（GitHub 页面子资源请求属第三方上下文，可能不带 Cookie → 401）；② 对 raw/codeload 通道响应建议加 `Referrer-Policy: no-referrer`（路径模式 KEY 会经 Referer 外泄给第三方页面）。
+- 残余已知限制（知情保留）：路径模式 KEY 进 URL（历史记录/Referer/Worker 访问日志，设置页已披露）；开启加速后已打开的 GitHub 标签需手动刷新；pageProxy 开启期间 GitHub 网页登录态可能失效（已用角标与 toast 提示）。
+
+证据：`npm test` 620/620（614→620：方案 B 新增 6 场景并适配既有 5 条规则断言场景）；`npm run test:e2e` PASS（重写 UI 取证段）；constraints/compliance/committer/contrast/format:check 全绿。
+
+## 44. 2026-12-05 发布前复核收口 + v0.5.0 发版（来源：《TabHarbor 发布前复核与 v0.5.0 发布策略》）
+
+> 基线 `refactor/backup-three-categories` @ `f36eeee`；先修 10 项已知问题（P1×3 + P2×2 + P3×5），
+> 再定版本 0.5.0、出 annotated tag。合并路径：分支领先 main 5 提交、main 多 1 docs 提交（已分叉），
+> 先 `git merge --no-ff origin/main` 合回 docs 提交，PR 以 merge commit 合入 main。
+
+| 项 | 落地内容 | 状态 |
+| --- | --- | --- |
+| P1-1 单一写者 | UI `applyGhProxyConfig` 不再直接 `syncProxyRules`，改为落库后 `chrome.runtime.sendMessage({type:"ghProxy:sync"})` 让 SW 统一写并回传 `{applied,error}`；SW 增 `ghProxy:sync` handler（force 重读最新配置）；signature 剔除 lastError 结果字段；无消息通道时降级本地直写。消除快速连点「storage=新配置、规则=旧配置」且 signature 锁死不自愈 | 已验证（BDD 静态契约 + 真机连点 5 次） |
+| P1-2 cookie→path 迁移 | `migrateSettings` 内读原始 ghProxy：cookie 且未迁移 → path + `modeMigrated:true`；UI 检测迁移标记 toast 一次并写回 storage 持久化（读时迁移不写库会重复迁移）；显式选回 cookie 不再覆盖。`modeMigrated` 入落库投影与导出（非敏感） | 已验证（BDD + 真机老配置重开面板） |
+| P1-3 页面加速联动 | 新增纯函数 `linkPageProxyChannels`：pageProxy 置 true 且 gh 通道关 → 一并开 gh（toast「已同时开启 github 网页通道」）；置 false 不改 channels.gh 存储值 | 已验证（BDD + 真机） |
+| P2-1 gh 开关渲染 | `syncGhProxyFields` 中 pageProxy !== true 时 gh 开关强制渲染 off（不再「亮着却被 dim 拦住」），保留 dim 视觉与 toast | 已验证（BDD 静态契约 + 真机） |
+| P2-2 权限最小化 | `proxyOriginsOf` 按 `activeChannelsOf` 过滤：pageProxy 关时 github.com 域不申请；`hasProxyHosts` 同步按生效通道 AND + （Worker 通配/精确 OR）判定；页面加速开启时补申请 github.com 权限 | 已验证（BDD + 真机 `permissions.getAll`） |
+| P3-1 导入白名单 | `normalizeImportedSettings` 顶层按 `Object.keys(DEFAULT_SETTINGS)` 过滤，未知顶层键丢弃（ghProxy 仍走 `toStoredGhProxy`） | 已验证（BDD） |
+| P3-2 权限变更刷新 | SW 监听 `chrome.permissions.onAdded/onRemoved`，强制重建规则并写 `ghProxyPermTick`，UI 订阅后重算徽标 | 已实现（真机 API 路径） |
+| P3-3 最低 Chrome 版本 | manifest 新增 `minimum_chrome_version: 101`（DNR `excludedInitiatorDomains` 依赖下限），依据记入 AGENTS §6 | 已验证（BDD） |
+| P3-4 空 KEY 导入 | 导入时 ghProxy.key 为空则强制 `enabled:false`，避免「开关亮着却配置不完整」 | 已验证（BDD） |
+| P3-5 release 版本校验 | release.yml 增「tag 去 v == manifest.version」校验，不一致直接 fail；必须在 tag 前合入 | 已验证（BDD 静态契约） |
+
+- 真机七步取证（`tests/e2e-chromium.mjs` 方案 B 段扩展，permissions / DNR API 全程真实无 stub）：① 老配置（cookie / gh:true / pageProxy 缺省）写入 storage → 重开面板：UI 展示 path、有迁移 toast、gh 开关 off、徽标不谎报 5 条、storage 回写 path+modeMigrated；② 默认态 gh/pageProxy off + path 选中，开启 + KEY 后恰 4 条（9102–9105，无 github.com）；③ github.com 地址栏保持不变、raw main_frame 落点 workers.dev/raw/；④ 对照组开 pageProxy + gh → 5 条且地址栏改写（机制对照）；⑤ 快速连点总开关 5 次 → `getDynamicRules()` 与 storage 配置一致（最终 4 条 = storage 期望 4 条）；⑥ 关闭总开关 → 9101–9105 全清空；⑦ 三端徽标一致。
+- 已知限制（写入 Release Notes）：默认不代理 github 网页；页面加速改地址栏 + 登录态风险；路径模式 KEY 进 URL；git clone 不加速需自配 url.insteadOf；已开标签需手动刷新；E2E 基于权限提升副本；大面积异常时关总开关即止血。
+
+证据：`npm test` **633/633**（620→633，`features/69_2026_12_05_release_gates.feature` +13）；`npm run test:e2e` PASS（新增 P1-2 迁移、P1-1 连点两段真机取证）；constraints/compliance/committer/contrast/format:check 全绿；`git diff --check` 干净。版本落点 5 处（package.json / package-lock.json / manifest.json / docs/release/v0.5.0.md / AGENTS§6+README）统一 0.5.0。

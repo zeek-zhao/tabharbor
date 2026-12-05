@@ -1101,3 +1101,57 @@ body {
     background: var(--accent-bg);
   }
 }
+
+/* 2026-12-04 GitHub 加速（DNR 重定向）设置分区：
+   通道开关网格 + 状态徽标 + 错误行。全部沿用既有 token（fg1/fg2/bg2/bg3/line1/line2/ok/warn），
+   深浅主题由变量切换，对比度门禁按同一组 token 计算。 */
+.ghproxy-channels {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+  margin: 6px 0 8px;
+}
+.ghproxy-ch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--fg2);
+}
+.ghproxy-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.ghproxy-badge {
+  font-size: 11px;
+  line-height: 1.6;
+  padding: 1px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--line2);
+  color: var(--fg2);
+  background: var(--bg3);
+}
+.ghproxy-badge.on {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+.ghproxy-badge.warn {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+.ghproxy-error {
+  font-size: 11px;
+  color: var(--warn);
+  margin: 6px 0 0;
+}
+
+/* 2026-12-04 复核新增：页面加速（pageProxy）关闭时 github 网页通道灰显 */
+.ghproxy-ch.dim {
+  opacity: 0.45;
+}
+.ghproxy-ch.dim .switch {
+  pointer-events: none;
+}

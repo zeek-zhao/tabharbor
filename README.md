@@ -6,7 +6,7 @@ Chrome MV3 标签管理扩展：把「真实浏览器窗口 → 分组（可嵌�
 
 ## 当前版本
 
-**v0.4.0**（manifest `0.4.0`），tag `v0.4.0`，`main` 已包含；历史基线：`v0.1.0`、`v0.2.0`、`v0.3.0`。
+**v0.5.0**（manifest `0.5.0`），tag `v0.5.0`：GitHub 加速（DNR 重定向 9101–9105，默认不代理 github 网页、默认路径模式）+ 发布前收口（单一写者 / cookie→path 迁移 / 权限最小化）。历史基线：`v0.1.0`、`v0.2.0`、`v0.3.0`、`v0.4.0`。
 
 0.3 相对 v0.2.0 的主要能力：
 
@@ -45,6 +45,7 @@ Chrome MV3 标签管理扩展：把「真实浏览器窗口 → 分组（可嵌�
 | [docs/requirements/requirements-status.md](docs/requirements/requirements-status.md) | **当前功能状态台账**（唯一需求状态源）：功能 → 源码 → 验收 → 状态 → 测试 → 已知限制 |
 | [docs/architecture/module-map.md](docs/architecture/module-map.md)                   | 架构模块地图、数据流、存储键、权限、宿主模型                                        |
 | [docs/testing/test-matrix.md](docs/testing/test-matrix.md)                           | BDD / E2E / 门禁矩阵与证据口径                                                      |
+| [docs/release/v0.5.0.md](docs/release/v0.5.0.md)                                     | v0.5.0 正式版变更、已知限制、验收证据、遗留待办                                     |
 | [docs/release/v0.4.0.md](docs/release/v0.4.0.md)                                     | v0.4.0 正式版变更、已知限制、验收证据、遗留待办                                     |
 | [docs/release/v0.3.0.md](docs/release/v0.3.0.md)                                     | v0.3.0 正式版变更、已知限制、验收证据、遗留待办                                     |
 | [docs/object-model.md](docs/object-model.md)                                         | 窗口 / 分组 / 标签定义、类型判定、拖拽互转与身份规则                                |

@@ -54,11 +54,14 @@ const RULES = [
     id: "C12",
     // 出站白名单：GitHub 备份、Open-Meteo（天气）、Wallhaven / Nekos.best（在线壁纸图源）、
     // music.163.com（仅 manifest 可选主机权限条目；源码内仍用常量拼接、不落协议字面量）。
+    // 2026-12-04 GitHub 加速集成：github.com / raw / gist / codeload / *.workers.dev 五个域
+    // 仅作为 declarativeNetRequest 重定向规则的匹配域与 manifest 可选主机权限出现——
+    // 重定向是浏览器网络层改写，不是代码主动出站；代码主动出站仍由 C11 限制在四个文件内。
     // manifest.json 的可选主机权限字符串由此豁免。
     // 远程壁纸/外链音乐均为用户运行时输入的 URL，不落源码字面量，仍被本规则禁止硬编码。
-    re: /https?:\/\/(?!api\.github\.com|api\.open-meteo\.com|geocoding-api\.open-meteo\.com|wallhaven\.cc|w\.wallhaven\.cc|nekos\.best|music\.163\.com)/g,
-    desc: "源码出站 URL 白名单：GitHub 备份 + Open-Meteo 天气 + 在线壁纸图源 + 网易云可选主机权限",
-    allowFiles: ["src/core/import-export.js"],
+    re: /https?:\/\/(?!api\.github\.com|api\.open-meteo\.com|geocoding-api\.open-meteo\.com|wallhaven\.cc|w\.wallhaven\.cc|nekos\.best|music\.163\.com|github\.com|raw\.githubusercontent\.com|gist\.githubusercontent\.com|codeload\.github\.com|(?:\*\.)?(?:[\w-]+\.)?workers\.dev)/g,
+    desc: "源码出站 URL 白名单：GitHub 备份 + Open-Meteo 天气 + 在线壁纸图源 + 网易云可选主机权限 + GitHub 加速重定向域",
+    allowFiles: ["src/core/import-export.js", "src/core/gh-proxy.js"],
   },
 ];
 
