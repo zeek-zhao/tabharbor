@@ -277,19 +277,17 @@ export function buildProxyRules(raw, opts = {}) {
   });
 }
 
-// 2026-12-05 复核（P1-2）：迁移提示的一次性信号（模块级，不入库、不导出、不写日志）。
-// migrateSettings 判定发生 cookie→path 迁移时置位；UI 启动时取走并 toast 一次。
-let cookieMigrationNotice = false;
-/** 标记本轮发生了 cookie→path 迁移（由 repository.migrateSettings 调用）。 */
-export function markCookieMigration() {
-  cookieMigrationNotice = true;
-}
-/** 取走并清除迁移提示标记（UI 启动读取一次）。 */
-export function takeCookieMigrationNotice() {
-  const had = cookieMigrationNotice;
-  cookieMigrationNotice = false;
-  return had;
-}
+// 2026-12-05 v0.5.1 复核（P2）：迁移提示的一次性信号**不再用模块级变量**。
+// MV3 下 service worker 与界面页各持一份模块实例，migrateSettings 通常在 SW 启动时先跑，
+// 标记置在 SW 内存，UI 取到的永远是 false —— 迁移生效但提示丢失。
+// 现改为 storage.local 独立 key（ghProxyMigrationNotice）持久化：由 readAll 检测迁移时写入，
+// UI 启动读取后 toast 并 remove（见 repository.js / shell.js）。本模块只保留迁移判定常量。
+
+/** 迁移提示在 storage.local 中的独立 key（一次性，UI 读到后删除）。 */
+export const GH_MIGRATION_NOTICE_KEY = "ghProxyMigrationNotice";
+/** 迁移提示文案：说明为何从 Cookie 切到路径模式。 */
+export const GH_MIGRATION_TOAST =
+  "已切换为路径模式：Cookie 模式在 GitHub 页面场景可能被浏览器拦截返回 401";
 
 /** Cookie 模式的认证页地址；路径模式无需认证返回 null。 */
 export function authUrlOf(raw) {
@@ -355,4 +353,70 @@ export function proxyStateOf(raw, granted, extra = {}) {
 /** 是否需要向用户提示「先卸载独立扩展」（规则叠加会导致路径双写）。 */
 export function needsLegacyUninstallHint(state) {
   return state === "active";
+}
+
+/**
+ * 2026-12-05 v0.5.1（P2）：判定原始配置是否构成「未迁移的存量 Cookie 模式」。
+ * 与 repository.migrateSettings 的迁移条件保持一致，抽成纯函数供仓储层写入持久化提示 key，
+ * 避免迁移判定分散两处而漂移。
+ */
+export function didCookieMigration(rawSettings) {
+  const raw = rawSettings && rawSettings.ghProxy;
+  return !!(raw && typeof raw === "object" && raw.mode === "cookie" && raw.modeMigrated !== true);
+}
+
+/**
+ * 2026-12-05 v0.5.1（P1 回归修复）：根据**新配置**与 SW 回传结果生成 toast 文案与最终落库配置。
+ * 纯函数——UI 传入「已落库的新配置」+「SW 用新配置同步后的回传」，杜绝用旧配置算文案。
+ * 关键：applied 来自 SW 以新配置同步的真实结果；enabled:false 明确报「已关闭」而非「已生效」。
+ */
+export function ghApplyOutcome(cfg, res) {
+  const ok = !!(res && res.ok !== false);
+  const applied = ok && Number.isFinite(res.applied) ? res.applied : 0;
+  const finalCfg = { ...cfg, lastError: ok ? "" : res.error || "规则写入失败" };
+  let text;
+  if (!ok) {
+    text = "规则应用失败：" + (res.error || "未知错误");
+  } else if (cfg.enabled) {
+    text =
+      applied > 0
+        ? `GitHub 加速已生效（${applied} 条规则）；已打开的 GitHub 标签需刷新后生效`
+        : "配置不完整，暂无规则写入（详见状态提示）";
+  } else {
+    text = "GitHub 加速已关闭";
+  }
+  return { ok, applied, text, finalCfg };
+}
+
+/**
+ * 2026-12-05 v0.5.1（P3）：从 DOM 读回通道时，对「因闸门灰显而非用户主动关闭」的通道
+ * 沿用存储里的偏好值，避免用户改其它设置（如 api 通道）时把 channels.gh=true 覆盖成 false。
+ * @param {object} baseChannels 存储里的通道偏好
+ * @param {object} domChannels 从 DOM 读到的通道状态
+ * @param {string[]} gatedKeys 当前被闸门灰显、DOM 值不可信的通道 key（pageProxy 关闭时为 ['gh']）
+ */
+export function mergeChannelPreferences(baseChannels, domChannels, gatedKeys) {
+  const merged = { ...baseChannels, ...domChannels };
+  for (const key of gatedKeys || []) {
+    if (baseChannels[key] === true) merged[key] = true;
+  }
+  return merged;
+}
+
+/**
+ * 2026-12-05 v0.5.1（P1 回归修复）：配置应用编排的可注入协调器。
+ * 固定顺序「静默落库新配置 → 让 SW 以新配置同步 → 用新配置+回传生成文案 → 回写并提示」。
+ * save/sync 由调用方注入（UI 传 saveSettingsPatch / syncRulesViaSw；BDD 传 spy），
+ * 便于行为断言调用顺序与「SW 读到的就是已落库的新配置」，而非脆弱的字符串检查。
+ * @param {object} cfg 联动后的新配置
+ * @param {{save:Function, sync:Function, outcomeOf?:Function}} deps
+ */
+export async function runGhProxyApply(cfg, deps) {
+  const { save, sync, outcomeOf = ghApplyOutcome } = deps;
+  const clean = { ...cfg, lastError: "" };
+  await save(clean); // ① 静默落库先行——SW 的 loadAll 必须读到新配置
+  const res = await sync(clean); // ② SW 以新配置同步，回传真实 applied/error
+  const outcome = outcomeOf(clean, res); // ③ 文案基于新配置（不含旧 applied 误报）
+  const saved = await save(outcome.finalCfg, outcome.text); // ④ 回写 lastError + 提示
+  return { res, outcome, saved };
 }

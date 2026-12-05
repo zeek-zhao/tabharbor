@@ -688,3 +688,18 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 - 已知限制（写入 Release Notes）：默认不代理 github 网页；页面加速改地址栏 + 登录态风险；路径模式 KEY 进 URL；git clone 不加速需自配 url.insteadOf；已开标签需手动刷新；E2E 基于权限提升副本；大面积异常时关总开关即止血。
 
 证据：`npm test` **633/633**（620→633，`features/69_2026_12_05_release_gates.feature` +13）；`npm run test:e2e` PASS（新增 P1-2 迁移、P1-1 连点两段真机取证）；constraints/compliance/committer/contrast/format:check 全绿；`git diff --check` 干净。版本落点 5 处（package.json / package-lock.json / manifest.json / docs/release/v0.5.0.md / AGENTS§6+README）统一 0.5.0。
+
+## 45. 2026-12-05 v0.5.1 补丁——提示层与状态层一致性（来源：《TabHarbor v0.5.0 交付复核与 0.5.1 提示词》）
+
+> 基线 `v0.5.0`（tag → `5e07000`）。复核结论：十项收口九项成立，P1 单一写者「方向对、顺序错」回归；另两处 P2/P3。出补丁版，不回滚、不移动 v0.5.0 tag。
+
+| 项 | 落地内容 | 状态 |
+| --- | --- | --- |
+| P1 落库顺序回归 | `runGhProxyApply` 纯协调器固定「静默落库新配置→SW 以新配置同步→ghApplyOutcome(新配置,回传) 文案→回写并提示」；SW `ghProxy:sync` 成功同步后清 `lastError`（不进 signature）；修复开启误报「配置不完整」/关闭误报「已生效」 | 已验证（BDD 行为断言 + E2E toast 文本） |
+| P1 并发加固 | UI apply 串行队列：落库先行后快速连点不再「storage=新、规则=旧」乱序 | 已验证（真机连点 5 次规则=storage） |
+| P2 迁移提示跨上下文 | 弃用模块级 `cookieMigrationNotice`（MV3 双实例不共享），改 `storage.local` key `ghProxyMigrationNotice`：`readAll` 只置 key、UI `takeMigrationNotice` 读后清除并 toast、走正规 `saveSettings` 写回迁移结果 | 已验证（BDD 一次性判定 + 真机迁移） |
+| P3 通道偏好覆盖 | `mergeChannelPreferences` 纯函数：pageProxy 关闭时灰显的 gh 通道沿用 `base.channels.gh=true`，避免改其它设置被覆盖 | 已验证（BDD 行为断言） |
+| 测试口径 | E2E 增加开启/关闭 toast 文本断言；新增 features/70 六场景均为行为断言（非字符串断言） | 已验证 |
+
+- 关键教训：v0.5.0 的 P1-1 BDD 是静态字符串断言（`sw.includes(...)`）、E2E 只断言徽标，均未覆盖「调用顺序」与「toast 文案」，故漏掉本次回归。v0.5.1 起对编排顺序用可注入 spy 的行为断言。
+- 证据：`npm test` **639/639**（633→639，`features/70_2026_12_05_v051_sync_order.feature` +6）；`npm run test:e2e` PASS（新增 toast 断言、连点收敛）；constraints/compliance/committer/contrast/format:check 全绿；`git diff --check` 干净。版本三处（package.json / package-lock.json / manifest.json）统一 0.5.1；`docs/release/v0.5.1.md` 已建，README/AGENTS 版本状态已更新。

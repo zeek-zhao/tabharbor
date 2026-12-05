@@ -87,7 +87,15 @@ async function syncProxyRulesFromSettings(chromeApi, { force = false } = {}) {
   if (!force && signature === lastProxySignature)
     return { ok: true, skipped: true, applied: activeChannelsOf(cfg).length };
   const result = await syncProxyRules(cfg, chromeApi, { extensionId });
-  if (result.ok) lastProxySignature = signature;
+  if (result.ok) {
+    lastProxySignature = signature;
+    // 2026-12-05 v0.5.1（P1）：成功同步后清空历史 lastError，避免旧错误长期挂在设置里
+    // （失败回写的 lastError 在下次成功时须自愈）。signature 已排除 lastError，
+    // 故此写回触发的 onChanged 会因签名命中而跳过，不会死循环。
+    if (cfg.lastError) {
+      await saveSettings({ ghProxy: { ...cfg, lastError: "" } }, chromeApi);
+    }
+  }
   return result;
 }
 
