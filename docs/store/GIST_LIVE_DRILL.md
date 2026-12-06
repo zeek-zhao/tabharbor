@@ -1,12 +1,10 @@
 # GitHub Gist 真实线上演练方案（v0.5.x 遗留项）
 
-> 状态：**待专用 Token，尚未执行**（2026-12-05）。
-> 阻塞原因：仓库推送用的 PAT（`github_pat_`，2026-12-23 过期）对 `POST /gists` 返回
-> `403 Resource not accessible by personal access token`——有 gist 读权限、无写权限。
-> 发布说明要求「专用最小权限 Token」，故不借用仓库 PAT、不扩大其权限范围。
-> 本文件给出凭证到位后可直接执行的脚本化演练：用扩展**真实的** `sealSnapshot` /
-> `restoreSealedSnapshot` / `uploadGist` / `restoreFromGist` 走真实 GitHub API，端到端验证，
-> 结束即删除测试 Gist。全程 Token 只从环境变量读取，不落盘、不入日志、不进 git。
+> 状态：**已执行，8/8 PASS**（2026-12-06）。
+> 早期阻塞（仓库推送用 fine-grained PAT 无 gist 写权限，POST 返回 403）已由用户提供
+> 含 `gist` scope 的专用凭证解除。演练用扩展**真实的** `sealSnapshot` /
+> `restoreSealedSnapshot` / `runAutoBackup` / `uploadGist` / `restoreFromGist` 走真实 GitHub API，
+> 端到端验证，结束即删除全部测试 Gist。全程 Token 只从环境变量读取，不落盘、不入日志、不进 git。
 
 ## 1. 所需凭证
 
@@ -92,6 +90,31 @@ try {
 - 演练输出只打印 PASS/FAIL 与 Gist ID 前缀，不打印 Token、不打印明文解密内容；
 - 演练结论写入 `docs/store/` 或 `evidence/store/` 时，只记录验证项与结果，不含任何凭证。
 
-## 6. 演练结论记录位
+## 6. 演练结论（2026-12-06 实跑）
 
-> 待执行后填写：执行时间、Token 权限、V1–V8 结果、测试 Gist 是否已删除、证据文件。
+| 项 | 结果 |
+| --- | --- |
+| 执行时间 | 2026-12-06 |
+| 凭证 | 用户提供，含 `gist` scope（仅本次内存/env 使用，未落盘/未入日志/未进 git） |
+| 身份 | `GET /user` → `zeek-zhao`（与预期一致） |
+| 测试 Gist | 轮 A（新口径）1 个 + 轮 B（旧口径兼容）1 个，均 `public=false`、描述含 `DELETE ME` |
+
+验证矩阵实跑结果：
+
+| 步骤 | 结果 | 说明 |
+| --- | --- | --- |
+| V1 | PASS | `fetchGitHubLogin` 真实取到 login |
+| V2/V3 | PASS | 新口径 `runAutoBackup`：login+盐派生 → 加密 → POST 私有 Gist；盐复用未重生成 |
+| V4/V5 | PASS | GET + login+盐解密，窗口/分组/标签数一致；**快照 settings 的 ghToken 为空**（验证 v0.5.2 脱敏口径真实生效） |
+| V6 | PASS | PATCH 更新，`gistId` 不变；以白名单字段 `theme` 作为更新标记 |
+| V7 | PASS | 再次 GET 解密得到更新后内容（`theme=light`） |
+| V3b/V5b | PASS | 旧口径（纯 login 加密的 Gist）用 `restoreFromGist` 回退 `legacy-login` 路径解密成功，验证 v0.5.2 向后兼容 |
+| V8 | PASS | 两个测试 Gist 均 DELETE 返回 204；复查用户 gist 列表无演练残留 |
+
+**汇总：8 PASS / 0 FAIL。**
+
+附带确认的产品行为（非缺陷）：恢复时 `normalizeImportedSettings` 按 `DEFAULT_SETTINGS` 白名单收敛，
+演练脚本自定义的未知字段 `drillMarker` 被正确丢弃——这正是导入白名单安全口径的预期表现；
+因此改用白名单字段 `theme` 验证 PATCH 更新链路。
+
+产物：演练脚本为临时脚本（artifact 目录，跑完即删，不含 Token、不入库）；本文件仅记录验证项与结果，无凭证、无明文快照内容。
