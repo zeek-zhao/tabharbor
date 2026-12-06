@@ -6,7 +6,13 @@
 
 import * as repo from "./repository.js";
 
-export { MODEL_KEYS, ALL_KEYS, DEFAULT_SETTINGS, migrateSettings } from "./repository.js";
+export {
+  MODEL_KEYS,
+  ALL_KEYS,
+  DEFAULT_SETTINGS,
+  migrateSettings,
+  resetSettingsKeepCredentials,
+} from "./repository.js";
 // 2026-11-29 复核 A3：写入失败的可感知通道（明确结果 + 错误订阅 + 显式冲刷）也一并导出，
 // UI 与 BDD 走 store 单一入口，无需直接依赖仓储模块。
 export {

@@ -85,6 +85,22 @@ export const DEFAULT_SETTINGS = {
 };
 
 /**
+ * v0.6.0 §3（P2）：恢复默认设置——把可配置项重置为出厂默认，但保留凭证与用户数据。
+ * 保留白名单：Token / Gist 标识 / 盐 / 引导态 / 主页配置（用户站点与壁纸）。
+ * 不保留：主题、打开方式、复制格式、备份目标、快捷键映射、GitHub 加速配置等可改乱的项。
+ * 返回全新对象，不修改入参；走 migrateSettings 以复用版本标记与 ghProxy 归一化。
+ */
+export const RESET_KEEP_KEYS = ["ghToken", "ghBackupSalt", "ghGistId", "onboarded", "homepage"];
+export function resetSettingsKeepCredentials(current) {
+  const src = current && typeof current === "object" ? current : {};
+  const fresh = migrateSettings({});
+  for (const key of RESET_KEEP_KEYS) {
+    if (key in src) fresh[key] = src[key];
+  }
+  return fresh;
+}
+
+/**
  * 设置层迁移（P0，2026-11-25）：non-destructive，loadAll 纯读不写库。
  * - 旧持久化 homepage（版本落后）走 migrateHomeConfig：保留用户站点/自定义引擎/壁纸，
  *   追加缺失的内置默认站点，失效引擎回退必应，隐藏站点不重复加回；

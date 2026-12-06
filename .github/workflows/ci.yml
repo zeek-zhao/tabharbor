@@ -40,6 +40,9 @@ jobs:
       - name: 两宿主 HTML 功能分区同步
         run: npm run check:host-sync
 
+      - name: BDD 测试质量门禁
+        run: npm run check:bdd-quality
+
       - name: 开源合规检查（LICENSE + 敏感信息扫描）
         run: npm run compliance
 

@@ -278,6 +278,7 @@
       <div id="spBody" class="sp-body"></div>
       <div id="footer" class="footer">
         <span id="stats" class="stats"></span>
+        <span id="footerVersion" class="ver" title="扩展版本"></span>
         <span class="footer-actions"
           ><button id="btnKeys" class="fbtn" data-label="快捷键表" title="快捷键表">
             <svg
@@ -335,6 +336,7 @@
             <button class="cat-tab active" data-cat="appearance" type="button">外观</button>
             <button class="cat-tab" data-cat="keymap" type="button">快捷键</button>
             <button class="cat-tab" data-cat="backup" type="button">备份</button>
+            <button class="cat-tab" data-cat="ghproxy" type="button">GitHub 加速</button>
             <button class="cat-tab" data-cat="copy" type="button">复制</button>
           </div>
           <div class="cat-panel" data-panel="appearance">
@@ -589,6 +591,23 @@
                 >
               </div>
             </div>
+            <div class="sec-title" style="margin-top: 18px">通用导入</div>
+            <div class="plain-block">
+              <div class="opt-row">
+                <div>
+                  <div class="t">导入数据（自动识别）</div>
+                  <div class="d">
+                    放入文件后按内容识别 JSON 快照 / HTML 书签 / 主页配置 / 加密备份，无需选格式
+                  </div>
+                </div>
+                <span class="ops"
+                  ><button class="mini-btn" data-import="auto" type="button">导入数据</button></span
+                >
+              </div>
+            </div>
+            <input id="importFile" type="file" hidden accept=".json,.html,.htm,.tbh" />
+          </div>
+          <div class="cat-panel" data-panel="ghproxy" hidden>
             <div class="sec-title" style="margin-top: 18px">GitHub 加速（可选）</div>
             <div class="backup-card">
               <div class="switch-row">
@@ -707,21 +726,6 @@
                 </p>
               </div>
             </div>
-            <div class="sec-title" style="margin-top: 18px">通用导入</div>
-            <div class="plain-block">
-              <div class="opt-row">
-                <div>
-                  <div class="t">导入数据（自动识别）</div>
-                  <div class="d">
-                    放入文件后按内容识别 JSON 快照 / HTML 书签 / 主页配置 / 加密备份，无需选格式
-                  </div>
-                </div>
-                <span class="ops"
-                  ><button class="mini-btn" data-import="auto" type="button">导入数据</button></span
-                >
-              </div>
-            </div>
-            <input id="importFile" type="file" hidden accept=".json,.html,.htm,.tbh" />
           </div>
           <div class="cat-panel" data-panel="copy" hidden>
             <div class="sec-title">复制内容（默认）</div>
@@ -748,6 +752,14 @@
                 <div class="d">标题与 URL 分行排列</div>
               </div>
             </div>
+          </div>
+          <div class="settings-reset" style="margin-top: 18px; border-top: 1px solid var(--bd); padding-top: 14px">
+            <div class="sec-title">恢复默认设置</div>
+            <div class="d" style="margin: 6px 0 10px">
+              将主题、打开方式、复制格式、备份目标、快捷键与 GitHub 加速配置恢复为出厂默认；保留
+              GitHub Token、Gist 标识、盐与主页数据。
+            </div>
+            <button class="mini-btn danger" id="btnResetDefaults" type="button">恢复默认设置</button>
           </div>
           <p id="dataStatus" role="status" aria-live="polite"></p>
         </div>
