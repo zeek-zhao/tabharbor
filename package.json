@@ -11,6 +11,7 @@
     "test:perf-visual": "node tests/perf-visual-audit.mjs",
     "test:acceptance": "node tests/acceptance-audit.mjs",
     "constraints": "node tools/check-constraints.mjs",
+    "check:host-sync": "node tools/check-host-html-sync.mjs",
     "compliance": "node tools/check-compliance.mjs",
     "committer": "node tools/check-committer.mjs",
     "contrast": "node tools/contrast-check.mjs src/assets/m2.css",

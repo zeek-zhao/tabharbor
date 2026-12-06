@@ -36,6 +36,7 @@ jobs:
       - name: 发布前全量门禁
         run: |
           npm run constraints
+          npm run check:host-sync
           npm run compliance
           npm run format:check
           npm run committer

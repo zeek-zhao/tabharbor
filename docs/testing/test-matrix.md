@@ -75,13 +75,13 @@
 
 - `08_menu`：runtime BDD 直接执行树渲染器，验证无 opened 后代时 `close-all` 节点不生成、存在时窗口与两级祖先分组均显示，局部渲染继承打开计数。
 - `33_external_music`：曲目 URL 规范化/持久化恢复，播放器模式变化不改 URL；媒体 error code 与播放策略错误提示源码契约。该层没有验证任何第三方音源可播放。
-- `tests/perf-visual-audit.mjs --fold-only`：真实 HeadlessChrome 159 MV3 扩展，100/500/1000 合成叶子，单窗口整树 collapse/expand 10 次（每档 5 次收起、5 次展开）。合成标签由 `perf_t*` ID 在 storage 与 DOM 精确核验；保留并合并真实环境标签模型，背景叶子单列，不改浏览器同步行为。每档 1 个环境叶子，实际总树叶 101/501/1001。收起保持 click→2 rAF 口径；展开自 2026-12-01 分块实施起改为「首帧（click→2 rAF）+ 完成（目标子树叶数达契约）」双指标。2026-12-01 实施后同批主壳结果：100 档收起 31.4/32.9ms、展开首帧 32.5/32.7、完成 32.5/32.7（≤300 阈值内同步路径不变）；500 档整树 11.50ms/7910 DOM、收起 25.5/25.8、首帧 33.7/34.1、完成 189.1/195.5；1000 档整树 28.30ms/15410 DOM、收起 22.1/25.4、首帧 34.4/34.9、完成 192.9/203。PiP 同批：500 档首帧 34.8/35.3、完成 173.3/190.9；1000 档首帧 34.8/43.2、完成 174.4/224.8。`after.leaves` 表示合成与环境叶子总数，并分别记录 `syntheticLeaves`、`ambientLeaves`、`totalLeaves`。历史对照：分块实施前同口径批次 1000 档主壳展开（整段）p50/p95 为 64.3/79.5ms（另有 164.4/186.8ms 批次），PiP 为 83.6/95.4ms。批次间波动明显，单机小样本按区间表述，不代表真实用户体验；方案与实施记录见 `docs/2026-12-01_EXPAND_PERF_PLAN.md`。
+- `tests/perf-visual-audit.mjs --fold-only`：真实 HeadlessChrome 159 MV3 扩展，100/500/1000 合成叶子，单窗口整树 collapse/expand 10 次（每档 5 次收起、5 次展开）。合成标签由 `perf_t*` ID 在 storage 与 DOM 精确核验；保留并合并真实环境标签模型，背景叶子单列，不改浏览器同步行为。每档 1 个环境叶子，实际总树叶 101/501/1001。收起保持 click→2 rAF 口径；展开自 2026-12-01 分块实施起改为「首帧（click→2 rAF）+ 完成（目标子树叶数达契约）」双指标。2026-12-01 实施后同批主壳结果：100 档收起 31.4/32.9ms、展开首帧 32.5/32.7、完成 32.5/32.7（≤300 阈值内同步路径不变）；500 档整树 11.50ms/7910 DOM、收起 25.5/25.8、首帧 33.7/34.1、完成 189.1/195.5；1000 档整树 28.30ms/15410 DOM、收起 22.1/25.4、首帧 34.4/34.9、完成 192.9/203。PiP 同批：500 档首帧 34.8/35.3、完成 173.3/190.9；1000 档首帧 34.8/43.2、完成 174.4/224.8。`after.leaves` 表示合成与环境叶子总数，并分别记录 `syntheticLeaves`、`ambientLeaves`、`totalLeaves`。历史对照：分块实施前同口径批次 1000 档主壳展开（整段）p50/p95 为 64.3/79.5ms（另有 164.4/186.8ms 批次），PiP 为 83.6/95.4ms。批次间波动明显，单机小样本按区间表述，不代表真实用户体验；方案与实施记录见 `docs/history/exec/2026-12-01_EXPAND_PERF_PLAN.md`。
 - 主页音乐 URL 回归：真实 Chromium 注入 SoundCloud source/embed/fallback 与本地曲目，拦截第三方 iframe 请求；切换 Mini/Normal、列表/歌词显隐并重载，断言 storage/DOM URL 保持一致。此测试覆盖保存和显隐/恢复，不测试第三方播放。MDN MP3 候选（直链见需求台账）2026-12-01 已核验 HTTP 200 / `audio/mpeg` / 约 1.75MB / 支持 Range，素材随 `mdn/learning-area` 仓库以 CC0 1.0 发布；仍未实播/解码，不作为已验证可播音源。
 
 ### 2026-12-01 增量：大子树分块展开（方案 A）
 
 - `47_2026_12_01_expand_chunk`：纯函数契约 3 场景——`subtreeLeafCount` 模型级计数（窗口 400/分组 100、与折叠集合无关）、`renderChildrenLevel` 组合输出的分组/标签顺序与 `renderChildrenInner` 一致、折叠子分组输出空占位且不含其标签。
-- 产品实现：`src/ui/render.js` 新增 `subtreeLeafCount/renderChildrenLevel/renderTabsSlice`；`src/ui/shell.js` `updateCollapsedNode` 展开路径子树叶子 > 300 时走 rAF 分块（首片 ≤150），取消契约 = 目标容器 `dataset.foldGen` 代号失配或元素断连；拖拽悬停展开保持同步整写。设计见 `docs/2026-12-01_EXPAND_PERF_PLAN.md` §3.1，结果见 §6。
+- 产品实现：`src/ui/render.js` 新增 `subtreeLeafCount/renderChildrenLevel/renderTabsSlice`；`src/ui/shell.js` `updateCollapsedNode` 展开路径子树叶子 > 300 时走 rAF 分块（首片 ≤150），取消契约 = 目标容器 `dataset.foldGen` 代号失配或元素断连；拖拽悬停展开保持同步整写。设计见 `docs/history/exec/2026-12-01_EXPAND_PERF_PLAN.md` §3.1，结果见 §6。
 - E2E（真实 Chromium）：合并 400 叶分块模型（与样例 concat 写入，不替换键）——展开完成契约 400/400、中途折叠取消后 400ms 仍 0 叶、样例兄弟窗口 ElementHandle 身份保持。
 - 基准双指标结果见上节 `--fold-only` 条目；无头 PiP 遮挡停帧由「前置 + 微小输入推动 BeginFrame」完成计量，真实置顶窗常亮不受影响。
 
@@ -118,7 +118,7 @@
 
 ### 2026-12-01 增量：真机浏览器实测与播放器四缺陷修复
 
-- 测试方式：按用户要求由 AI 以真实 headed Chromium（Playwright Chromium 159 + Xvfb + agent-browser CDP 会话）加载 `src/` 扩展，真实点击/填表驱动主页音乐播放器；非 headless mock。证据为页面实时 DOM/存储读取与音频进度推进，截图与过程记录见 `docs/2026-12-01_REALDEVICE_MUSIC_PLAN.md`。
+- 测试方式：按用户要求由 AI 以真实 headed Chromium（Playwright Chromium 159 + Xvfb + agent-browser CDP 会话）加载 `src/` 扩展，真实点击/填表驱动主页音乐播放器；非 headless mock。证据为页面实时 DOM/存储读取与音频进度推进，截图与过程记录见 `docs/history/exec/2026-12-01_REALDEVICE_MUSIC_PLAN.md`。
 - 发现并修复四个真实缺陷（先 BDD RED 后修复 GREEN，均含源码结构断言，`features/33_external_music.feature`）：
   1. 设置面板“显示音乐卡片”复选框点击不持久化（`onMusicAction` 只认 button）；
   2. 添加首条曲目后播放器停留在空状态（保存表单未切卡片显隐）；

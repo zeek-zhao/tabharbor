@@ -147,9 +147,6 @@ let cache = null; // 最近一次读回/写入后的规范化快照
 export function invalidate() {
   cache = null;
 }
-export function getCached() {
-  return cache;
-}
 
 /* ---------- 写前规范化 ---------- */
 const isPlainObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);

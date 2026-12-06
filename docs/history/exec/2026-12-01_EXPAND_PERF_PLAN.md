@@ -5,7 +5,7 @@
 - 仓库/分支：`zeek-zhao/tabharbor` / `refactor/backup-three-categories`
 - 基线提交：`c50ce7ba65b15f371d5eb560f6938cc0b34105bc`（`perf(ui): hide empty close-all and optimize tree fold`）
 - 编制日期：2026-12-01（Asia/Shanghai）
-- 前置：`docs/2026-11-30_CLOSE_FOLD_MUSIC_LINKS_PLAN.md`（关闭按钮显隐与折叠计数聚合已完成并推送）
+- 前置：`docs/history/exec/2026-11-30_CLOSE_FOLD_MUSIC_LINKS_PLAN.md`（关闭按钮显隐与折叠计数聚合已完成并推送）
 
 ## 1. 问题与证据
 

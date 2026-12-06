@@ -15,10 +15,6 @@
 
 import { addWindow, DEFAULT_WINDOW_TITLE } from "./model.js";
 
-// D11（2026-11-23）：快照规范化不再按 http(s) 白名单过滤——
-// chrome://（含历史记录页）、about:、file://、chrome-extension:// 全部纳入。
-const isWebUrl = (u) => String(u || "").trim().length > 0;
-
 /**
  * 校验并（可选）修复模型树不变式。
  * @param {object} model 模型 { windows, groups, tabs, trash }
@@ -228,25 +224,4 @@ function repair(model, dirty, byId, opts) {
   }
 
   return true;
-}
-
-/**
- * 从浏览器快照读取并合并到模型（P0 模块 2 的 syncBrowserSnapshot 前置）。
- * 本函数只返回快照的规范化结构；真正的挂靠在 align.syncBrowserSnapshot 完成。
- */
-export function normalizeSnapshot(windows, tabs) {
-  const windowsOut = (windows || [])
-    .filter((w) => w && w.id != null)
-    .map((w) => ({
-      id: w.id,
-      focused: !!w.focused,
-      tabs: (w.tabs || [])
-        .filter((t) => isWebUrl(t.url))
-        .map((t) => ({ id: t.id, url: t.url, title: t.title })),
-    }))
-    .filter((w) => w.tabs.length > 0);
-  const tabsOut = (tabs || [])
-    .filter((t) => isWebUrl(t.url))
-    .map((t) => ({ id: t.id, url: t.url, title: t.title }));
-  return { windows: windowsOut, tabs: tabsOut };
 }

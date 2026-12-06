@@ -37,6 +37,9 @@ jobs:
       - name: 红线扫描（0 命中）
         run: npm run constraints
 
+      - name: 两宿主 HTML 功能分区同步
+        run: npm run check:host-sync
+
       - name: 开源合规检查（LICENSE + 敏感信息扫描）
         run: npm run compliance
 

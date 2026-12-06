@@ -350,11 +350,6 @@ export function proxyStateOf(raw, granted, extra = {}) {
   return { state: "active", text: `已生效 ${nRules} 条`, nRules };
 }
 
-/** 是否需要向用户提示「先卸载独立扩展」（规则叠加会导致路径双写）。 */
-export function needsLegacyUninstallHint(state) {
-  return state === "active";
-}
-
 /**
  * 2026-12-05 v0.5.1（P2）：判定原始配置是否构成「未迁移的存量 Cookie 模式」。
  * 与 repository.migrateSettings 的迁移条件保持一致，抽成纯函数供仓储层写入持久化提示 key，

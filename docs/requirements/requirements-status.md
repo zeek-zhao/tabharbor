@@ -60,20 +60,20 @@
 - 右键菜单与容器行内动作按 F-30/F-31 更新；主壳与 PiP 共用动作分派，窗口/分组自定义右键菜单不再渲染。
 - 清空回收站按钮移到 sidebar/window 弹窗 header 左侧；原有空态禁用、两步确认、3 秒超时复位逻辑未改。
 - 主页播放器继续使用原生 `<audio>`；新增 Mini/Normal、列表显隐、歌词展示位及可选曲目来源/许可元数据。没有确认可直接分发的曲目直链与许可，故未添加内置音频。
-- 验收证据：`npm test` 409/409 + 样例校验通过；`npm run test:e2e` 真实 Chromium 全部场景通过；约束、合规、对比度、格式门禁通过。详细记录见计划 `/docs/2026-11-30_RIGHTCLICK_TRASH_APLAYER_PLAN.md`。
+- 验收证据：`npm test` 409/409 + 样例校验通过；`npm run test:e2e` 真实 Chromium 全部场景通过；约束、合规、对比度、格式门禁通过。详细记录见计划 `/docs/history/exec/2026-11-30_RIGHTCLICK_TRASH_APLAYER_PLAN.md`。
 
 ### 2026-11-30 增量执行记录：天气定位、音乐分类与主页局部渲染
 
 - 天气定位错误码、系统/浏览器恢复指引、低精度单次请求选项及按钮忙碌/重试状态由 BDD 静态契约覆盖；真实系统定位服务与浏览器权限切换未手工验收。
 - 音乐新增/编辑改用结构化字段；本地分类区分目录、嵌入、HTTPS 流和无效链接。分类不证明第三方可播放，Jamendo API 未接入，不预置未核验音源。
 - 主页保存可按 engines/sites/wallpaper/music 目标分区渲染；播放器控件刷新与队列/曲目列表刷新拆分。当前性能计数器有源码级 BDD 回归，不代表运行时 DOM 节点/耗时已测量。
-- 本轮自动化证据见 `docs/2026-11-30_WEATHER_MUSIC_PERF_PLAN.md` 和测试矩阵；E2E 未逐项覆盖新增音乐编辑、真实系统定位及第三方播放。
+- 本轮自动化证据见 `docs/history/exec/2026-11-30_WEATHER_MUSIC_PERF_PLAN.md` 和测试矩阵；E2E 未逐项覆盖新增音乐编辑、真实系统定位及第三方播放。
 
 ### 2026-11-30 增量执行记录：关闭按钮显隐、折叠计数及媒体诊断
 
 - 容器关闭动作：opened 后代为 0 时不渲染 `close-all` 按钮；至少一个后代打开时在窗口/祖先分组显示。BDD runtime 构造嵌套树校验计数与输出，覆盖局部子树渲染。
 - 折叠优化：整树渲染从逐容器重复扫描重叠后代改为单次后序聚合 opened/closed 计数；保留原目标子树局部 DOM 更新。
-- HeadlessChrome 159 本机合成基准（每档 10 次切换、5 collapse + 5 expand、窗口为目标、click→2 rAF）：`perf_t*` 精确断言 100/500/1000 个合成叶子；每档保留 1 个真实环境背景叶子，总叶子 101/501/1001。2026-12-01 批次追加 PiP 置顶浮窗宿主基准（PiP 折叠绑定行首三角图标，与主壳整行点击契约不同）。主壳整树渲染 2.6/11.6/20.4ms，DOM 1910/7910/15410；主壳展开 p50/p95 32.6/32.7、40.9/47.5、64.3/79.5ms，收起 31.3/31.8、22.9/32.4、29.0/31.3ms；PiP 展开 32.3/32.6、43.4/106.0、83.6/95.4ms，收起 30.8/31.5、23.0/35.3、27.2/102.4ms。`after.leaves` 为合成+环境总数，字段另列 `syntheticLeaves`、`ambientLeaves`、`totalLeaves`。批次间波动明显（历史批次 1000 档主壳展开 p95 曾测得 186.8ms），按区间表述；大树展开仍受同步子树 HTML/DOM 构建限制，优化取舍见 `docs/2026-12-01_EXPAND_PERF_PLAN.md`。
+- HeadlessChrome 159 本机合成基准（每档 10 次切换、5 collapse + 5 expand、窗口为目标、click→2 rAF）：`perf_t*` 精确断言 100/500/1000 个合成叶子；每档保留 1 个真实环境背景叶子，总叶子 101/501/1001。2026-12-01 批次追加 PiP 置顶浮窗宿主基准（PiP 折叠绑定行首三角图标，与主壳整行点击契约不同）。主壳整树渲染 2.6/11.6/20.4ms，DOM 1910/7910/15410；主壳展开 p50/p95 32.6/32.7、40.9/47.5、64.3/79.5ms，收起 31.3/31.8、22.9/32.4、29.0/31.3ms；PiP 展开 32.3/32.6、43.4/106.0、83.6/95.4ms，收起 30.8/31.5、23.0/35.3、27.2/102.4ms。`after.leaves` 为合成+环境总数，字段另列 `syntheticLeaves`、`ambientLeaves`、`totalLeaves`。批次间波动明显（历史批次 1000 档主壳展开 p95 曾测得 186.8ms），按区间表述；大树展开仍受同步子树 HTML/DOM 构建限制，优化取舍见 `docs/history/exec/2026-12-01_EXPAND_PERF_PLAN.md`。
 - 本地原生媒体 `error` 提示区分网络、解码/格式、来源/服务器限制、取消；`play()` 的 NotAllowedError 单独提示浏览器播放策略。外部音源播放验证：MDN MP3（CC0）已真机实播（见下节）；其余外部音源未验证。
 - 用户提及的“播放器展开后链接无法使用”路径尚未按具体操作复现。真实 Chromium E2E 使用请求拦截，校验 SoundCloud source/embed/fallback 与一条本地曲目 URL 在 Mini/Normal、列表/歌词显隐及重载后保持一致；第三方 iframe 被拦截，未验证实际嵌入/播放。MDN MP3 候选（https://github.com/mdn/learning-area/raw/refs/heads/main/html/multimedia-and-embedding/tasks/audio-video/audio.mp3）2026-12-01 核验：HTTP 200、`audio/mpeg`、1831788 字节（约 1.75MB）、`accept-ranges: bytes`；素材随 `mdn/learning-area` 仓库 LICENSE（CC0 1.0 Universal）发布。**2026-12-01 真机实播验证通过**（见下节），此前“仍未实播”的表述已过时；SoundCloud 等嵌入播放仍未验证。
 
@@ -85,11 +85,11 @@
   3. **切歌标题陈旧**：`musicPlayAt` 及失败路径裸调 `renderMusicPlayer()`（queue=false），标题/封面停留在「未选择曲目」；修复为 `renderMusicPlayer({ queue: true })`（列表 DOM 不重建）。
   4. **重载后播放空放**：启动时从 `curTrackId` 恢复 `musicIndex` 但 audio 无源，播放按钮旧条件 `!audio.src && musicIndex < 0` 不成立 → 裸 `audio.play()` 无源播放：图标 ⏸、时间恒停 00:00；修复为无源一律走 `musicPlayAt(musicIndex < 0 ? 0 : musicIndex)` 补设音频源。
 - 真机验证（headed Chromium 159，扩展 ID `lkmbgmaajmdgchojgcalnoaeghphlial`）：MDN MP3 实播确认（`#homeMusicCur` 多轮推进 00:22→00:24、00:02→00:04、00:04→00:07、00:17→00:19，`#homeMusicDur` 01:37）；Mini/Normal/列表/歌词切换播放不中断；坏直链点击出现可读错误提示（「链接不是浏览器支持的音频直链…」）；曲目删除两步确认正常；重载后曲目与当前曲目定位持久化；控制台无错误。修复后全量 `npm test` 430/430、E2E PASS、六项门禁通过。
-- 测试用曲目数据仅存在于临时测试 profile（/tmp），未入库、不预置；过程与证据记录见 `docs/2026-12-01_REALDEVICE_MUSIC_PLAN.md`。
+- 测试用曲目数据仅存在于临时测试 profile（/tmp），未入库、不预置；过程与证据记录见 `docs/history/exec/2026-12-01_REALDEVICE_MUSIC_PLAN.md`。
 
 ### 2026-12-01 增量执行记录：大子树分块展开（方案 A）
 
-- 用户确认实施阈值分块渐进渲染（`docs/2026-12-01_EXPAND_PERF_PLAN.md` TH-PLAN-2026-12-01-01 §3.1）：展开目标子树叶子 > 300 时首帧仅写直属层（≤150 片），深层后代按 rAF 分块填充；完成契约 = 子树叶子全部入 DOM；取消契约 = 目标容器 `dataset.foldGen` 代号失配或元素断连。≤ 300 保持同步整写；拖拽悬停展开保持同步整写（拖拽需要即时完整落点）。实现于 `src/ui/render.js`（`subtreeLeafCount/renderChildrenLevel/renderTabsSlice`）+ `src/ui/shell.js`（`updateCollapsedNode` 分块分支）。
+- 用户确认实施阈值分块渐进渲染（`docs/history/exec/2026-12-01_EXPAND_PERF_PLAN.md` TH-PLAN-2026-12-01-01 §3.1）：展开目标子树叶子 > 300 时首帧仅写直属层（≤150 片），深层后代按 rAF 分块填充；完成契约 = 子树叶子全部入 DOM；取消契约 = 目标容器 `dataset.foldGen` 代号失配或元素断连。≤ 300 保持同步整写；拖拽悬停展开保持同步整写（拖拽需要即时完整落点）。实现于 `src/ui/render.js`（`subtreeLeafCount/renderChildrenLevel/renderTabsSlice`）+ `src/ui/shell.js`（`updateCollapsedNode` 分块分支）。
 - 2026-12-01 同批基准（HeadlessChrome 159/Linux x86_64，每档 5 collapse + 5 expand，含 1 个环境背景叶子）：主壳 1000 档展开首帧 p50/p95 34.4/34.9ms、完成 192.9/203ms（实施前整段展开 p50 区间 64.3–164.4ms）；500 档首帧 33.7/34.1、完成 189.1/195.5；100 档不变（同步路径）。PiP 1000 档首帧 34.8/43.2、完成 174.4/224.8。首帧与子树规模解耦，单帧不再长阻塞；headless 小样本按区间表述，不等同真实设备手感。
 - 验证：BDD `47_2026_12_01_expand_chunk` 3 场景 PASS（全量 426/426 场景实例）；E2E 新增 400 叶分块段（完成契约/中途折叠取消/兄弟窗口身份）真实 Chromium PASS。已知取舍：分块期间打开态图标按块内快照；存储同步触发的整树刷新覆盖在途块。真实设备复测手感仍待用户确认。
 
@@ -360,7 +360,7 @@ BDD 场景总数：371/371 PASS（365 → +6，feature 42）。门禁：constrai
 
 ## 22. 浏览器实测 AI 任务轮（基于 `49efe55`）
 
-> 依据《TabHarbor-浏览器实测、卡顿排查与主页/音乐/天气/设置面板 AI 任务-2026-11-28.md》。按文档执行顺序（快捷键 → 性能 → 音乐一致性 → 设置分页/主页视觉 → 音源/验收）落地，完整交付报告见 `docs/2026-11-28_BROWSER_TASKS_EXEC_REPORT.md`。
+> 依据《TabHarbor-浏览器实测、卡顿排查与主页/音乐/天气/设置面板 AI 任务-2026-11-28.md》。按文档执行顺序（快捷键 → 性能 → 音乐一致性 → 设置分页/主页视觉 → 音源/验收）落地，完整交付报告见 `docs/history/exec/2026-11-28_BROWSER_TASKS_EXEC_REPORT.md`。
 
 | ID | 任务 | 摘要 | 状态 |
 | --- | --- | --- | --- |
@@ -404,7 +404,7 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | F-162 (D) | 天气定位闭环 | 定位中禁用按钮 + 「正在获取当前位置…」；冻结三条错误文案；`getCurrentPosition` 前无 `await`（手势链）；成功后重载并回写 `cfg`；失败保留上次配置不自动重试；手动城市空值不发请求、无结果提示城市无效 | 已实现 |
 | F-162 (E) | 性能与清理 | 样本扩到 50/200/500/1000（3.0/6.9/17.5/31.7ms，DOM 1480/4180/9580/18580，tabsQuery 1，longTasks 0）；删除无调用 `PLUS` 别名；`appendTrash`/`entryLabel` 有引用保留；`bootAlign` 按任务书暂不删 | 已实现（真机实测） |
 
-- 交付物：`docs/2026-11-29_TRASH_KEYMAP_REPOSITORY_EXEC_REPORT.md`；证据 `evidence/perf-visual-audit.json`、`evidence/acceptance-audit.json` 与两张主页截图。
+- 交付物：`docs/history/exec/2026-11-29_TRASH_KEYMAP_REPOSITORY_EXEC_REPORT.md`；证据 `evidence/perf-visual-audit.json`、`evidence/acceptance-audit.json` 与两张主页截图。
 - BDD 场景总数：**396/396 PASS**（382 → +14，feature 45）。门禁：constraints/compliance/format:check/committer/contrast 0 命中；真机 Chromium E2E 全绿（含四分类/快捷键双表/回收站一键清空 3 项新增契约）；`test:perf-visual` 与 `test:acceptance` 均 PASS。
 - 红线：无新增权限、未注入内容脚本、未读书签/历史、无 C11/C12 白名单变更、未引入 IndexedDB。
 - 未真机验收风险：快捷键真实触发与 `sidePanel.open` 手势、定位授权弹窗（扩展页静默授权不弹框为权限模型预期）、第三方 iframe CSP/自动播放、远程壁纸真实超时回退、PiP 内四分类与录制交互、Gist 真实备份演练。
@@ -427,7 +427,7 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | F-163 (D6) | 文档口径统一 | 壳设置四分类 vs 主页配置六分页明确区分（module-map / user-guide / requirements-status / test-matrix） | 已实现 |
 | F-163 (E) | 性能复核与清理 | 50/200/500/1000 四档 p50/p95（选中/折叠/点击/搜索含防抖）、tabs.query、storage.set、favicon 去重；清理右栏统计卡/死绑定/旧别名；`bootAlign` 按任务书保留 | 已实现（真机实测） |
 
-- 交付物：`docs/2026-11-29_REVIEW_9CE854A_EXEC_REPORT.md`；新增 `features/46_2026_11_29_review_9ce854a.feature`（11 场景）；证据 `evidence/perf-visual-audit.json`、`evidence/acceptance-audit.json` 与两张主页截图。
+- 交付物：`docs/history/exec/2026-11-29_REVIEW_9CE854A_EXEC_REPORT.md`；新增 `features/46_2026_11_29_review_9ce854a.feature`（11 场景）；证据 `evidence/perf-visual-audit.json`、`evidence/acceptance-audit.json` 与两张主页截图。
 - BDD 场景总数：**407/407 PASS**（396 → +11）。门禁 constraints/compliance/format:check/committer/contrast 0 命中；真机 Chromium E2E 全绿；`test:perf-visual`、`test:acceptance` 均 PASS。
 - 红线：无新增权限、未注入内容脚本、未读书签/历史、无 C11/C12 白名单变更、未引入 IndexedDB、未接入版权保护音乐平台、未硬编码外部 URL 字面量。
 - 未真机验收风险：系统级快捷键抢占、`sidePanel.open` 手势弹窗、本地音频真实出声/进度、第三方 iframe CSP 与自动播放、远程壁纸真实超时、Gist 真实备份、SW 重启后定时备份、1000 标签折叠 p95≈170ms 的可感知卡顿（本轮按任务书不预重写渲染架构）。
@@ -441,7 +441,7 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | D4 | 只看已打开（openOnly） | 快捷栏新增 `btnOpenOnly`（sidebar/window 两模板覆盖三端，`aria-pressed` + active 高亮）；`DEFAULT_SETTINGS.openOnly:false` 跨会话持久；本端 `saveSettingsPatch({openOnly})` + 他端 storage.onChanged(settings) 订阅同步按钮态与视图；`editOp.openOnlyFilter` 纯函数：打开叶子及祖先保留、关闭叶子与空容器隐藏、空集透传、不改模型不清 tabId；`render()`/`renderView()`/`updateCollapsedNode` 三条渲染路径统一接入，搜索遵循过滤后视图；统计栏跟随过滤视图；openOnly 态下 storage 变更走整树刷新防增量重建穿透过滤 | 已实现（BDD 契约） |
 | 快捷栏 | 图标序变更 | `features/02_shell.feature` FR-005/FR-006 两场景更新：locate,toggle-all,links,**open-only**,trash,history,fullscreen,theme(,pip) | 已更新 |
 
-证据：`npm test` 436/436（430→436，`features/48_2026_12_01_decisions_filter.feature` +6）；门禁与本批提交记录见 `docs/2026-12-01_DECISION_SIDEBAR_MERGE_PLAN.md` §执行记录。
+证据：`npm test` 436/436（430→436，`features/48_2026_12_01_decisions_filter.feature` +6）；门禁与本批提交记录见 `docs/history/exec/2026-12-01_DECISION_SIDEBAR_MERGE_PLAN.md` §执行记录。
 
 ## 28. 2026-12-01 固化决策 M2：星标收藏 / 新标签页接管状态与意图（TH-PLAN-2026-12-01-03 第 2 批，基于 `d9db3ce`）
 
@@ -451,7 +451,7 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | D1 | 新标签页接管状态/意图 | 设置「外观/扩展内部主页」区新增状态行：`chrome.runtime.getManifest()?.chrome_url_overrides?.newtab` → 已接管/未接管（manifest 未声明）/不可用；`#newtabOverrideSwitch` 仅持久化 `homepage.newtabOverride` 意图偏好（`normalizeHomeConfig` 保留字段、默认 false = 不默认开启）；文案明确 MV3 manifest 静态声明、运行时无法动态开关、需 manifest 声明 + 重载扩展生效；既有「打开主页并配置」入口保留；本轮不改 manifest | 已实现（BDD + 真机 E2E 状态=未接管） |
 | 修复 | 接线缺口 | 实施中发现两处缺口并以契约固化：(1) 主页面与 PiP 宿主两套树区事件委托均需显式星标分支（缺失则点击无响应）；(2) `normalizeHomeConfig` 固定返回形状会静默丢弃 `newtabOverride`（已补字段） | 已修复（BDD/E2E 固化） |
 
-证据：`npm test` 440/440（436→440，`features/48_2026_12_01_decisions_filter.feature` +4）；真机 E2E PASS（星标 aria-pressed 翻转 + category=other 恰 1 条 + 移出不删叶 + 接管状态「未接管」+ 意图持久化）；门禁与本批提交见 `docs/2026-12-01_DECISION_SIDEBAR_MERGE_PLAN.md` §执行记录 M2。
+证据：`npm test` 440/440（436→440，`features/48_2026_12_01_decisions_filter.feature` +4）；真机 E2E PASS（星标 aria-pressed 翻转 + category=other 恰 1 条 + 移出不删叶 + 接管状态「未接管」+ 意图持久化）；门禁与本批提交见 `docs/history/exec/2026-12-01_DECISION_SIDEBAR_MERGE_PLAN.md` §执行记录 M2。
 
 ## 29. 2026-12-01 固化决策 M3：设置表单规范 / 侧边栏响应式（TH-PLAN-2026-12-01-03 第 3 批，基于 `01689fe`）
 
@@ -567,7 +567,7 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | P0-3 | 模型层工具页被补成叶子 | `align.js` 新增 `collectibleTabs()`：`syncWindowTabs` 的 `openIds`、两遍循环、锚点选择只读可采集标签；反向校验 `byTabId` 同样只认可采集标签（工具页 tabId 不再算「还开着」）；新增 `pruneToolPageLeaves()` 清理历史误收叶子——无备注删除、有备注只解绑；`bootAlign` 降级路径同步清理 | 已实现（BDD） |
 | P0-3-a | 工具页深链漏判 | `OWN_EXT_PAGES` 三个正则补 `(\?.*\|#.*)?$`，与 `locate.js#OWN_TOOL_PAGE_RE` 同口径；`sidebar.html?from=quickbar#/list`、`window.html#settings` 不再被当成普通网页 | 已实现（BDD） |
 
-证据：`npm test` 542/542（536→542，`features/61_2026_12_03_align_toolpage_guard.feature` +6）；`npm run test:e2e` PASS；constraints/compliance/committer/contrast/format:check 全绿；GitHub CI run 47112613075（`test` + `e2e` 双 job success）。限制：真机视觉确认（独立窗 + 侧边栏同时开启后树上无自身页）建议手工扫一眼；模型层不变量已由 BDD 锁定。详见 `docs/2026-12-03_TOOLPAGE_GUARD_EXEC_REPORT.md`。
+证据：`npm test` 542/542（536→542，`features/61_2026_12_03_align_toolpage_guard.feature` +6）；`npm run test:e2e` PASS；constraints/compliance/committer/contrast/format:check 全绿；GitHub CI run 47112613075（`test` + `e2e` 双 job success）。限制：真机视觉确认（独立窗 + 侧边栏同时开启后树上无自身页）建议手工扫一眼；模型层不变量已由 BDD 锁定。详见 `docs/history/exec/2026-12-03_TOOLPAGE_GUARD_EXEC_REPORT.md`。
 
 ## 38. 2026-12-04 顺序双向同步 / 三端同步 / 链接编辑（`f96b34a` 批次）
 
@@ -579,7 +579,7 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | R1 | 定位反查二次校验 | `locate.pickLocateLeaf`：tabId 反查后再校验页面身份，工具页叶子不作为定位目标；`locateActiveTab` 两处反查统一走它 | 已实现（BDD） |
 | P1-2 | 音乐播放 | 按文档要求暂缓：未改 provider/播放器，未新增权限；后续输入条件（m3u8、apikey 明文、域名白名单）已记入执行报告 | 已隔离（零改动确认） |
 
-证据：`npm test` 569/569（552→569，`features/62` +10 / `63` +5 / `64` +8 / `65` +4 中部分为静态契约场景）；`npm run test:e2e` PASS（新增修改链接真机段）；constraints/compliance/committer/contrast/format:check 全绿；GitHub CI run 47289126877（`test` + `e2e` 双 job success）。真机取证：同窗口拖拽 `c` 到 `a` 后浏览器标签条 `a,c,b` 与模型顺序一致（`chrome.tabs.move` 生效）。限制：顺序同步的多标签真机手感待手工确认；分组吸附会使紧贴分组的松散叶子被吸回组内（拍板口径的副作用）。详见 `docs/2026-12-04_ORDER_SYNC_LINK_EDIT_EXEC_REPORT.md`。
+证据：`npm test` 569/569（552→569，`features/62` +10 / `63` +5 / `64` +8 / `65` +4 中部分为静态契约场景）；`npm run test:e2e` PASS（新增修改链接真机段）；constraints/compliance/committer/contrast/format:check 全绿；GitHub CI run 47289126877（`test` + `e2e` 双 job success）。真机取证：同窗口拖拽 `c` 到 `a` 后浏览器标签条 `a,c,b` 与模型顺序一致（`chrome.tabs.move` 生效）。限制：顺序同步的多标签真机手感待手工确认；分组吸附会使紧贴分组的松散叶子被吸回组内（拍板口径的副作用）。详见 `docs/history/exec/2026-12-04_ORDER_SYNC_LINK_EDIT_EXEC_REPORT.md`。
 
 ## 39. 2026-12-04 嵌套分组内新开标签归位（`7d29643` 复核）
 
@@ -590,7 +590,7 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | P1 | 吸附/插入后可能产生跨窗口归属或环 | `alignLeafOrder` 动过树时跑 `validateTree({fix:true})` 并返回 `invariant`；`absorbed`/`reordered` 改为真实计数（槽位换叶子/分组才 +1） | 已实现（BDD） |
 | 附带 | 游离标签挂靠分支引用未定义 `firstGroup` | 该分支一进入即 `ReferenceError`，被 SW `try/catch` 静默吞掉 → 标签永不入树且无日志；改为锚点父容器优先，无锚点退回首个分组/窗口 | 已修复 |
 
-证据：`npm test` 580/580（569→580，`features/66` 11 场景；`features/20` 一个场景按新口径重写）；`npm run test:e2e` PASS（新增真机段：播种 `w_nest > g_nest1 > g_nest2`，带 opener 开新页 → 新叶子 `parentId=g_nest2`，reload 后不回退）；constraints/compliance/committer/contrast/format:check 全绿；GitHub CI run 47303865294（`test` + `e2e` 双 job success，提交 `59d2f90`）。口径变更：锚点在组内时新叶子挂进该组（原「一律落窗口末尾」是新标签掉树底的成因）。与文档差异：锚点顺序把 opener 提到 active 之前（后台开标签时 active 常在别的组，先取 active 会挂错组）。详见 `docs/2026-12-04_NESTED_GROUP_NEW_TAB_EXEC_REPORT.md`。
+证据：`npm test` 580/580（569→580，`features/66` 11 场景；`features/20` 一个场景按新口径重写）；`npm run test:e2e` PASS（新增真机段：播种 `w_nest > g_nest1 > g_nest2`，带 opener 开新页 → 新叶子 `parentId=g_nest2`，reload 后不回退）；constraints/compliance/committer/contrast/format:check 全绿；GitHub CI run 47303865294（`test` + `e2e` 双 job success，提交 `59d2f90`）。口径变更：锚点在组内时新叶子挂进该组（原「一律落窗口末尾」是新标签掉树底的成因）。与文档差异：锚点顺序把 opener 提到 active 之前（后台开标签时 active 常在别的组，先取 active 会挂错组）。详见 `docs/history/exec/2026-12-04_NESTED_GROUP_NEW_TAB_EXEC_REPORT.md`。
 
 ## 40. 2026-12-04 吸附收敛 / 整组拖拽 / 单一写者（`54821b3` 复核）
 
@@ -603,7 +603,7 @@ BDD 场景总数：382/382 PASS（371 → +11，feature 43/44）。门禁：cons
 | P2 | 链接内部空格提示笼统 | `normalizeLinkUrl` 首尾空白照常 trim，内部空白提示「链接不能包含空格，请复制完整地址」 | 已实现（BDD） |
 | 性能 | 每次同步两次全量 `JSON.stringify` | `alignLeafOrder` 改按 `absorbed/reordered` 计数判定 changed（本函数只改 parentId 与数组槽位），省掉两次全量序列化；`syncBrowserSnapshot` 的序列化与全树 `validateTree` 留待取样 | 已实现（BDD 全绿） |
 
-证据：`npm test` 589/589（580→589：`features/62` 净 +3、`63` +1、`67` 新增 5）；`npm run test:e2e` PASS（新增真机段：拖出组的散叶经 SW 同步后仍直挂窗口 + 应答通道 + `_autoInserted` 不入库）；constraints/compliance/committer/contrast/format:check 全绿；GitHub CI run 47309021877（`test` + `e2e` 双 job success，提交 `91fa1b8`）。结构限制：容器内「组恒在前、散叶恒在后」，顶层组无法拖到散叶之间（需产品先决定是否允许交错、渲染改合并序列）；整组/跨窗口真机拖拽未自动化，按报告清单手工复核。详见 `docs/2026-12-04_ABSORB_SINGLE_WRITER_EXEC_REPORT.md`。
+证据：`npm test` 589/589（580→589：`features/62` 净 +3、`63` +1、`67` 新增 5）；`npm run test:e2e` PASS（新增真机段：拖出组的散叶经 SW 同步后仍直挂窗口 + 应答通道 + `_autoInserted` 不入库）；constraints/compliance/committer/contrast/format:check 全绿；GitHub CI run 47309021877（`test` + `e2e` 双 job success，提交 `91fa1b8`）。结构限制：容器内「组恒在前、散叶恒在后」，顶层组无法拖到散叶之间（需产品先决定是否允许交错、渲染改合并序列）；整组/跨窗口真机拖拽未自动化，按报告清单手工复核。详见 `docs/history/exec/2026-12-04_ABSORB_SINGLE_WRITER_EXEC_REPORT.md`。
 
 ## 41. 2026-12-04 GitHub 加速集成（来源：ai-tools/proxy/cloudflare-github-proxy/extension）
 

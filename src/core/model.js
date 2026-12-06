@@ -128,7 +128,7 @@ export function descendantsOf(m, id) {
 
 // 防环与落点校验（FR-026/FR-032）：禁止拖入自身/自身后代；窗口只能落在另一窗口上（合并，FR-031）
 // R4：窗口也可落在分组上（转成子分组，applyDrop 分发 turnWindowIntoGroup）
-export function canDrop(m, dragId, targetId) {
+function canDrop(m, dragId, targetId) {
   const drag = findNode(m, dragId);
   const target = findNode(m, targetId);
   if (!drag || !target || dragId === targetId) return false;

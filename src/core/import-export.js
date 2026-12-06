@@ -54,7 +54,7 @@ export function normalizeImportedSettings(settings) {
  * 先出现的 id 保持不变，后续重复项分配新的哈希 id；同步改写 parentId 引用。
  * 返回被重分配的次数。
  */
-export function reassignDuplicateIds(model) {
+function reassignDuplicateIds(model) {
   const all = [...(model.windows || []), ...(model.groups || []), ...(model.tabs || [])];
   const seen = new Set();
   const idMap = new Map();

@@ -37,6 +37,7 @@ Chrome MV3 标签管理扩展：把「真实浏览器窗口 → 分组（可嵌�
 | docs/requirements/requirements-status.md | **当前功能状态台账**（唯一需求状态源）：功能 / 模块 / 验收 / 状态 / 测试覆盖 / 限制 |
 | docs/architecture/module-map.md          | 架构模块地图：模块职责、数据流、存储键、权限、宿主模型                              |
 | docs/testing/test-matrix.md              | BDD / E2E / 门禁矩阵与证据口径（本地 BDD、CI E2E、真机手工分层）                    |
+| docs/release/v0.5.2.md                   | v0.5.2 安全补丁（导出剔除 Token / Gist 派生加固 / 配额防护）、验收证据              |
 | docs/release/v0.5.1.md                   | v0.5.1 补丁版变更（提示层与状态层一致性）、验收证据                                 |
 | docs/release/v0.5.0.md                   | v0.5.0 正式版变更、已知限制、验收证据、遗留待办                                     |
 | docs/release/v0.4.0.md                   | v0.4.0 正式版变更、已知限制、验收证据、遗留待办                                     |
@@ -47,6 +48,7 @@ Chrome MV3 标签管理扩展：把「真实浏览器窗口 → 分组（可嵌�
 | docs/operations/sample-data.md           | 样例数据用途、安全 Profile、导入/恢复演练步骤                                       |
 | docs/PRIVACY.md                          | 隐私政策（权限理由、数据类别、Gist 传输、Token 存储）                               |
 | docs/history/resolved-issues.md          | 已解决问题记录（现象 → 根因 → 修复 → 教训）                                         |
+| docs/history/exec/README.md              | 历史执行报告索引（32 份 2026-11-26 ~ 12-06 报告/计划，仅追溯，不与台账冲突）        |
 | skills/tabharbor-workflow/SKILL.md       | 项目工作流固化 skill（概念口径 / 互转判定 / BDD-CI 覆盖 / CI 流程）                 |
 | samples/datasets/                        | JSON 与 Netscape HTML 演示数据                                                      |
 | .github/project-config.json              | gh-project-flow 面板配置                                                            |

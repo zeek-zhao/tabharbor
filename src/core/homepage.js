@@ -214,7 +214,7 @@ export const DEFAULT_SITES = [
 ];
 
 // 旧站点按 URL/标题推断默认分类（2026-11-26）；无法判定归 other。
-export function inferSiteCategory(site) {
+function inferSiteCategory(site) {
   const s =
     `${site && site.title ? site.title : ""} ${site && site.url ? site.url : ""}`.toLowerCase();
   const has = (...ks) => ks.some((k) => s.includes(k));
@@ -1115,7 +1115,7 @@ export const SETTINGS_SCHEMA_VERSION = 1;
 /**
  * 判断引擎 id 是否合法（内置或用户自定义引擎中存在）。
  */
-export function isEngineAvailable(config, id) {
+function isEngineAvailable(config, id) {
   const all = [...BUILTIN_ENGINES, ...((config && config.customEngines) || [])];
   return all.some((e) => e && e.id === id);
 }
