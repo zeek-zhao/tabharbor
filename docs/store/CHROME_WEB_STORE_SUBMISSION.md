@@ -1,4 +1,4 @@
-# Chrome Web Store 上架填写清单（v0.5.1）
+# Chrome Web Store 上架填写清单（v0.6.0）
 
 > 本文件把 `docs/PRIVACY.md` 与 `src/manifest.json` 的**真实内容**整理成可直接填入 Chrome Web Store
 > Developer Dashboard 的字段。所有权限理由与数据类别均对应已实现功能，不夸大、不漏报。
@@ -14,7 +14,7 @@
 | 详细说明 | 见本文 §2（可直接粘贴）。 |
 | 类别 | 生产力工具（Productivity） |
 | 语言 | 简体中文 |
-| 版本 | 0.5.1（与 `src/manifest.json` 一致） |
+| 版本 | 0.6.0（与 `src/manifest.json` 一致） |
 
 ## 2. 详细说明（商店正文，可直接粘贴）
 
@@ -109,7 +109,7 @@ TabHarbor 是一款 Chrome MV3 标签管理扩展，把真实浏览器窗口、�
 
 ## 8. 提交前核对
 
-- [ ] 商店版本号与 `src/manifest.json`（0.5.2）一致；
+- [ ] 商店版本号与 `src/manifest.json`（0.6.0）一致；
 - [ ] 隐私政策 URL 仍返回 200；
 - [ ] 9 项权限理由与 12 项可选主机域理由已逐项填写；
 - [ ] 数据类别仅勾选 Web history/website content 与 Authentication information；

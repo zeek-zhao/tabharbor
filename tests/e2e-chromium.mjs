@@ -168,15 +168,15 @@ try {
   const catCount = await win.evaluate(
     () => document.querySelectorAll("#modalSetting .cat-tab").length
   );
-  // 2026-11-29 阶段 B：设置改为四分类（外观/快捷键/备份/复制），
-  // 主页入口并入外观、反馈改为右下角 FAB；快捷键录制区独立成面板。
-  assert.equal(catCount, 4, `设置分类数异常: ${catCount}`);
+  // 2026-11-29 阶段 B：设置四分类（外观/快捷键/备份/复制），主页入口并入外观、反馈改为 FAB。
+  // 2026-12-06 v0.6.0 §3：GitHub 加速从备份分类挪出独立成类 → 五分类。
+  assert.equal(catCount, 5, `设置分类数异常: ${catCount}`);
   const catKeys = await win.evaluate(() =>
     [...document.querySelectorAll("#modalSetting .cat-tab")].map((t) => t.dataset.cat)
   );
   assert.deepEqual(
     catKeys,
-    ["appearance", "keymap", "backup", "copy"],
+    ["appearance", "keymap", "backup", "ghproxy", "copy"],
     `设置分类顺序异常: ${catKeys.join(",")}`
   );
   const appearanceVisible = await win.evaluate(
@@ -2436,7 +2436,7 @@ try {
     );
     await winB.click("#btnSettings");
     await winB.waitForSelector("#modalSetting:not([hidden])");
-    await winB.click('#modalSetting .cat-tab[data-cat="backup"]');
+    await winB.click('#modalSetting .cat-tab[data-cat="ghproxy"]');
     await winB.waitForFunction(() => !!document.querySelector("#ghProxyEnabled"), undefined, {
       timeout: 5000,
     });
@@ -2691,7 +2691,7 @@ try {
       );
       await migPage.click("#btnSettings");
       await migPage.waitForSelector("#modalSetting:not([hidden])");
-      await migPage.click('#modalSetting .cat-tab[data-cat="backup"]');
+      await migPage.click('#modalSetting .cat-tab[data-cat="ghproxy"]');
       await migPage.waitForFunction(() => !!document.querySelector("#ghProxySub"), undefined, {
         timeout: 5000,
       });

@@ -1,6 +1,6 @@
 {
   "name": "tabharbor",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "description": "TabHarbor v2 — Chrome MV3 标签管理扩展（窗口/分组/标签三层树，严格实时同步；TDD+BDD 闭环）",
@@ -11,6 +11,8 @@
     "test:perf-visual": "node tests/perf-visual-audit.mjs",
     "test:acceptance": "node tests/acceptance-audit.mjs",
     "constraints": "node tools/check-constraints.mjs",
+    "check:host-sync": "node tools/check-host-html-sync.mjs",
+    "check:bdd-quality": "node tools/check-bdd-quality.mjs",
     "compliance": "node tools/check-compliance.mjs",
     "committer": "node tools/check-committer.mjs",
     "contrast": "node tools/contrast-check.mjs src/assets/m2.css",

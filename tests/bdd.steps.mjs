@@ -6795,11 +6795,11 @@ step("那么", "面板脚本实现两步确认与三秒超时退出并复用仓�
     throw new Error("关闭回收站弹窗未退出确认态");
 });
 
-step("那么", "侧边栏与独立窗设置分类均为外观快捷键备份复制", () => {
+step("那么", "侧边栏与独立窗设置分类均为外观快捷键备份加速复制", () => {
   for (const f of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
     const html = repoFile(f);
     const cats = [...html.matchAll(/class="cat-tab[^"]*" data-cat="([^"]+)"/g)].map((m) => m[1]);
-    if (cats.join(",") !== "appearance,keymap,backup,copy")
+    if (cats.join(",") !== "appearance,keymap,backup,ghproxy,copy")
       throw new Error(`${f} 分类错误：${cats.join(",")}`);
   }
 });
@@ -12063,12 +12063,12 @@ step("那么", "两份 HTML 均含 GitHub 加速分区与全部控件 ID", () =>
   }
 });
 
-step("那么", "设置分类仍为外观快捷键备份复制", () => {
+step("那么", "设置分类仍为外观快捷键备份加速复制", () => {
   for (const f of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
     const cats = [...repoFile(f).matchAll(/class="cat-tab[^"]*" data-cat="([^"]+)"/g)].map(
       (m) => m[1]
     );
-    if (cats.join(",") !== "appearance,keymap,backup,copy")
+    if (cats.join(",") !== "appearance,keymap,backup,ghproxy,copy")
       throw new Error(`${f} 分类被改动：${cats.join(",")}`);
   }
 });
@@ -12399,7 +12399,8 @@ step("那么", "页面加速关闭时 gh 通道存储值保持不变", () => {
 
 // ---- P2-1：pageProxy 关闭时 gh 开关渲染 off（静态源码契约）----
 step("那么", "shell.js 在 pageProxy 关闭时强制 gh 开关渲染为 off", () => {
-  const src = repoFile("src/ui/shell.js");
+  // v0.6.0 §4.2：DOM 逻辑已从 shell.js 抽到 gh-proxy-panel.js，断言指向新模块。
+  const src = repoFile("src/ui/gh-proxy-panel.js");
   if (!src.includes('dataset.ghproxyCh === "gh"')) throw new Error("未找到 gh 通道特判渲染");
   if (!src.includes("(!isGh || cfg.pageProxy === true)"))
     throw new Error("pageProxy 关闭时 gh 未强制渲染 off（P2-1）");
@@ -12480,7 +12481,8 @@ step("那么", "release.yml 含 tag 与 manifest 版本一致性校验", () => {
 
 // ---- P1-1：单一写者（静态契约 + 规则=storage 语义模拟）----
 step("那么", "shell.js 不再直接写 DNR 规则而改走消息通道", () => {
-  const src = repoFile("src/ui/shell.js");
+  // v0.6.0 §4.2：DOM 逻辑已从 shell.js 抽到 gh-proxy-panel.js，断言指向新模块。
+  const src = repoFile("src/ui/gh-proxy-panel.js");
   if (!src.includes('type: "ghProxy:sync"'))
     throw new Error("UI 未走 ghProxy:sync 消息通道（P1-1）");
   if (!src.includes("syncRulesViaSw")) throw new Error("UI 缺规则同步封装（P1-1）");
@@ -12938,4 +12940,173 @@ step("那么", "被淘汰的是最旧的一条", () => {
   const t = ctx.v52TrashStored().trash;
   if (t.some((x) => x.title === "old-199")) throw new Error("最旧条目 old-199 应被淘汰");
   if (!t.some((x) => x.title === "old-198")) throw new Error("old-198 应保留");
+});
+
+// =====================================================================
+// 72_2026_12_06_060_structure.feature —— v0.6.0 结构性治理行为/契约断言
+// =====================================================================
+
+step("假如", "加载 gh-proxy-panel 模块", async () => {
+  const mod = await import("../src/ui/gh-proxy-panel.js");
+  ctx.v060PanelMod = mod;
+});
+
+step("当", "用注入依赖创建 gh 加速面板", () => {
+  ctx.v060Settings = {
+    theme: "dark",
+    ghProxy: { ...ghProxy.DEFAULT_GH_PROXY, enabled: true },
+  };
+  ctx.v060Toasts = [];
+  const host = { root: null, doc: { activeElement: null } };
+  ctx.v060Host = host;
+  ctx.v060Panel = ctx.v060PanelMod.createGhProxyPanel({
+    getSettings: () => ctx.v060Settings,
+    chrome: { runtime: {}, permissions: { contains: async () => false } },
+    toast: (t) => ctx.v060Toasts.push(t),
+    saveSettingsPatch: async () => ({}),
+    mainHost: host,
+  });
+});
+
+step("那么", "面板提供配置绘制读取应用绑定与刷新五个方法", () => {
+  const p = ctx.v060Panel;
+  const need = [
+    "syncGhProxyFields",
+    "refreshGhProxyState",
+    "readGhProxyUi",
+    "applyGhProxyConfig",
+    "bindGhProxyControls",
+  ];
+  for (const k of need) {
+    if (typeof p[k] !== "function") throw new Error("面板缺少方法 " + k);
+  }
+});
+
+step("假如", "一个注入设置含 ghProxy.enabled 为 true 的面板", async () => {
+  const mod = await import("../src/ui/gh-proxy-panel.js");
+  ctx.v060Settings2 = {
+    theme: "light",
+    ghProxy: { ...ghProxy.DEFAULT_GH_PROXY, enabled: true },
+  };
+  // 极简 DOM：只有 querySelectorAll 返回空、querySelector 返回 null。
+  const root = {
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  ctx.v060Host2 = { root, doc: { activeElement: null } };
+  ctx.v060Panel2 = mod.createGhProxyPanel({
+    getSettings: () => ctx.v060Settings2,
+    chrome: {},
+    toast: () => {},
+    saveSettingsPatch: async () => ({}),
+    mainHost: ctx.v060Host2,
+  });
+});
+
+step("当", "调用面板的读取配置方法", () => {
+  ctx.v060Read = ctx.v060Panel2.readGhProxyUi(ctx.v060Host2);
+});
+
+step("那么", "读取结果反映注入设置的启用态", () => {
+  if (ctx.v060Read.enabled !== true) throw new Error("读取的 enabled 应为注入的 true");
+  if (ctx.v060Read.theme !== undefined)
+    throw new Error("gh 配置不应含 theme（来自 settings 顶层）");
+});
+
+step("假如", "一个含 ghProxyBadge 元素的 host 与面板", () => {
+  const badge = {
+    textContent: "",
+    hidden: false,
+    classList: {
+      toggle: (c, on) => {
+        (badge._cls ||= {})[c] = !!on;
+      },
+    },
+  };
+  const root = {
+    querySelector: (sel) => (sel === "#ghProxyBadge" ? badge : null),
+    querySelectorAll: () => [],
+  };
+  ctx.v060Badge = badge;
+  ctx.v060Host3 = { root, doc: { activeElement: null } };
+  ctx.v060Panel3 = ctx.v060PanelMod.createGhProxyPanel({
+    getSettings: () => ({}),
+    chrome: {},
+    toast: () => {},
+    saveSettingsPatch: async () => ({}),
+    mainHost: ctx.v060Host3,
+  });
+});
+
+step("当", "调用面板的配置同步方法", () => {
+  ctx.v060Panel3.syncGhProxyFields(ctx.v060Host3);
+});
+
+step("那么", "host 的徽标元素被写入可读状态文本", () => {
+  const text = ctx.v060Badge.textContent;
+  if (text !== "未启用") throw new Error("徽标应写入「未启用」，实际 " + JSON.stringify(text));
+  const cls = ctx.v060Badge._cls || {};
+  if (cls.on !== false) throw new Error("关闭态徽标不应带 on 类");
+});
+
+step("假如", "一份含自定义主题与 Token 的设置", () => {
+  ctx.v060Before = {
+    theme: "light",
+    openMode: "window",
+    copyFormat: "html",
+    backupTarget: "gist",
+    ghToken: "SECRET_KEEP",
+    ghGistId: "abc123gistid",
+    ghBackupSalt: "saltkeep",
+    onboarded: true,
+    homepage: { sites: ["keep-me"] },
+  };
+});
+
+step("当", "用默认设置合并还原但保留凭证与数据白名单", () => {
+  ctx.v060Reset = repo.resetSettingsKeepCredentials(ctx.v060Before);
+});
+
+step("那么", "主题回到默认而 Token 与 Gist ID 保留", () => {
+  const r = ctx.v060Reset;
+  if (r.theme !== "dark") throw new Error("主题应回到默认 dark，实际 " + r.theme);
+  if (r.openMode !== "sidebar") throw new Error("打开方式应回默认 sidebar");
+  if (r.ghToken !== "SECRET_KEEP") throw new Error("Token 应保留");
+  if (r.ghGistId !== "abc123gistid") throw new Error("Gist ID 应保留");
+  if (r.ghBackupSalt !== "saltkeep") throw new Error("盐应保留");
+  if (r.onboarded !== true) throw new Error("引导态应保留");
+  if (!r.homepage || r.homepage.sites?.[0] !== "keep-me") throw new Error("主页数据应保留");
+});
+
+step("假如", "仓库的门禁脚本集合", () => {
+  ctx.v060Root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+});
+
+step("那么", "存在 check-host-html-sync 门禁脚本", () => {
+  const p = path.join(ctx.v060Root, "tools/check-host-html-sync.mjs");
+  if (!fs.existsSync(p)) throw new Error("缺少 check-host-html-sync.mjs");
+});
+
+step("那么", "ci 与 release 工作流都调用该门禁", () => {
+  for (const wf of ["ci.yml", "release.yml"]) {
+    const s = repoFile(".github/workflows/" + wf);
+    if (!s.includes("check:host-sync")) throw new Error(wf + " 未调用 check:host-sync");
+  }
+});
+
+step("假如", "仓库 docs 目录", () => {
+  ctx.v060Docs = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../docs");
+});
+
+step("那么", "docs 根无日期前缀的执行报告", () => {
+  const files = fs.readdirSync(ctx.v060Docs);
+  const strays = files.filter((f) => /^2026-\d{2}-\d{2}_.*\.md$/.test(f));
+  if (strays.length) throw new Error("docs 根仍有日期报告: " + strays.join(","));
+});
+
+step("那么", "docs/history/exec 下有归档索引 README", () => {
+  const p = path.join(ctx.v060Docs, "history/exec/README.md");
+  if (!fs.existsSync(p)) throw new Error("缺少归档索引 README");
+  const s = fs.readFileSync(p, "utf8");
+  if (!s.includes("2026-12-06_V052_EXEC_REPORT.md")) throw new Error("索引应含 V052 报告");
 });
