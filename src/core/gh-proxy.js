@@ -179,18 +179,14 @@ export function normalizeGhProxyConfig(raw) {
  * 只用于导出路径，不影响本机存储。
  */
 export function sanitizeGhProxyForExport(raw) {
-  const cfg = normalizeGhProxyConfig(raw);
+  // R5：复用 toStoredGhProxy 投影，再脱敏两处（KEY 置空 + 丢 lastError）。
+  // 解构排除（而非置 undefined），保证导出对象键集合与旧实现完全一致。
+  const { key: _dropKey, lastError: _dropErr, ...rest } = toStoredGhProxy(raw);
   return {
-    enabled: cfg.enabled,
-    host: cfg.host,
-    mode: cfg.mode,
+    ...rest,
     key: "",
-    channels: { ...cfg.channels },
     // 2026-12-04 复核新增：pageProxy 非敏感，导出保留（恢复后无需重新选择）
-    pageProxy: cfg.pageProxy,
-    passBackup: cfg.passBackup,
     // 2026-12-05 复核（P1-2）：迁移标记非敏感，导出保留（恢复后不再重复迁移）。
-    modeMigrated: cfg.modeMigrated,
   };
 }
 
