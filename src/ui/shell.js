@@ -5,6 +5,9 @@
 //     搜索过滤、定位、新建分组/备注/编辑弹窗、启动归类（bootAlign）
 // #31 M2 整理对齐原型 v16：拖拽落点（leaf/group/window 全层级）、回收站恢复/彻底删除、键盘导航
 import * as store from "../core/store.js";
+// R1（2026-12-11）三宿主共享面板模板：静态导入，运行时零 fetch（C11 主动出站红线）
+import { PANEL_HTML } from "../assets/panel.template.js";
+import { WIN_EXTRA_HTML } from "../assets/win-extra.template.js";
 import * as homepage from "../core/homepage.js";
 import * as io from "../core/import-export.js";
 import * as tabsOp from "../core/tabs-op.js";
@@ -4096,6 +4099,42 @@ export async function bootShell(root) {
 
 // TH2-E2E-001：真实浏览器页面装载本模块时自动启动（此前仅 BDD 直接调用 bootShell，
 // 真实页面从未启动——Playwright 冒烟发现）。Node/BDD 导入环境无 document，守卫跳过。
+// R1 三宿主去重：window/sidebar 壳页只保留 #side 容器，共享面板与窗口专属控件
+// （win-ctrl/btnPip）由本处在 bootShell 前注入，锚点用 data-anchor/data-at 声明。
+// C11（2026-12-11）：模板以 ES Module 字符串静态导入，运行时零 fetch（红线扫描 A 类）。
 if (typeof document !== "undefined" && document.querySelector("#side")) {
-  void bootShell(document);
+  void (async () => {
+    const sideEl = document.querySelector("#side");
+    const isWindowHost = document.body.classList.contains("window-body");
+    try {
+      const panelTpl = document.createElement("template");
+      panelTpl.innerHTML = PANEL_HTML;
+      const panelRoot = panelTpl.content.querySelector("#panelRoot");
+      if (!panelRoot) throw new Error("面板模板缺少 #panelRoot 根节点");
+      sideEl.innerHTML = panelRoot.innerHTML;
+      if (isWindowHost) {
+        const tpl = document.createElement("template");
+        tpl.innerHTML = WIN_EXTRA_HTML;
+        for (const node of Array.from(tpl.content.children)) {
+          const sel = node.dataset.anchor || "#titlebar";
+          const at = node.dataset.at || "beforeend";
+          const anchor = sideEl.querySelector(sel);
+          if (!anchor) continue;
+          // 注入前剥掉装配用的 data-anchor/data-at，避免装配元数据泄漏进 DOM。
+          const wrap = document.createElement("template");
+          wrap.innerHTML = node.outerHTML;
+          const el = wrap.content.firstElementChild;
+          if (!el) continue;
+          delete el.dataset.anchor;
+          delete el.dataset.at;
+          anchor.insertAdjacentHTML(at, el.outerHTML);
+        }
+      }
+    } catch (err) {
+      console.error("[shell] 面板装配失败:", err);
+      sideEl.innerHTML =
+        '<div class="sp-body"><div class="empty" id="panelBootError">界面装配失败，请重载扩展页面</div></div>';
+    }
+    void bootShell(document);
+  })();
 }

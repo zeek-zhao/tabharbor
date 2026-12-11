@@ -423,6 +423,15 @@ try {
   // 由 BDD 覆盖）；此处验证 P0-1 重点路径——已配对真实窗口的容器行加号新建主页标签，
   // 必须插到该窗口激活网页右侧（index = anchor.index + 1 且 openerTabId = anchor.id）。
   {
+    // R1（2026-12-11）启动链路异步化后，CI 慢机可能出现「空树先渲染」窗口期——
+    // 本步前置依赖 auto-collect 已把真实窗口绑定写入 storage，先显式等待该时序（与本步断言无关）。
+    await win.waitForFunction(
+      async () => {
+        const { windows } = await chrome.storage.local.get("windows");
+        return (windows || []).some((w) => w.kind === "window" && w.windowId != null);
+      },
+      { timeout: 10000 }
+    );
     const pre = await win.evaluate(async () => {
       const { windows } = await chrome.storage.local.get("windows");
       const bound = (windows || []).find((w) => w.kind === "window" && w.windowId != null);

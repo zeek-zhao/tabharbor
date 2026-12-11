@@ -17,7 +17,8 @@
 那么 "src/sidebar/sidebar.html" 不包含 "btnMin"
 
 场景: 两页均有搜索栏与设置入口
-那么 "src/sidebar/sidebar.html" 包含 "搜索标签…"
+# 2026-12-11 R1 三宿主 HTML 去重后搜索占位文案统一为「输入搜索关键词…」（原 sidebar 为「搜索标签…」）
+那么 "src/sidebar/sidebar.html" 包含 "输入搜索关键词…"
 那么 "src/sidebar/sidebar.html" 包含 "btnSettings"
 那么 "src/window/window.html" 包含 "输入搜索关键词…"
 那么 "src/window/window.html" 包含 "btnSettings"
