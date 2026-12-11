@@ -9784,8 +9784,17 @@ step("那么", "getNodeHolder 先取叶子自身再回溯容器节点", () => {
 });
 
 step("那么", "主宿主与 PiP 的复制入口共用 getNodeHolder", () => {
-  const hits = (ctx.copyShell.match(/getNodeHolder\((copyBtn|copyX)\)/g) || []).length;
-  if (hits < 2) throw new Error(`复制入口未共用 getNodeHolder（命中 ${hits}）`);
+  // R3a（2026-12-12）点击委托路由化：主宿主复制入口收敛为路由表单一 holder 引用，
+  // PiP 入口保持直接调用。不变式不变（两端共用同一解析），守卫升级为三重校验：
+  // ①主路由显式引用 getNodeHolder；②PiP 仍直接调用 getNodeHolder(copyX)；
+  // ③分发器对路由 holder 统一调用（避免绕过）。
+  const main = (ctx.copyShell.match(/sel: "\.copy-x",\s*holder: getNodeHolder/g) || []).length;
+  const pip = (ctx.copyShell.match(/getNodeHolder\(copyX\)/g) || []).length;
+  const dispatch = ctx.copyShell.includes('typeof r.holder === "function" ? r.holder(btn)');
+  if (main < 1 || pip < 1 || !dispatch)
+    throw new Error(
+      `复制入口未共用 getNodeHolder（主路由 ${main}/PiP ${pip}/统一分发 ${dispatch ? 1 : 0}）`
+    );
 });
 
 step("那么", "PiP 复制不再直接读 node-row 的 data-id", () => {
