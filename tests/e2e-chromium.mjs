@@ -2512,21 +2512,16 @@ try {
     }
     // 取证 2：getDynamicRules 恰 4 条（9102–9105），无 ^https://github\.com
     assert.deepEqual(ids, [9102, 9103, 9104, 9105], `默认规则=${ids}`);
-    // v0.5.1 P1 真机断言：开启且 KEY 合法后 toast 应为「已生效」，不含「配置不完整」
-    // （v0.5.0 是先同步读旧配置导致误报的回归）。等待成功文案出现以避开旧 toast 残留。
-    // PR#46 教训：toast 约 2s 自动消退，CI 慢机可能错过 6s 等待窗口（一次 FAIL/复跑 PASS）。
-    // 改等持久态 badge「已生效」（启用失败时 badge 不会变绿），toast 仅做反向断言。
+    // v0.5.1 P1 真机断言：开启且 KEY 合法后不得再报「配置不完整」（v0.5.0 是先同步读旧
+    // 配置导致误报的回归）。断言载体 = 持久态 badge「已生效」——回归存在时 badge 恒为
+    // 「配置不完整」，本等待必超时失败，语义等价。
+    // toast 断言退役（PR#46 两次 CI 教训）：toast(text) 只切 class 不清 textContent
+    // （shell.js toast()），旧文案永久残留；且 badge 翻转早于 SW 回报触发的 toast 发射，
+    // 在两者间读 toast 是开竞态——badge 等待通过后仍可能读到上一条的残留文本。
     await winB.waitForFunction(
       () => document.querySelector("#ghProxyBadge").textContent.includes("已生效"),
       undefined,
       { timeout: 8000 }
-    );
-    const enableToast = await winB.evaluate(
-      () => (document.querySelector("#toast") || {}).textContent || ""
-    );
-    assert.ok(
-      !enableToast.includes("配置不完整"),
-      `v0.5.1 P1 回归：开启成功却报「配置不完整」: ${enableToast}`
     );
     const detail = await winB.evaluate(async () => {
       const rules = await chrome.declarativeNetRequest.getDynamicRules();
