@@ -66,10 +66,8 @@ for (const entry of audit.performance) {
   // 波幅超基线机 2.7 的 90%，跨项随机红），粗筛屏（factor>1）下无回退探测力、只产误报；
   // 本地严格档（factor≤1 基线机）照查不误。renderMs 其余档位与全部其他指标不受影响。
   const ciNoiseItem = factor > 1 && Number(lc) <= 50;
-  if (!ciNoiseItem)
-    check(`${lc}叶 renderMs`, entry.render.lastRenderMs, pb.renderMs, TOL.renderMs);
-  else
-    console.log(`[skip] ${lc}叶 renderMs（CI 粗筛屏剔除首渲噪声项，严格档仍查）`);
+  if (!ciNoiseItem) check(`${lc}叶 renderMs`, entry.render.lastRenderMs, pb.renderMs, TOL.renderMs);
+  else console.log(`[skip] ${lc}叶 renderMs（CI 粗筛屏剔除首渲噪声项，严格档仍查）`);
   check(`${lc}叶 domNodes`, entry.render.domNodes, pb.domNodes, TOL.domNodes);
   check(`${lc}叶 searchP50Ms`, entry.latency.search.p50, pb.searchP50Ms, TOL.latency);
   check(`${lc}叶 searchP95Ms`, entry.latency.search.p95, pb.searchP95Ms, TOL.latency);
