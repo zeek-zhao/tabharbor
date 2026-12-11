@@ -1,11 +1,11 @@
-// TabHarbor 扩展内部主页脚本（H2/H3/L5/L6，2026-11-24 主页审计）
+// TabHarbor 扩展内部主页脚本。
 // 从 chrome.storage 读 settings.homepage（Q1-Q4 定稿），渲染居中搜索框 + 常用网址网格，
 // 配置（引擎 / 自定义引擎 / 常用网址增删改排序）改动即持久化，主题跟随插件深/浅色。
 import * as store from "../core/store.js";
 import * as hp from "../core/homepage.js";
 import * as weather from "../core/weather.js";
 import * as onlineWp from "../core/wallpaper-online.js";
-// 2026-11-28 复核 G3：主页快捷键卡复用动作注册表渲染（与设置面板同源，键位随 keymap 生效）。
+// 主页快捷键卡复用动作注册表渲染（与设置面板同源，键位随 keymap 生效）。
 import * as keymap from "../core/keymap.js";
 import { markPerf } from "../core/perf.js";
 import {
@@ -157,18 +157,16 @@ function renderWallpaperControls() {
   if (scrim) scrim.value = String(wp.scrim);
   const scrimVal = $("#wpScrimVal");
   if (scrimVal) scrimVal.textContent = String(wp.scrim);
-  const presetRow = $("#wpPresetRow");
-  if (presetRow)
-    presetRow.classList.toggle("hidden", shownMode === "image" || shownMode === "url-image");
-  const galleryRow = $("#wpGalleryRow");
-  if (galleryRow)
-    galleryRow.classList.toggle("hidden", shownMode === "image" || shownMode === "url-image");
-  const imageRow = $("#wpImageRow");
-  if (imageRow) imageRow.classList.toggle("hidden", shownMode !== "image");
-  const urlRow = $("#wpUrlRow");
-  if (urlRow) urlRow.classList.toggle("hidden", shownMode !== "url-image");
-  const onlineRow = $("#wpOnlineRow");
-  if (onlineRow) onlineRow.classList.toggle("hidden", shownMode !== "url-image");
+  // 壁纸行显隐表驱动：值为该行隐藏的模式集合；urlActions 走 hidden 属性机制，单独处理。
+  const wpRowsHide = {
+    "#wpPresetRow": ["image", "url-image"],
+    "#wpGalleryRow": ["image", "url-image"],
+    "#wpImageRow": ["image"],
+    "#wpUrlRow": ["url-image"],
+    "#wpOnlineRow": ["url-image"],
+  };
+  for (const [sel, modes] of Object.entries(wpRowsHide))
+    $(sel)?.classList.toggle("hidden", modes.includes(shownMode));
   const urlActions = $("#wpUrlActions");
   if (urlActions) urlActions.hidden = shownMode !== "url-image";
   const urlInput = $("#wpImageUrl");
@@ -251,8 +249,8 @@ function renderEngines() {
 }
 
 // 常用网址网格（图标 + 标题；点击后台新标签打开）。
-// 2026-11-26：先渲染置顶站点，再按分类分组（SITE_CATEGORIES 顺序），组内保持用户排序。
-// 2026-11-27 复核 P1-4：当前选中的分类 chip（内存态，null=自动选第一个非空分类）。
+// 先渲染置顶站点，再按分类分组（SITE_CATEGORIES 顺序），组内保持用户排序。
+// 当前选中的分类 chip（内存态，null=自动选第一个非空分类）。
 let siteActiveCat = null;
 function renderSites() {
   const box = $("#homeSites");
@@ -262,16 +260,13 @@ function renderSites() {
     box.innerHTML = `<div class="home-empty"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span class="t">还没有常用网址</span><span class="d">点击「+ 添加」或在设置里管理常用站点</span></div>`;
     return;
   }
-  // 2026-11-27 复核 P1-4：分类改为 chip 单选切换——此前全部分类并排横向滚动，
-  // 窄面板下其他分类被滑出可视区（用户看到「只剩工作开发，而且是竖的」）。
-  // 现在头部一行 chip（置顶 + 各分类，含数量），点击切换下方网格；列数由 siteLayout.columns 控制。
+  // 分类 chip 单选切换——头部一行 chip（置顶 + 各分类，含数量），点击切换下方网格；列数由 siteLayout.columns 控制。
   const columns = hp.normalizeSiteColumns(cfg.siteLayout && cfg.siteLayout.columns);
   const gridCls = columns === "auto" ? "" : ` cols-${columns}`;
   const siteHtml = (s) =>
     `<a class="home-site${s.pinned ? " pinned" : ""}" data-idx="${cfg.sites.indexOf(s)}" href="${escapeHtml(s.url)}" target="_blank" rel="noreferrer" title="${escapeHtml(s.url)}"><span class="home-site-icon">${initialOf(s.title)}</span><span class="home-site-title">${escapeHtml(s.title)}</span></a>`;
   const pinned = sites.filter((s) => s.pinned);
-  // 2026-11-28 浏览器实测任务：置顶站点单独一行排在分类轨道之前，网格中不再重复展示；
-  // 去掉原「置顶」分类 chip（置顶已有独立行）。
+  // 置顶站点单独一行排在分类轨道之前，网格中不再重复展示。
   const groups = [{ id: "__all__", name: "全部", list: sites.filter((s) => !s.pinned) }];
   for (const cat of hp.SITE_CATEGORIES) {
     const inCat = sites.filter((s) => !s.pinned && (s.category || "other") === cat.id);
@@ -301,7 +296,7 @@ function renderSites() {
 function renderSiteEditList() {
   const box = $("#siteEditList");
   if (!box) return;
-  // 2026-11-27 P1：同步分类列数下拉。
+  // 同步分类列数下拉。
   const colsSel = $("#siteColumns");
   if (colsSel) colsSel.value = hp.normalizeSiteColumns(cfg.siteLayout && cfg.siteLayout.columns);
   const sites = cfg.sites || [];
@@ -334,23 +329,21 @@ function onSearch(e) {
   const isUrl = /^https?:\/\//i.test(q) || /^file:\/\//i.test(q);
   const engine = hp.findEngine(cfg, cfg.engine);
   const url = isUrl ? q : hp.engineSearchUrl(engine, q);
-  // AI 任务：主页搜索前台跳转（普通 URL 打开，网页获得焦点）；仅 background 模式后台打开。
+  // 主页搜索前台跳转（普通 URL 打开，网页获得焦点）；仅 background 模式后台打开。
   const mode = settings?.openTabMode || "foreground";
   const active = mode !== "background";
   if (chromeApi?.tabs?.create) void chromeApi.tabs.create({ url, active });
   else window.location.href = url;
 }
 
-// 2026-11-28 三轮复核 P1-1：主页真实键盘能力绑定（此前卡片提示了动作但主页无 keydown
-// 监听，“按了没反应”）——
-// 1) focus-panel（注册表 homeVisible 动作）→ tabharbor:open-side-panel 消息桥调起侧边栏；
+// 主页键盘能力绑定：1) focus-panel（注册表 homeVisible 动作）→ tabharbor:open-side-panel 消息桥调起侧边栏；
 // 2) 站点网格方向键在站点卡间移动焦点，Enter 由 <a href> 原生打开（卡片如实提示）。
 function onHomeKeydown(e) {
   const t = e.target;
   if (t && (t.closest?.("input, textarea, select, [contenteditable]") || t.isContentEditable))
     return;
   const site = t?.closest?.("#homeSites a.home-site");
-  // 2026-11-28 浏览器实测任务：← 专属 focus-panel（回面板），站点导航只吃 ↑/↓/→。
+  // ← 专属 focus-panel（回面板），站点导航只吃 ↑/↓/→。
   if (site && ["ArrowUp", "ArrowDown", "ArrowRight"].includes(e.key)) {
     const sites = [...document.querySelectorAll("#homeSites a.home-site")];
     const i = sites.indexOf(site);
@@ -364,8 +357,7 @@ function onHomeKeydown(e) {
     }
     return;
   }
-  // 2026-11-28 四轮复核 P2-1：body 级方向键 fallback——焦点不在站点卡上时首次按
-  // 方向键聚焦第一个站点（提示卡“↑↓ 在站点间移动选择”从此可达，不必先点击/Tab）。
+  // body 级方向键 fallback：焦点不在站点卡上时首次按方向键聚焦第一个站点。
   if (!site && ["ArrowUp", "ArrowDown", "ArrowRight"].includes(e.key)) {
     const firstSite = document.querySelector("#homeSites a.home-site");
     if (firstSite) {
@@ -378,8 +370,7 @@ function onHomeKeydown(e) {
   if (actionId !== "focus-panel") return;
   e.preventDefault();
   try {
-    // 2026-11-28 四轮复核 P2-2：读取应答区分成功/失败——SW sidePanel.open 被拒绝或
-    // 无接收方时给出可读提示（与 shell 口径一致），不再一律提示“已请求调起”。
+    // 读取应答区分成功/失败——SW sidePanel.open 被拒绝或无接收方时给出可读提示（与 shell 口径一致）。
     chromeApi?.runtime?.sendMessage?.({ type: "tabharbor:open-side-panel" }, (resp) => {
       if (chromeApi?.runtime?.lastError) {
         say("未能自动打开侧边栏，请点击浏览器工具栏的 TabHarbor 图标打开");
@@ -395,7 +386,7 @@ function onHomeKeydown(e) {
 
 // 常用网址点击：有 chrome.tabs 时拦截默认跳转，按后台规则用 tabs.create 打开。
 function onSiteClick(e) {
-  // 2026-11-27 复核 P1-4：分类 chip 点击——切换显示对应分类站点网格。
+  // 分类 chip 点击——切换显示对应分类站点网格。
   const chip = e.target.closest(".home-site-chip");
   if (chip) {
     siteActiveCat = chip.dataset.cat || null;
@@ -407,13 +398,12 @@ function onSiteClick(e) {
   const url = a.getAttribute("href");
   if (!url || !chromeApi?.tabs?.create) return; // 无扩展 API 时回退 <a target=_blank> 原行为
   e.preventDefault();
-  // AI 任务：与搜索同口径——前台普通跳转；仅 background 后台打开。
+  // 与搜索同口径——前台普通跳转；仅 background 后台打开。
   const mode = settings?.openTabMode || "foreground";
   void chromeApi.tabs.create({ url, active: mode !== "background" });
 }
 
-// 2026-11-29 复核 D2：右栏重复分类统计卡已移除。分类数量只在「常用网址」设置分页
-// 以一行摘要文字呈现（不渲染第二组 chip，主页分类选择只有中栏一处）。
+// 分类数量只在「常用网址」设置分页以一行摘要文字呈现（不渲染第二组 chip，主页分类选择只有中栏一处）。
 function renderGroupStats() {
   const box = $("#sitesGroupSummary");
   if (!box) return;
@@ -428,7 +418,7 @@ function renderGroupStats() {
     : "还没有站点，可点下方「恢复推荐站点」补回内置推荐。";
 }
 
-// ===== 2026-11-26 离线装饰（纯本地计算，不出站、不申请权限）=====
+// ===== 离线装饰（纯本地计算，不出站、不申请权限）=====
 const WEEKDAYS = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
 function greetingOf(hour) {
   if (hour < 6) return "夜深了，注意休息";
@@ -458,20 +448,18 @@ function renderDecorations() {
   show("#homeQuickbar", d.quickbar);
   show("#homeNotesWrap", d.notes);
   show("#homeKeysCard", d.keysCard);
-  // 2026-11-28 二次复核 P1-1：无宿主环境（独立主页 window.parent===window）隐藏宿主委托按钮。
+  // 无宿主环境（独立主页 window.parent===window）隐藏宿主委托按钮。
   const standalone = window.parent === window;
   document
     .querySelectorAll("#homeQuickbar [data-host-only]")
     .forEach((b) => (b.hidden = standalone));
-  // 2026-11-27 复核 P1-5：旧单条便签 UI 已移除，只保留 noteItems 多条列表。
+  // 历史注迁 docs/refactor/history-home-bind.md#home-js-l466（旧单条便签 UI 移除，现为多条便签）
   renderNoteItems();
   const keysList = $("#homeKeysList");
   if (keysList) {
-    // 2026-11-28 复核 G3：不再硬编码键位列表——按动作注册表渲染，键位读取本地 keymap
-    // （设置面板改键后主页提示卡同步显示实际生效键串）。
-    // 2026-11-28 三轮复核 P1-1：只展示主页真实绑定可执行的动作（homeVisible + home.js
-    // onHomeKeydown 分发），并如实列出主页自有键盘能力（站点卡聚焦后 Enter 原生打开链接），
-    // 杜绝“提示可按但按了无效”。
+    // 键位按动作注册表渲染，读取本地 keymap（设置面板改键后主页提示卡同步显示实际生效键串）。
+    // 只展示主页真实绑定可执行的动作（homeVisible + onHomeKeydown 分发），并如实列出主页自有键盘能力
+    // （站点卡聚焦后 Enter 原生打开链接），杜绝“提示可按但按了无效”。
     const map = keymap.normalizeKeymap(settings && settings.keymap);
     const regRows = keymap.KEY_ACTIONS.filter((a) => a.homeVisible).map(
       (a) =>
@@ -496,7 +484,7 @@ function renderDecorations() {
   if (d.clock) renderClock();
 }
 
-// 2026-11-27 审计 P1：多条便签渲染——文本/日期/提醒/完成态，到期高亮（纯本地，不申请通知权限）。
+// 多条便签渲染——文本/日期/提醒/完成态，到期高亮（纯本地，不申请通知权限）。
 function todayStr() {
   const d = new Date();
   const p = (n) => String(n).padStart(2, "0");
@@ -524,7 +512,7 @@ function renderNoteItems() {
     })
     .join("");
 }
-// ===== 2026-11-26 天气卡片（任务 4）：手动城市、单次请求、失败隐藏 =====
+// ===== 天气卡片：手动城市、单次请求 =====
 function renderWeatherControls() {
   const w = cfg.weather || hp.DEFAULT_HOMEPAGE.weather;
   const enabled = $("#weatherEnabled");
@@ -547,15 +535,15 @@ async function refreshWeather() {
   let coords = { latitude: w.latitude, longitude: w.longitude };
   const errEl = $("#homeWeatherError");
   const retryBtn = $("#homeWeatherRetry");
-  // 2026-11-28 复核 G8：重试入口常驻（手动城市/定位模式均可一键重试）。
-  // 2026-11-28 二次复核 P2-2：文案统一「重试」，title 按模式区分。
+  // 重试入口常驻（手动城市/定位模式均可一键重试）。
+  // 文案统一「重试」，title 按模式区分。
   if (retryBtn) {
     retryBtn.hidden = false;
     retryBtn.title = w.mode === "location" ? "重新定位" : "重新获取天气";
   }
-  // 2026-11-29 复核 D3：权限状态行不依赖天气请求结果——先渲染，避免网络慢时状态缺失。
+  // 权限状态行不依赖天气请求结果——先渲染，避免网络慢时状态缺失。
   void renderWeatherPermission();
-  // 2026-11-29 阶段 D：手动城市模式仍走 geocoding；城市名为空不发请求（不出站、不误导失败）。
+  // 手动城市模式仍走 geocoding；城市名为空不发请求（不出站、不误导失败）。
   if (w.mode === "manual" && (coords.latitude == null || coords.longitude == null)) {
     if (!w.city) {
       card.hidden = false;
@@ -581,7 +569,7 @@ async function refreshWeather() {
   }
   const cur = await weather.fetchCurrentWeather(coords, w.unit, globalThis.fetch);
   if (!cur) {
-    // 2026-11-28 复核 G8：失败不再隐藏卡片——保留最近成功数据并显示可读错误 + 重试入口。
+    // 失败不再隐藏卡片——保留最近成功数据并显示可读错误 + 重试入口。
     card.hidden = false;
     if (errEl) {
       errEl.textContent =
@@ -596,7 +584,7 @@ async function refreshWeather() {
     return;
   }
   if (errEl) errEl.hidden = true;
-  // 2026-11-29 复核 D3：定位模式下同步刷新权限状态行（granted/denied/prompt/未知）。
+  // 定位模式下同步刷新权限状态行（granted/denied/prompt/未知）。
   void renderWeatherPermission();
   const cityEl = $("#homeWeatherCity");
   const tempEl = $("#homeWeatherTemp");
@@ -605,7 +593,7 @@ async function refreshWeather() {
   if (tempEl)
     tempEl.textContent = `${Math.round(cur.temperature)}°${cur.unit === "fahrenheit" ? "F" : "C"}`;
   if (descEl) descEl.textContent = cur.label;
-  // AI 任务：今日起 4 天预报（数据与当前天气同一次请求返回）。
+  // 今日起 4 天预报（数据与当前天气同一次请求返回）。
   const daysBox = $("#homeWeatherDays");
   if (daysBox) {
     const w0 = new Date();
@@ -656,17 +644,17 @@ async function onWeatherAction(e) {
   } else if (id === "weatherUseLocation") {
     await requestLocation();
   } else if (id === "homeWeatherRetry") {
-    // 2026-11-28 复核 G8：卡片重试入口——定位模式重试定位，手动模式直接重新拉取天气。
+    // 卡片重试入口——定位模式重试定位，手动模式直接重新拉取天气。
     const w = cfg.weather || hp.DEFAULT_HOMEPAGE.weather;
     if (w.mode === "location") await requestLocation();
     else await refreshWeather();
   }
 }
 
-// 2026-11-27 审计 P1：用户显式定位（配置面板「使用当前位置」与卡片「重新定位」共用）。
-// 2026-11-29 阶段 D：补状态机（定位中禁用按钮 + 等待提示）、冻结文案、成功后回写 cfg。
+// 用户显式定位（配置面板「使用当前位置」与卡片「重新定位」共用）。
+// 定位状态机：定位中禁用按钮 + 等待提示、冻结文案、成功后回写 cfg。
 // 仅用户点击触发、只取一次（不 watchPosition）；按错误码给可读提示，失败不隐藏定位入口。
-// 2026-11-29 复核 D3：定位权限状态机（granted / denied / prompt / unknown）。
+// 定位权限状态机（granted / denied / prompt / unknown）。
 // 只读不猜：Permissions API 不可用或查询异常时进入「状态未知」，不伪造 granted/denied。
 // 红线：不承诺「在扩展内重新授权即可」——浏览器定位权限只能在浏览器/系统站点权限中恢复。
 async function geoPermissionState() {
@@ -703,8 +691,7 @@ async function renderWeatherPermission() {
 }
 
 function geoErrorMessage(code) {
-  // P0-4（2026-12-02 审计）：文案统一由核心纯函数 geoDiagnosticMessage 按原因拆分生成
-  //（denied/unavailable/timeout/unknown 五类，均含恢复步骤与手动城市回退）。
+  // 文案统一由核心纯函数 geoDiagnosticMessage 按原因拆分生成（denied/unavailable/timeout/unknown 五类，均含恢复步骤与手动城市回退）。
   return hp.geoDiagnosticMessage({
     reason: code === 1 ? "denied" : code === 2 ? "unavailable" : code === 3 ? "timeout" : "unknown",
     code,
@@ -729,7 +716,7 @@ async function requestLocation() {
       errEl.textContent = msg;
       errEl.hidden = false;
     }
-    // 2026-11-28 复核 G8：定位失败提示整合进卡片状态——卡片可见并保留重试入口。
+    // 定位失败提示整合进卡片状态——卡片可见并保留重试入口。
     const card = $("#homeWeather");
     const retryBtn = $("#homeWeatherRetry");
     if (card && (cfg.weather || hp.DEFAULT_HOMEPAGE.weather).enabled) card.hidden = false;
@@ -745,8 +732,7 @@ async function requestLocation() {
     return;
   }
   setBusy(true);
-  // P0-4（2026-12-02 审计）：定位诊断——记录 API 存在性、权限状态与错误 code；
-  // 仅收集用于诊断呈现，不写入任何持久化状态，权限查询失败也如实标注 unavailable。
+  // 定位诊断——记录 API 存在性、权限状态与错误 code；仅收集用于诊断呈现，不写入任何持久化状态，权限查询失败也如实标注 unavailable。
   const geoDiag = { hasApi: true, permission: "unknown", code: 0 };
   try {
     navigator.permissions &&
@@ -764,10 +750,10 @@ async function requestLocation() {
   const onGeoError = (error) => {
     // 失败保留上一次成功配置，不写脏坐标；不自动重试（只有用户点「重试」才再次定位）。
     setBusy(false);
-    // P0-4：记录错误 code，文案按原因拆分（拒绝/不可用/超时/未知）。
+    // 记录错误 code，文案按原因拆分（拒绝/不可用/超时/未知）。
     geoDiag.code = error && error.code;
     showErr(geoErrorMessage(geoDiag.code));
-    // 2026-11-29 复核 D3：拒绝/失败后刷新权限状态行，让恢复步骤与真实权限状态一致。
+    // 拒绝/失败后刷新权限状态行，让恢复步骤与真实权限状态一致。
     void renderWeatherPermission();
   };
   const onGeoPos = async (pos) => {
@@ -782,7 +768,7 @@ async function requestLocation() {
       longitude: pos.coords.longitude,
     });
     await store.saveSettings({ homepage: cfg }, chromeApi);
-    // 2026-11-29 阶段 D：保存后回写重载的 homepage，避免 refreshWeather 用陈旧配置。
+    // 保存后回写重载的 homepage，避免 refreshWeather 用陈旧配置。
     settings = await store.loadAll(chromeApi).then((a) => a.settings || settings);
     cfg = (settings && settings.homepage) || cfg;
     renderWeatherControls();
@@ -807,9 +793,9 @@ async function requestLocation() {
 }
 
 // ===== 2026-11-26 外链音乐（阶段 1）：iframe 卡片，默认不自动播放 =====
-// AI 任务：完整播放器状态（内存态；音量/循环/随机/静音持久化在 music.local）。
+// 完整播放器状态（内存态；音量/循环/随机/静音持久化在 music.local）。
 let musicAudio = null; // <audio> 单例
-// 2026-11-29 复核 C：本地音频只走「文件选择器 → 会话 object URL」。
+// 本地音频只走「文件选择器 → 会话 object URL」。
 // object URL 绝不落库（刷新即失效），配置里只保存曲目元数据与 source=file。
 const musicSessionUrls = new Map(); // trackId -> blob: object URL（仅本次会话有效）
 const musicResolveTrackUrl = (track) =>
@@ -837,7 +823,7 @@ function musicListTracks() {
   const pl = (local.playlists || []).find((p) => p.id === local.activeListId);
   let queue = tracks;
   if (pl) queue = pl.trackIds.map((id) => tracks.find((t) => t.id === id)).filter(Boolean);
-  // 2026-11-28 复核 G6：启动/重渲染时从持久化的 curTrackId 恢复当前曲目定位。
+  // 启动/重渲染时从持久化的 curTrackId 恢复当前曲目定位。
   if (musicIndex < 0 && local.curTrackId) {
     const idx = queue.findIndex((t) => t.id === local.curTrackId);
     if (idx >= 0) musicIndex = idx;
@@ -852,23 +838,20 @@ function renderMusic() {
   if (!card) return;
   const hasLocal = (music.local?.tracks || []).length > 0;
   const embedUrl = hp.normalizeMusicUrl(music.external?.embedUrl || "");
-  // 2026-11-28 四轮复核 P1-1：卡片只要启用就显示——无本地曲目且无外链时进入空状态
-  // （提示 + 添加入口），不再整体隐藏（旧逻辑导致第一条本地曲目正常 UI 路径不可达）。
+  // 卡片只要启用就显示——无本地曲目且无外链时进入空状态（提示 + 添加入口），不再整体隐藏。
   card.hidden = !music.enabled;
-  // 2026-11-28 三轮复核 P1-2 / 四轮复核 P1-1：四态显隐收敛——
-  // P1-1（2026-12-02 审计，MCP 真机核验后）：仅外链模式不再整体隐藏本地控件区，
+  // 四态显隐收敛：仅外链模式不再整体隐藏本地控件区，
   // 改为 ext-locked 置灰我方播放控件（平台外链不支持我方控件，Mini/Normal 仍可用）；
   // local-only：隐藏「外链兜底打开」；empty：只显示空状态添加入口；mixed：全部可用。
   const musicMode =
     hasLocal && embedUrl ? "mixed" : hasLocal ? "local" : embedUrl ? "external" : "empty";
   const playerWrap = $("#homeMusicPlayer");
-  // TH-PLAN-2026-12-02-02 P0-5：网易云队列模式——队列已拉取且外链平台为网易云时，
-  // 我方上一曲/下一曲接管队列切换，其余控件（播放/暂停/进度/歌词）仍按平台外链置灰。
+  // 网易云队列模式——队列已拉取且外链平台为网易云时，我方上一曲/下一曲接管队列切换，其余控件（播放/暂停/进度/歌词）仍按平台外链置灰。
   const queueOn = neteaseQueueActive();
   // 队列当前曲目（提前算：四态收敛与置灰判断都要用）。
   const qTrack = queueOn ? neteaseQueue?.tracks?.[neteaseQueueIndex] : null;
   if (playerWrap) {
-    // TH-PLAN-2026-12-02-02 真机回归：队列模式不算空态——控件区保持可见。
+    // 队列模式不算空态——控件区保持可见。
     playerWrap.hidden = musicMode === "empty" && !queueOn;
     // ext-locked：仅外链模式置灰我方控件（真实 disabled，不渲染可点但无效的伪可用按钮）。
     // 队列模式：曲目录 audioUrl 可直播时全控件可用；不可直播（iframe 回退）时除上一曲/
@@ -905,7 +888,7 @@ function renderMusic() {
   if (openExternalBtn)
     openExternalBtn.hidden = musicMode === "local" || (musicMode === "empty" && !queueOn);
   const emptyBox = $("#homeMusicEmpty");
-  // TH-PLAN-2026-12-02-02 真机回归：队列模式不算空态——空态提示不再与队列播放器同屏。
+  // 队列模式不算空态——空态提示不再与队列播放器同屏。
   if (emptyBox) emptyBox.hidden = musicMode !== "empty" || queueOn;
   renderMusicPlayer({ lists: true, tracks: true, queue: true });
   if (frame) frame.innerHTML = "";
@@ -942,30 +925,11 @@ function renderMusic() {
     const qSrc =
       qTrack.sourceUrl ||
       `${neteaseOrigin}/outchain/player?type=2&id=${qTrack.externalId || ""}&auto=0&height=66`;
-    const qIframe = document.createElement("iframe");
-    qIframe.setAttribute("src", qSrc);
-    qIframe.setAttribute("loading", "lazy");
-    qIframe.setAttribute("title", qTrack.title || "网易云单曲外链试听");
-    qIframe.setAttribute("allow", "autoplay; encrypted-media");
-    qIframe.setAttribute("referrerpolicy", "no-referrer");
-    qIframe.style.width = "100%";
-    qIframe.style.height = "66px";
-    qIframe.style.border = "0";
-    qIframe.style.borderRadius = "10px";
-    let qSettled = false;
-    const qFail = () => {
-      if (qSettled) return;
-      qSettled = true;
-      qIframe.remove();
-      if (fallback) fallback.classList.remove("hidden");
-    };
-    const qTimer = window.setTimeout(qFail, 20000);
-    qIframe.addEventListener("load", () => {
-      qSettled = true;
-      window.clearTimeout(qTimer);
+    mountExternalIframe({
+      src: qSrc,
+      title: qTrack.title || "网易云单曲外链试听",
+      height: "66px",
     });
-    qIframe.addEventListener("error", qFail);
-    frame.appendChild(qIframe);
     const openBtnQ = $("#homeMusicOpen");
     if (openBtnQ) openBtnQ.dataset.url = qSrc;
     const fallbackOpenQ = $("#homeMusicFallbackOpen");
@@ -979,18 +943,34 @@ function renderMusic() {
     return;
   }
   busyAudio.pause();
+  mountExternalIframe({
+    src: embedUrl,
+    title: music.external.title || "外链音乐播放器",
+    height: `${music.external.height || 166}px`,
+  });
+  const openBtn = $("#homeMusicOpen");
+  if (openBtn) openBtn.dataset.url = music.external.fallbackUrl || embedUrl;
+  if (fallback) fallback.dataset.url = music.external.fallbackUrl || embedUrl;
+  const fallbackOpen = $("#homeMusicFallbackOpen");
+  if (fallbackOpen) fallbackOpen.dataset.url = music.external.fallbackUrl || embedUrl;
+}
+
+// 外链 iframe 统一构建（单曲回退与歌单外链共用）：属性与 20 秒超时兜底一致。
+// P1-1（2026-12-02 审计）：超时放宽到 20 秒——MCP 真机核验网易云歌单外链
+// 异步加载可达 10 秒以上，8 秒会误报失败；load 事件到达即清失败计时器。
+function mountExternalIframe({ src, title, height }) {
+  const frame = $("#homeMusicFrame");
+  const fallback = $("#homeMusicFallback");
   const iframe = document.createElement("iframe");
-  iframe.setAttribute("src", embedUrl);
+  iframe.setAttribute("src", src);
   iframe.setAttribute("loading", "lazy");
-  iframe.setAttribute("title", music.external.title || "外链音乐播放器");
+  iframe.setAttribute("title", title);
   iframe.setAttribute("allow", "autoplay; encrypted-media");
   iframe.setAttribute("referrerpolicy", "no-referrer");
   iframe.style.width = "100%";
-  iframe.style.height = `${music.external.height || 166}px`;
+  iframe.style.height = height;
   iframe.style.border = "0";
   iframe.style.borderRadius = "10px";
-  // P1-1（2026-12-02 审计）：超时放宽到 20 秒——MCP 真机核验网易云歌单外链
-  // 异步加载可达 10 秒以上，8 秒会误报失败；load 事件到达即清失败计时器。
   let settled = false;
   const fail = () => {
     if (settled) return;
@@ -1005,11 +985,6 @@ function renderMusic() {
   });
   iframe.addEventListener("error", fail);
   frame.appendChild(iframe);
-  const openBtn = $("#homeMusicOpen");
-  if (openBtn) openBtn.dataset.url = music.external.fallbackUrl || embedUrl;
-  if (fallback) fallback.dataset.url = music.external.fallbackUrl || embedUrl;
-  const fallbackOpen = $("#homeMusicFallbackOpen");
-  if (fallbackOpen) fallbackOpen.dataset.url = music.external.fallbackUrl || embedUrl;
 }
 
 // 播放器 UI 渲染：播放列表 chips / 当前曲目 / 进度 / 控件状态 / 曲目列表。
@@ -1030,7 +1005,7 @@ function renderMusicPlayer({ lists = false, tracks = false, queue = false } = {}
   if (listToggle) listToggle.setAttribute("aria-pressed", String(!listHidden));
   const plBox = $("#homeMusicPlaylists");
   if (plBox && lists) {
-    // 2026-11-28 二次复核 P2：播放列表管理——chips + 新建（＋）+ 当前列表重命名/删除。
+    // 播放列表管理——chips + 新建（＋）+ 当前列表重命名/删除。
     plBox.innerHTML =
       (local.playlists || [])
         .map(
@@ -1044,7 +1019,7 @@ function renderMusicPlayer({ lists = false, tracks = false, queue = false } = {}
         : "");
   }
   if (renderQueue) {
-    // TH-PLAN-2026-12-02-02 P0-5：网易云队列模式覆盖当前曲元数据（标题/作者/封面/时长）。
+    // 网易云队列模式覆盖当前曲元数据（标题/作者/封面/时长）。
     const queueOnNow = neteaseQueueActive();
     if (queueOnNow && neteaseQueue?.tracks?.length) {
       cur = neteaseQueue.tracks[neteaseQueueIndex] || null;
@@ -1056,7 +1031,7 @@ function renderMusicPlayer({ lists = false, tracks = false, queue = false } = {}
     const artist = $("#homeMusicArtist");
     if (title) title.textContent = cur ? cur.title : "未选择曲目";
     if (artist) artist.textContent = cur ? cur.artist || "" : "";
-    // 2026-11-28 复核 G6：有封面字段时展示封面缩略图。
+    // 有封面字段时展示封面缩略图。
     const coverEl = $("#homeMusicCover");
     if (coverEl) {
       const cov = hp.normalizeMusicUrl(cur?.cover || "");
@@ -1073,7 +1048,7 @@ function renderMusicPlayer({ lists = false, tracks = false, queue = false } = {}
   }
   const tracksBox = $("#homeMusicTracks");
   if (tracksBox && tracks) {
-    // TH-PLAN-2026-12-02-02 P0-5：网易云队列模式渲染队列行（data-queue-idx）并高亮当前曲。
+    // 网易云队列模式渲染队列行（data-queue-idx）并高亮当前曲。
     const queueRows = neteaseQueueActive() && neteaseQueue?.tracks?.length;
     if (queueRows) {
       tracksBox.innerHTML = neteaseQueue.tracks
@@ -1085,7 +1060,7 @@ function renderMusicPlayer({ lists = false, tracks = false, queue = false } = {}
         )
         .join("");
     } else
-      // 2026-11-28 二次复核 P2：曲目行内 ↑/↓ 排序（首尾自动禁用）。
+      // 曲目行内 ↑/↓ 排序（首尾自动禁用）。
       tracksBox.innerHTML = musicQueue
         .map(
           (t, i) =>
@@ -1131,9 +1106,8 @@ function musicMediaErrorMessage(error) {
   return "音乐加载失败：请检查 HTTPS 音频直链、媒体格式和音源是否可访问";
 }
 
-// 2026-12-01 M4 P1-1（BDD 契约）：本地音频与外链 iframe 互斥。
-// 播放本地曲目时移除外链 iframe（销毁其播放）；外链重新嵌入时暂停本地音频；
-// 用户暂停本地播放且无连播时恢复外链嵌入。
+// 本地音频与外链 iframe 互斥（BDD 契约）：播放本地曲目时移除外链 iframe（销毁其播放）；
+// 外链重新嵌入时暂停本地音频；用户暂停本地播放且无连播时恢复外链嵌入。
 function stopExternalEmbed() {
   const frame = $("#homeMusicFrame");
   if (frame && frame.firstChild) frame.innerHTML = "";
@@ -1197,7 +1171,7 @@ function musicPlayAt(i) {
   audio.src = playUrl;
   audio.volume = local.muted ? 0 : local.volume;
   stopExternalEmbed();
-  // 2026-11-28 复核 G6：当前曲目 id 持久化（下次打开主页可恢复定位）。
+  // 当前曲目 id 持久化（下次打开主页可恢复定位）。
   if (track.id && cfg.music?.local) {
     cfg.music.local.curTrackId = track.id;
     void persistMusicLocal();
@@ -1209,8 +1183,7 @@ function musicPlayAt(i) {
       say(musicMediaErrorMessage(audio.error));
     }
   });
-  // 2026-12-01 真机复测缺陷：切歌后只做轻量重绘，标题/封面停留在「未选择曲目」。
-  // 索引已变，必须队列级渲染刷新当前曲目头部（列表 DOM 仍不受影响）。
+  // 切歌后必须队列级渲染刷新当前曲目头部（标题/封面随索引更新；列表 DOM 仍不受影响）。
   renderMusicPlayer({ queue: true });
 }
 
@@ -1257,7 +1230,7 @@ function renderMusicControls() {
   if (provider) provider.value = music.external.provider || "soundcloud";
   const source = $("#musicSource");
   if (source) source.value = music.external.sourceUrl || "";
-  // 2026-11-28 浏览器实测任务：公开候选音源（Archive embed / Radio 电台 / Jamendo 配置说明）。
+  // 公开候选音源（Archive embed / Radio 电台 / Jamendo 配置说明）。
   const suggestions = $("#musicSuggestions");
   if (suggestions && !suggestions.childElementCount) {
     suggestions.innerHTML = hp.MUSIC_SUGGESTIONS.map(
@@ -1265,7 +1238,7 @@ function renderMusicControls() {
         `<button class="home-site-chip" data-suggest="${escapeHtml(s.id)}" type="button" title="${escapeHtml(s.hint)}">${escapeHtml(s.name)}</button>`
     ).join("");
   }
-  // 2026-11-29 复核 D5：公开候选音源元数据（名称 + 来源 + 许可），点击填入链接。
+  // 公开候选音源元数据（名称 + 来源 + 许可），点击填入链接。
   const candidates = $("#musicCandidates");
   if (candidates && !candidates.childElementCount) {
     candidates.innerHTML = hp.MUSIC_CANDIDATES.map(
@@ -1280,8 +1253,7 @@ function renderMusicControls() {
   }
   const hint = $("#musicHint");
   if (hint) hint.textContent = music.external.embedUrl ? "已解析嵌入链接。" : "";
-  // P1-2（2026-12-02 审计）：来源平台切换后候选区立即重绘为当前平台候选
-  //（绑定一次；候选区与平台下拉同源，不在切换时整面板重绘）。
+  // 来源平台切换后候选区立即重绘为当前平台候选（绑定一次；候选区与平台下拉同源，不在切换时整面板重绘）。
   if (provider && !provider.dataset.changeBound) {
     provider.dataset.changeBound = "1";
     provider.addEventListener("change", () => renderProviderCandidates());
@@ -1289,15 +1261,14 @@ function renderMusicControls() {
   renderProviderCandidates();
 }
 
-// P1-2（2026-12-02 审计）：按平台分组的候选区渲染。selfTest 候选 = 本机自测
-//（MCP 真机核验可嵌入/可渲染），与随包内置样本（CC0）不同，不会默认写入配置；
+// 按平台分组的候选区渲染：selfTest 候选 = 本机自测（与随包内置 CC0 样本不同，不默认写入配置）；
 // 其他平台不预置直链（不编造未核验 URL），只给填写指引。
 function renderProviderCandidates() {
   const wrap = $("#musicProviderCandidates");
   if (!wrap) return;
   const provider = $("#musicProvider");
   const pid = provider ? provider.value : "soundcloud";
-  // TH-PLAN-2026-12-02-02 P0-5：网易云平台下显示「获取网易云歌单」按钮（其余平台隐藏）。
+  // 网易云平台下显示「获取网易云歌单」按钮（其余平台隐藏）。
   const fetchBtn = $("#musicNeteaseFetch");
   if (fetchBtn) fetchBtn.hidden = pid !== "netease-outchain";
   const rows = (hp.MUSIC_PROVIDER_CANDIDATES || []).filter((c) => c.provider === pid);
@@ -1323,8 +1294,7 @@ function renderProviderCandidates() {
       : "");
 }
 
-// P1-2：平台候选「一键填入并解析」委托——同步来源平台下拉与链接输入框后，
-// P1-1（TH-PLAN-2026-12-02-02）：立即复用「解析并应用」流程（不再要求手动再点一次）；
+// 平台候选「一键填入并解析」委托——同步来源平台下拉与链接输入框后，立即复用「解析并应用」流程；
 // 结果提示保留「核对许可」措辞。与旧候选（data-candidate-fill）互不干扰。
 $("#homeCfgMask")?.addEventListener("click", (e) => {
   const pfill = e.target.closest("[data-provider-candidate-fill]");
@@ -1338,14 +1308,13 @@ $("#homeCfgMask")?.addEventListener("click", (e) => {
   void applyExternalSource(url, pid || "custom", true);
 });
 
-// ===== 网易云队列适配（TH-PLAN-2026-12-02-02 P0-5）=====
+// ===== 网易云队列适配（会话内存，不落盘）=====
 // 队列只存会话内存（不写持久化配置）：刷新后需重新拉取，避免把平台元数据落盘。
 const neteaseOrigin = "https:" + "//music.163.com";
 let neteaseQueue = null;
 let neteaseQueueIndex = 0;
 
-// TH-PLAN-2026-12-02-02 真机回归：只看会话队列本身（队列仅由网易云拉取写入；
-// 旧 gate 要求 external.provider === netease-outchain，裸拉取后不成立，队列永不激活）。
+// 只看会话队列本身：队列仅由网易云拉取写入。
 function neteaseQueueActive() {
   return !!(neteaseQueue && neteaseQueue.tracks?.length);
 }
@@ -1394,12 +1363,10 @@ async function requestNeteaseQueue() {
   const btn = $("#musicNeteaseFetch");
   const pid = $("#musicProvider")?.value || "";
   const raw = ($("#musicSource")?.value || "").trim();
-  // TH-PLAN-2026-12-02-02 真机回归修复：守卫改用 parseNeteaseOutchain——
-  // parseMusicEmbed 返回值不含歌单 id 字段，旧守卫恒失败（按钮点不通）。
+  // 历史缺陷注迁 docs/refactor/history-home-bind.md#home-js-l1397（旧守卫恒失败，已改用 parseNeteaseOutchain）
   const od = raw ? parseNeteaseOutchain(raw) : null;
   if (!od || od.type !== "4" || !od.id) {
-    // 2026-12-02 提示词：用户通常直接粘分享链接（playlist?id=… 或 #/playlist?id=…），
-    // 解析器已兼容，提示语也要给出这种写法，不能只认 outchain。
+    // 提示语兼容分享链接写法（playlist?id=… 或 #/playlist?id=…），不能只认 outchain。
     say("请先填入网易云歌单链接（playlist?id=… 或 outchain/player?type=4&id=…）");
     return;
   }
@@ -1437,8 +1404,7 @@ async function requestNeteaseQueue() {
     neteaseQueue = playlistDetailToQueue(res.payload);
     neteaseQueueIndex = 0;
     say(`已拉取网易云歌单「${neteaseQueue.name}」（${neteaseQueue.tracks.length} 首，会话内有效）`);
-    // TH-PLAN-2026-12-02-02 真机回归：拉取成功即激活播放器——卡片隐藏时只看到
-    // toast 没有入口；启用卡片、复位到首曲并按队列渲染。
+    // 拉取成功即激活播放器——启用卡片、复位到首曲并按队列渲染（否则卡片隐藏时只看到 toast 没有入口）。
     cfg.music.enabled = true;
     neteaseQueueIndex = 0;
     await persistMusicLocal();
@@ -1454,13 +1420,12 @@ async function requestNeteaseQueue() {
   }
 }
 
-// 2026-11-28 四轮复核 P2-4：列表 id 带随机段（与曲目 id 口径一致），避免同毫秒新建碰撞。
+// 列表 id 带随机段（与曲目 id 口径一致），避免同毫秒新建碰撞。
 function musicCreateListId() {
   return `list-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-// 2026-11-29 复核 C：本地音频文件选择器第一版。
-// 只做三件事：选文件 → URL.createObjectURL 生成会话播放地址 → 存曲目元数据（不含 blob）。
+// 本地音频文件选择器：选文件 → URL.createObjectURL 生成会话播放地址 → 存曲目元数据（不含 blob）。
 // 明确不做：读取任意本地绝对路径、把文件内容/Blob 写进 chrome.storage、承诺刷新后仍可播放。
 async function musicPickLocalFiles(fileList) {
   const files = [...(fileList || [])].filter((f) => f && /^audio\//.test(f.type || ""));
@@ -1524,9 +1489,7 @@ async function musicPickLocalFiles(fileList) {
   say(`已加入 ${added.length} 首本地音频（仅本次会话可播放，刷新后需重新选择）`);
 }
 
-// 2026-11-28 四轮复核 P1-1：新增曲目流程抽为独立函数——卡片添加按钮、空状态入口
-// （#homeMusicEmptyAdd）、设置面板入口（#musicAddTrack）共用同一实现，
-// 三条 UI 路径都可达第一条本地曲目。
+// 新增曲目流程抽为独立函数——卡片添加按钮、空状态入口（#homeMusicEmptyAdd）、设置面板入口（#musicAddTrack）三条 UI 路径共用同一实现。
 let editingMusicTrackId = "";
 function openMusicTrackDialog(track = null) {
   const dialog = $("#musicTrackDialog");
@@ -1560,8 +1523,7 @@ async function saveMusicTrackForm(event) {
   const form = $("#musicTrackForm");
   if (!form?.reportValidity()) return;
   const raw = Object.fromEntries(new FormData(form).entries());
-  // P1-3（2026-12-02 审计）：曲目地址先经 normalizeMusicTrackUrl 边界校验——
-  // file/blob/data 伪协议与本地绝对路径一律拒绝且不入库（本地音频走文件选择器会话地址）。
+  // 曲目地址先经 normalizeMusicTrackUrl 边界校验——file/blob/data 伪协议与本地绝对路径一律拒绝且不入库（本地音频走文件选择器会话地址）。
   const trackUrlCheck = hp.normalizeMusicTrackUrl(raw.url);
   if (!trackUrlCheck.ok) {
     say(trackUrlCheck.reason + " 未保存");
@@ -1619,8 +1581,7 @@ async function saveMusicTrackForm(event) {
   }
   await persistMusicLocal();
   $("#musicTrackDialog")?.close?.();
-  // 2026-12-01 真机复测缺陷：保存首条曲目后只刷新播放器/控件，未调 renderMusic()，
-  // 整卡模式显隐不切换（空状态残留、播放器不可达）。整卡渲染含列表重建，勿重复调用。
+  // 保存曲目后必须调 renderMusic() 整卡刷新（模式显隐切换依赖它；整卡渲染含列表重建，勿重复调用）。
   renderMusic();
   renderMusicControls();
   say(existing ? "曲目已更新" : "曲目已添加");
@@ -1628,8 +1589,7 @@ async function saveMusicTrackForm(event) {
 
 async function onMusicAction(e) {
   const button = e.target.closest?.("button");
-  // 2026-12-01 真机复测缺陷：按钮守卫曾拦截 #musicEnabled 复选框点击，
-  // 设置面板「显示音乐卡片」开关无法生效（分支成死代码）。复选框事件先于守卫识别。
+  // #musicEnabled 复选框事件先于按钮守卫识别（否则设置面板「显示音乐卡片」开关无法生效）。
   const checkbox = e.target.id === "musicEnabled" ? e.target : e.target.closest?.("#musicEnabled");
   if (!button && !checkbox) return;
   const id = button?.id || checkbox?.id;
@@ -1651,8 +1611,7 @@ async function onMusicAction(e) {
   } else if (id === "musicNeteaseFetch") {
     void requestNeteaseQueue();
   } else if (id === "musicClear") {
-    // 2026-11-28 浏览器实测任务：清除外链音乐必须保留本地曲目/播放列表/偏好——
-    // 仅重置 external 段（enabled 随本地内容存在与否保留），不动 local。
+    // 清除外链音乐必须保留本地曲目/播放列表/偏好——仅重置 external 段（enabled 随本地内容存在与否保留），不动 local。
     const prev = cfg.music || hp.DEFAULT_HOMEPAGE.music;
     const hasLocal = (prev.local?.tracks || []).length > 0;
     cfg.music = hp.normalizeMusic({
@@ -1678,9 +1637,7 @@ async function onMusicAction(e) {
       say("先添加曲目或配置外链");
       return;
     }
-    // 2026-12-01 真机复测缺陷：重载后 musicIndex 已从 curTrackId 恢复而 audio.src
-    // 为空，旧条件 !audio.src && musicIndex < 0 不成立，落到裸 audio.play() 空放
-    // （图标暂停、时间恒停 00:00）。凡无源一律走 musicPlayAt 补设音频源。
+    // 凡无源（audio.src 为空）一律走 musicPlayAt 补设音频源，不裸 play()（避免空放：图标暂停、时间停 00:00）。
     if (!audio.src && musicQueue.length) musicPlayAt(musicIndex < 0 ? 0 : musicIndex);
     else if (audio.paused) void audio.play();
     else audio.pause();
@@ -1706,7 +1663,7 @@ async function onMusicAction(e) {
     await persistMusicLocal();
     renderMusicPlayer();
   } else if (id === "homeMusicAddTrack" || id === "homeMusicEmptyAdd" || id === "musicAddTrack") {
-    // 2026-11-28 四轮复核 P1-1：卡片按钮 / 空状态入口 / 设置面板入口共用同一新增流程。
+    // 卡片按钮 / 空状态入口 / 设置面板入口共用同一新增流程。
     await musicAddTrackFlow();
   } else if (id === "musicPickFile" || id === "homeMusicEmptyPick") {
     // 打开系统文件选择器（隐藏 input，避免原生控件破坏卡片排版）。
@@ -1734,7 +1691,7 @@ function onMusicPlayerInput(e) {
 }
 
 function onMusicPlayerClick(e) {
-  // 2026-11-28 二次复核 P2：播放列表管理（新建/重命名/删除）与曲目排序，先于切换/播放命中。
+  // 播放列表管理（新建/重命名/删除）与曲目排序，先于切换/播放命中。
   const local = cfg.music?.local || {};
   if (e.target.closest("#homeMusicAddList")) {
     if ((local.playlists || []).length >= 10) {
@@ -1771,7 +1728,7 @@ function onMusicPlayerClick(e) {
     const nextActive = (local.playlists || [])[0]?.id || "";
     cfg.music.local.activeListId = nextActive;
     musicIndex = -1;
-    // 2026-11-28 二次复核 P1-2 同口径：列表删除后 curTrackId 不在新队列则重置。
+    // 列表删除后 curTrackId 不在新队列则重置。
     const nextQueue = musicListTracks();
     if (!nextQueue.some((t) => t.id === (local.curTrackId || ""))) local.curTrackId = "";
     void persistMusicLocal();
@@ -1782,7 +1739,7 @@ function onMusicPlayerClick(e) {
   const moveBtn = e.target.closest("#homeMusicTracks .track-move");
   if (moveBtn) {
     // 曲目排序：在当前队列（激活列表 trackIds 或曲库顺序）内移动相邻位置。
-    // 2026-11-28 三轮复核 P2-5：排序走 moveTrackInList 纯函数（越界安全、BDD 运行时断言）。
+    // 排序走 moveTrackInList 纯函数（越界安全、BDD 运行时断言）。
     const idx = Number(moveBtn.dataset.idx) || 0;
     const dir = Number(moveBtn.dataset.dir) || 1;
     const j = idx + dir;
@@ -1809,7 +1766,7 @@ function onMusicPlayerClick(e) {
   }
   const chip = e.target.closest("#homeMusicPlaylists .home-site-chip");
   if (chip) {
-    // 2026-11-28 二次复核 P1-2 / 三轮复核 P2-5：切换播放列表立即持久化；curTrackId 校验
+    // 切换播放列表立即持久化；curTrackId 校验
     // 与 activeListId 解析走 homepage 纯函数（switchActiveList，BDD 运行时断言同一实现）。
     const switched = hp.switchActiveList(cfg.music.local, chip.dataset.list || "");
     cfg.music.local.activeListId = switched.activeListId;
@@ -1819,7 +1776,7 @@ function onMusicPlayerClick(e) {
     renderMusicPlayer({ lists: true, tracks: true, queue: true });
     return;
   }
-  // 2026-11-28 复核 G6：曲目行内编辑 / 删除（先于播放命中，避免误触播放）。
+  // 曲目行内编辑 / 删除（先于播放命中，避免误触播放）。
   const editBtn = e.target.closest("#homeMusicTracks .track-edit");
   const delBtn = e.target.closest("#homeMusicTracks .track-del");
   if (editBtn || delBtn) {
@@ -1829,7 +1786,7 @@ function onMusicPlayerClick(e) {
     if (delBtn) {
       if (!window.confirm(`删除曲目「${track.title}」？`)) return;
       const tid = track.id;
-      // 2026-11-28 三轮复核 P2-5：删除走 removeTrackEverywhere 纯函数（曲库 + 全部列表
+      // 删除走 removeTrackEverywhere 纯函数（曲库 + 全部列表
       // trackIds + curTrackId 一致清理，BDD 运行时断言同一实现）。
       const cleaned = hp.removeTrackEverywhere(cfg.music.local, tid);
       cfg.music.local.tracks = cleaned.tracks;
@@ -1854,7 +1811,6 @@ function onMusicPlayerClick(e) {
 }
 
 // 快捷操作条：委托到主页自身能力或向宿主发消息（此处实现可离线完成的部分）。
-// 2026-11-28 二次复核 P1-1：移除 open-home（自跳转）/export/backup/locate 死分支——
 // 导出/备份入口只在宿主壳或设置面板保留；回收站按钮在无宿主环境隐藏（renderDecorations）。
 function onQuickbar(e) {
   const btn = e.target.closest("[data-act]");
@@ -1876,10 +1832,10 @@ function bind() {
   $("#homeSearchForm")?.addEventListener("submit", onSearch);
   $("#homeSites")?.addEventListener("click", onSiteClick);
   $("#homeQuickbar")?.addEventListener("click", onQuickbar);
-  // 2026-11-28 三轮复核 P1-1：主页键盘分发——focus-panel 消息桥 + 站点网格方向键导航。
+  // 主页键盘分发——focus-panel 消息桥 + 站点网格方向键导航。
   document.addEventListener("keydown", onHomeKeydown);
 
-  // 2026-11-27 P1：多条便签——添加 / 删除 / 完成 / 日期 / 提醒。
+  // 多条便签——添加 / 删除 / 完成 / 日期 / 提醒。
   $("#homeNoteAdd")?.addEventListener("click", () => {
     if (!Array.isArray(cfg.noteItems)) cfg.noteItems = [];
     cfg.noteItems.push({ id: "", text: "新便签", date: "", reminder: "", done: false });
@@ -1926,10 +1882,10 @@ function bind() {
       renderDecorations();
     });
   }
-  // 2026-11-28 浏览器实测任务：公开候选音源按钮（委托）——Archive 填 details 链接并切
+  // 公开候选音源按钮（委托）——Archive 填 details 链接并切
   // provider；Radio 填 https 电台直链并提示直播流边界；Jamendo 仅说明 client_id 配置。
   $("#homeCfgMask")?.addEventListener("click", (e) => {
-    // 2026-11-29 复核 D5：候选音源「填入链接」——直接填 metadata 里的公开目录/合集地址，
+    // 候选音源「填入链接」——直接填 metadata 里的公开目录/合集地址，
     // 不猜具体曲目直链；用户仍需自行核对条目许可后再解析。
     const fill = e.target.closest("[data-candidate-fill]");
     if (fill) {
@@ -1973,11 +1929,11 @@ function bind() {
   });
 
   // 外链音乐：配置面板应用/清除/开关 + 卡片内"在新标签打开"兜底。
-  // 2026-11-28 四轮复核 P1-1：空状态添加/配置入口 + 设置面板本地曲目入口同链路绑定。
+  // 空状态添加/配置入口 + 设置面板本地曲目入口同链路绑定。
   for (const id of [
     "#musicApply",
     "#musicClear",
-    // TH-PLAN-2026-12-02-02：网易云歌单拉取按钮走同一委托（缺绑定则分支为死代码）。
+    // 网易云歌单拉取按钮走同一委托（缺绑定则分支为死代码）。
     "#musicNeteaseFetch",
     "#musicEnabled",
     "#musicAddTrack",
@@ -2001,7 +1957,7 @@ function bind() {
   ]) {
     $(id)?.addEventListener("click", onMusicAction);
   }
-  // 2026-11-29 复核 C：本地音频文件选择（change 事件，选完即清空 value 便于重选同一文件）。
+  // 本地音频文件选择（change 事件，选完即清空 value 便于重选同一文件）。
   $("#musicFileInput")?.addEventListener("change", async (e) => {
     const files = e.target.files;
     await musicPickLocalFiles(files);
@@ -2037,10 +1993,8 @@ function bind() {
     say("默认搜索引擎已切换");
   });
 
-  // 2026-11-27 复核 P1-3：独立的「打开配置分区」入口——齿轮回到面板默认顶部，
-  // 音乐入口只滚动到音乐分区；两者不再互相调用，避免滚动位置互相残留。
-  // 2026-11-28 浏览器实测任务：设置面板六分页导航——每次只显示当前分页，
-  // 隐藏的分页保留 DOM（未保存输入不丢失）；关闭后记住上次分页，刷新回默认页。
+  // 独立的「打开配置分区」入口——齿轮回到面板默认顶部，音乐入口只滚动到音乐分区；两者不互相调用，避免滚动位置互相残留。
+  // 设置面板六分页导航——每次只显示当前分页；隐藏分页保留 DOM（未保存输入不丢失）；关闭后记住上次分页，刷新回默认页。
   const CFG_PAGES = ["appearance", "search", "sites", "music", "weather", "data"];
   let lastCfgPage = "appearance";
   const switchConfigPage = (page) => {
@@ -2095,9 +2049,7 @@ function bind() {
     if (btn) switchConfigPage(btn.dataset.page);
   });
   $("#homeSettings")?.addEventListener("click", () => openHomeConfig(null));
-  // 2026-11-29 复核 D2：右栏「站点分组」卡与其「管理」按钮已移除（分类筛选只保留中栏 chip），
-  // 常用网址管理统一从主页设置 →「常用网址」分页进入，故不再保留该处死绑定。
-  // 2026-11-28 浏览器实测任务：右上角音乐图标已移除，音乐只在右栏卡片呈现。
+  // 常用网址管理统一从主页设置 →「常用网址」分页进入（旧右栏管理卡与右上角音乐图标已移除）。
   $("#homeCfgClose")?.addEventListener("click", () => {
     $("#homeCfgMask").hidden = true;
   });
@@ -2261,7 +2213,7 @@ function bind() {
     renderWallpaperControls();
     say("已清除网络壁纸链接");
   });
-  // 2026-11-27 审计 P1：用户主动加载在线图源候选（仅 SFW/16:9），点击候选应用为远程壁纸。
+  // 用户主动加载在线图源候选（仅 SFW/16:9），点击候选应用为远程壁纸。
   $("#wpOnlineLoad")?.addEventListener("click", async () => {
     const sourceId = $("#wpOnlineSource")?.value || "wallhaven-top";
     const list = $("#wpOnlineList");
@@ -2336,8 +2288,7 @@ function bind() {
     say("已恢复默认主页配置");
   });
 
-  // M3（2026-12-01）：添加常用网址改为单表单 dialog#siteAddDialog——
-  // 名称与网址一次填写提交，替代原连续两个 window.prompt（任务书 P0-4）。
+  // 添加常用网址为单表单 dialog#siteAddDialog——名称与网址一次填写提交。
   $("#homeAddSite")?.addEventListener("click", () => {
     const dlg = $("#siteAddDialog");
     if (!dlg) return;
@@ -2372,7 +2323,7 @@ function bind() {
     say("已添加常用网址");
   });
 
-  // 2026-11-27 复核 P1-4：恢复推荐站点——补回缺失的内置默认站点（显式要求，同步清隐藏记录）。
+  // 恢复推荐站点——补回缺失的内置默认站点（显式要求，同步清隐藏记录）。
   $("#siteRestoreDefaults")?.addEventListener("click", () => {
     const r = hp.restoreDefaultSites(cfg);
     if (!r.restored) {
@@ -2403,7 +2354,7 @@ function bind() {
     }
     void persist({ render: ["sites"] });
   });
-  // 2026-11-27 P1：分类每行列数切换。
+  // 分类每行列数切换。
   $("#siteColumns")?.addEventListener("change", (e) => {
     cfg.siteLayout = { columns: hp.normalizeSiteColumns(e.target.value) };
     void persist({ render: ["sites"] });
@@ -2430,9 +2381,9 @@ function bind() {
     renderSiteEditList();
   });
 
-  // M9/B6/Q4：主页配置导出/导入（独立配置文件）
+  // 主页配置导出/导入（独立配置文件）
   $("#homeExportCfg")?.addEventListener("click", () => {
-    // 2026-11-28 浏览器实测任务：主页配置导出覆盖 keymap/音乐播放列表/便签/天气/壁纸字段。
+    // 主页配置导出覆盖 keymap/音乐播放列表/便签/天气/壁纸字段。
     const content = hp.exportHomepageConfig({ ...cfg, keymap: settings && settings.keymap });
     const filename = "tabharbor-homepage-" + Date.now() + ".json";
     const dataUrl =
@@ -2451,7 +2402,7 @@ function bind() {
     try {
       const text = await file.text();
       const next = hp.importHomepageConfig(text);
-      // Q4：导入前弹窗确认，确认后整体覆盖（不合并）
+      // 导入前弹窗确认，确认后整体覆盖（不合并）
       if (!window.confirm("导入将整体覆盖当前搜索引擎、常用网址与壁纸配置（不合并），是否继续？"))
         return;
       cfg = next;
@@ -2474,8 +2425,7 @@ function bind() {
   });
 }
 
-// P0（2026-11-25）：升级后一次性主页配置提示。
-// loadAll 已自动把旧站点/引擎/壁纸迁移到内存（新增站点立即可见，无需弹窗即可生效）；
+// 升级后一次性主页配置提示：loadAll 已自动把旧站点/引擎/壁纸迁移到内存（新增站点立即可见，无需弹窗即可生效）；
 // 这里只做一次性的「保留并追加 / 全部恢复默认 / 稍后再说」确认与主题单独询问。
 // 「稍后再说」不写库 → 版本标记保持落后 → 下次启动仍提示，直到用户选择。
 async function askThemeUpgrade() {
@@ -2507,7 +2457,7 @@ async function offerHomepageUpgrade() {
   // 稍后再说：不写库，保持版本落后，下次启动仍提示。
 }
 
-// ===== 2026-11-27 审计 P1-9：主页 footer——版本号、使用指南、反馈、隐私说明 =====
+// ===== 主页 footer——版本号、使用指南、反馈、隐私说明 =====
 // 链接用协议常量拼接（与 shell.js GH_FEEDBACK_URL 同款写法），避免 C12 源码出站 URL 字面量。
 function renderFooter() {
   const ver = $("#homeVersion");
