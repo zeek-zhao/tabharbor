@@ -71,3 +71,8 @@
 - **事故升级**：主会话随后在共享 checkout（detached 态）追加本条时，写入又被并发操作回滚丢失（cat >> 后文件消失、commit 沦为游离提交）——证明共享 checkout 在任何并行写场景下都不可用，主会话同样中招。
 - **协议（拟沉淀 AGENTS.md）**：①并行代理禁止共享同一 git checkout，每个并行写任务=独立 worktree+显式分支名+显式提交身份（本次已建 r4home-gate / r4homepage-gate / lead-docs 三个隔离 worktree）；②主会话派发任务书必须先声明工作树隔离方案；③写文件后必须立即在同一条命令链内 add+commit+verify（tail 核对），不留裸改动过工具调用边界。
 - **责任**：派发与写入协议均为主会话失误；r4-home 的 ref 手术处置得当。
+
+### L-006 追记 · L-007 主会话误入他人 worktree（2026-12-12）
+- **事故**：合并 PR#50 时误在 r4-home 的 worktree（r4home-gate）执行，merge 落到 refactor/r4-home-slim（非 main）；回滚 reset --hard 又可能丢弃其未提交改动（已通知自查，损失待回报）。PR#50 最终在新建 lead-main worktree（基于 main）正确合入 → main @ 60ce41f，CI 双绿 run 48837999558。
+- **教训（拟沉淀 AGENTS.md）**：**进入任何 worktree 执行写操作前，必须先 git branch --show-current 核对当前分支与 worktree 归属；合并/提交只在自己的 lead-main worktree 做；reset --hard 前必须确认该 worktree 无他人未提交改动。**
+- 另：游离提交 39448af（L-006 初版）确认主动放弃，内容已由 e95b876 完整涵盖；format:check glob 不递归 tests 子目录（夹具在门外）待后续修复（R4-C 一并处理）。
