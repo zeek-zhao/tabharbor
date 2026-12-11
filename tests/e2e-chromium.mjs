@@ -2514,13 +2514,12 @@ try {
     assert.deepEqual(ids, [9102, 9103, 9104, 9105], `默认规则=${ids}`);
     // v0.5.1 P1 真机断言：开启且 KEY 合法后 toast 应为「已生效」，不含「配置不完整」
     // （v0.5.0 是先同步读旧配置导致误报的回归）。等待成功文案出现以避开旧 toast 残留。
+    // PR#46 教训：toast 约 2s 自动消退，CI 慢机可能错过 6s 等待窗口（一次 FAIL/复跑 PASS）。
+    // 改等持久态 badge「已生效」（启用失败时 badge 不会变绿），toast 仅做反向断言。
     await winB.waitForFunction(
-      () => {
-        const t = document.querySelector("#toast");
-        return t && t.textContent.includes("已生效");
-      },
+      () => document.querySelector("#ghProxyBadge").textContent.includes("已生效"),
       undefined,
-      { timeout: 6000 }
+      { timeout: 8000 }
     );
     const enableToast = await winB.evaluate(
       () => (document.querySelector("#toast") || {}).textContent || ""
