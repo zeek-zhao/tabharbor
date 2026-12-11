@@ -43,3 +43,9 @@
   2. **毫秒级预算项的抖动判定**：50叶 renderMs 基线 2.7ms、预算 3.11ms，本轮单次 3.30ms FAIL，复跑 2.90/2.80 连续 PASS。CSS 删除不可能拖慢渲染（不在计时窗口），定性为抖动。规则候选：**单次超支先复跑 ≥2 次，连续 PASS 才翻绿、连续 FAIL 才定性回归**。
   3. **npm 脚本名以 package.json 为准**：`constraints/compliance/committer`（无 `check:` 前缀），凭记忆写 `check:*` 全部落空。教训：**门禁命令清单从 package.json scripts 现查现用**。
   4. **瞬态 toast 不能作等待锚点，更不能作断言载体**：启用流程里 badge（状态元素，同步翻转）早于 SW 回报触发的 toast 发射；且 `toast()` 只切 `show` class 不清 `textContent`（shell.js:349-357），旧文案永久残留。「badge 等待 + toast 反向断言」在两事件间读 toast，CI 慢机上稳定读到上一条「配置不完整」残留（main@37894b5 一次 FAIL）。修法=toast 断言整体退役，v0.5.1 回归语义由 badge 等待承载（回归存在时 badge 恒为「配置不完整」，等待必超时失败）。规则候选：**断言载体必须是持久态且与被测状态同步翻转的元素；瞬态/残留型元素（toast）既不能等待也不能断言**。
+
+## L-004 · R3a 点击委托路由化（2026-12-12，分支 refactor-r3-shell）
+
+- **改动**：`src/ui/shell.js` 949-1050 closest-chain（9 个动作分支 ≈101 行）→ 数据驱动 `clickRoutes` 路由表（9 条目 + 统一分发，净 −15 行，4140→4125）。语义不变式：数组顺序 = 原 chain 顺序、首个命中生效、命中即 stopPropagation+return、skipDisabled 先于 holder 解析、holder 为 null 静默返回。行为护栏：BDD 654/654 + 真机 e2e PASS。
+- **测试约束层首立功**：首版路由化把主宿主复制入口的 `getNodeHolder(copyBtn)` 直接调用抹进通用分发 `r.holder(btn)`，C1 静态守卫（bdd.steps.mjs:9786）立即拦截「复制入口未共用 getNodeHolder」。不变式完好（PiP 入口 shell.js:3008-3013 仍直接调用；主入口经路由表单一引用 getNodeHolder）——守卫随结构升级为三重校验（主路由引用 / PiP 直接调用 / 分发器统一调用），比旧正则更严。教训：**静态结构守卫升级必须保持不变式可独立验证，且守卫正则要容忍 prettier 重排（`\s*`）**。
+- **量化修正**：click 链是 shell.js 内最大样板块；dblclick/contextmenu 已是薄委托（各 4 行），R3 预算 −1400~1700 对 shell.js 单文件不成立，余量转由 modal 同构提炼（R3b）承接，spec 已据此修正。

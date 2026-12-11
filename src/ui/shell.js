@@ -946,89 +946,74 @@ export async function bootShell(root) {
   };
 
   // ---- #30 树区事件委托：单击折叠 / 选中 / 复制 / 关闭，双击打开 ----
-  body.addEventListener("click", async (e) => {
+  // R3a（2026-12-12）：点击委托从 closest-chain 改为数据驱动路由表。
+  // 语义不变式：①数组顺序 = 原 chain 顺序，首个命中生效；②命中即 stopPropagation + return
+  // （与原每分支一致）；③skipDisabled 在 holder 解析前判定；④holder 为 null 时静默返回。
+  const clickRoutes = [
     // P0-2（2026-12-01）：星标收藏/移出——仅作用于叶子行按钮（主页面委托）。
-    const starBtn = e.target.closest(".leaf .star-x");
-    if (starBtn) {
-      e.stopPropagation();
-      if (starBtn.disabled) return;
-      const holder = starBtn.closest(".leaf");
-      if (holder?.dataset.id)
-        await runMenuAct("favorite-toggle", holder.dataset.id, "leaf", mainHost);
-      return;
-    }
-    const copyBtn = e.target.closest(".copy-x");
-    if (copyBtn) {
-      e.stopPropagation();
-      const holder = getNodeHolder(copyBtn);
-      if (holder?.dataset.id) {
+    {
+      sel: ".leaf .star-x",
+      holder: ".leaf",
+      skipDisabled: true,
+      run: (id, _b, h) => runMenuAct("favorite-toggle", id, "leaf", h),
+    },
+    {
+      sel: ".copy-x",
+      holder: getNodeHolder,
+      run: async (id, _b, h) => {
         try {
-          await copyNode(holder.dataset.id, mainHost);
+          await copyNode(id, h);
         } catch (err) {
           say("复制失败：" + err.message);
         }
-      }
-      return;
-    }
-    const renameBtn = e.target.closest('[data-act="rename"]');
-    if (renameBtn) {
-      e.stopPropagation();
-      const node = renameBtn.closest(".node, .leaf");
-      if (node?.dataset.id) openEditModal(node.dataset.id, mainHost);
-      return;
-    }
-    const linkBtn = e.target.closest('[data-act="edit-link"]');
-    if (linkBtn) {
-      e.stopPropagation();
-      const leaf = linkBtn.closest(".leaf");
-      if (leaf?.dataset.id) openLinkModal(leaf.dataset.id, mainHost);
-      return;
-    }
-    const addTabBtn = e.target.closest('[data-act="add-tab"]');
-    if (addTabBtn) {
-      e.stopPropagation();
-      const node = addTabBtn.closest(".node");
-      if (node?.dataset.id) await addTabToContainer(node.dataset.id);
-      return;
-    }
-    const addGroupBtn = e.target.closest('[data-act="add-group-inline"]');
-    if (addGroupBtn) {
-      e.stopPropagation();
-      const host = addGroupBtn.closest(".node");
-      if (host?.dataset.id) await addGroupToContainer(host.dataset.id, mainHost);
-      return;
-    }
-    const containerAction = e.target.closest(
-      '.node-row [data-act="open-all"], .node-row [data-act="close-all"], .node-row [data-act="trash"]'
-    );
-    if (containerAction) {
-      e.stopPropagation();
-      if (containerAction.disabled) return;
-      const node = containerAction.closest(".node");
-      if (node?.dataset.id)
-        await runMenuAct(containerAction.dataset.act, node.dataset.id, node.dataset.kind, mainHost);
-      return;
-    }
+      },
+    },
+    {
+      sel: '[data-act="rename"]',
+      holder: ".node, .leaf",
+      run: (id) => openEditModal(id, mainHost),
+    },
+    { sel: '[data-act="edit-link"]', holder: ".leaf", run: (id) => openLinkModal(id, mainHost) },
+    { sel: '[data-act="add-tab"]', holder: ".node", run: (id) => addTabToContainer(id) },
+    {
+      sel: '[data-act="add-group-inline"]',
+      holder: ".node",
+      run: (id, _b, h) => addGroupToContainer(id, h),
+    },
+    // 分组行容器动作（open-all/close-all/trash）先于行尾垃圾桶路由（同为 data-act="trash"）。
+    {
+      sel: '.node-row [data-act="open-all"], .node-row [data-act="close-all"], .node-row [data-act="trash"]',
+      holder: ".node",
+      skipDisabled: true,
+      run: (id, btn, h) => runMenuAct(btn.dataset.act, id, btn.closest(".node").dataset.kind, h),
+    },
     // 2026-11-27 P0：行尾垃圾桶——删除到回收站（复用共享 del 动作，含相邻焦点处理）。
-    const trashBtn = e.target.closest('[data-act="trash"]');
-    if (trashBtn) {
-      e.stopPropagation();
-      const leaf = trashBtn.closest(".leaf");
-      if (leaf?.dataset.id) await runMenuAct("del", leaf.dataset.id, "leaf", mainHost);
-      return;
-    }
+    {
+      sel: '[data-act="trash"]',
+      holder: ".leaf",
+      run: (id, _b, h) => runMenuAct("del", id, "leaf", h),
+    },
     // 2026-11-24 行内按钮审计：已移除叶子「打开」按钮（.open-x）；
     // 打开网页统一由双击叶子 / Enter / 右键批量动作触发，openLeafById 核心动作保留。
-    const closeBtn = e.target.closest(".close-x");
-    if (closeBtn) {
-      e.stopPropagation();
-      const leaf = closeBtn.closest(".leaf");
-      if (leaf?.dataset.id) {
-        // D8：行内关闭只关这一个标签页（同 URL 多开时不再全关）
-        const n = await tabsOp.closeLeaf(chrome, m, leaf.dataset.id);
+    {
+      sel: ".close-x",
+      holder: ".leaf",
+      // D8：行内关闭只关这一个标签页（同 URL 多开时不再全关）
+      run: async (id) => {
+        const n = await tabsOp.closeLeaf(chrome, m, id);
         await refreshOpen();
         toast(n ? "已关闭网页" : "网页未在浏览器打开");
-      }
+      },
+    },
+  ];
+  body.addEventListener("click", async (e) => {
+    for (const r of clickRoutes) {
+      const btn = e.target.closest(r.sel);
+      if (!btn) continue;
+      e.stopPropagation();
+      if (r.skipDisabled && btn.disabled) return;
+      const holder = typeof r.holder === "function" ? r.holder(btn) : btn.closest(r.holder);
+      if (holder?.dataset.id) await r.run(holder.dataset.id, btn, mainHost);
       return;
     }
     const row = e.target.closest(".node-row");
