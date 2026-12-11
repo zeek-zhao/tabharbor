@@ -1089,14 +1089,9 @@ function stripTags(value) {
   return String(value).replace(/<[^>]*>/g, "");
 }
 
-export function escapeHtml(text) {
-  return String(text)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
+// escapeHtml 单源化（R4-C）：实现定点 ui/render.js；import 绑定供本模块内部使用，export 保持对外兼容。
+import { escapeHtml } from "../ui/render.js";
+export { escapeHtml };
 
 function formatTimestamp() {
   const d = new Date();

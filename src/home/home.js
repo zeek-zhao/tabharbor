@@ -8,6 +8,7 @@ import * as onlineWp from "../core/wallpaper-online.js";
 // 主页快捷键卡复用动作注册表渲染（与设置面板同源，键位随 keymap 生效）。
 import * as keymap from "../core/keymap.js";
 import { markPerf } from "../core/perf.js";
+import { escapeHtml } from "../ui/render.js";
 import {
   NETEASE_HOST_PERMISSION,
   fetchNeteasePlaylistDetail,
@@ -223,13 +224,6 @@ function renderEngineSelect() {
   const current = all.some((e) => e.id === cfg.engine) ? cfg.engine : hp.BUILTIN_ENGINES[0].id;
   sel.value = current;
   cfg.engine = current;
-}
-
-function escapeHtml(s) {
-  return String(s).replace(
-    /[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]
-  );
 }
 
 // 配置面板里的引擎列表（内置展示、自定义可删）
