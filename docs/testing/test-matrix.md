@@ -153,10 +153,12 @@
 | `npm run committer` | 单一提交人 | 通过 |
 | `npm run contrast` | 深/浅色设计态对比度 | 全部达标 |
 | `npm run test:e2e` | 真机 Chromium 冒烟 | PASS（2026-11-30，本地 Chromium；含主页音乐空态、设置六分页与方向键契约）；未覆盖真实地理位置权限与第三方音乐播放 |
+| `npm run test:snapshot` | 行为快照（模型/回收站纯函数金样本比对，含于 `npm test`） | PASS（2026-12-11，本地） |
+| `npm run check:perf-budget` | 性能预算（perf-visual 四档 vs 冻结基线，`--with-e2e` 含冒烟+时长） | PASS（2026-12-11，本地，档位 1.0，28 项指标 + e2e 时长） |
 
 > 门禁结果为 2026-11-25 发布后审计修复态的本地复跑记录；已发布 v0.3.0 的 CI 证据：[main run 45445426126](https://github.com/zeek-zhao/tabharbor/actions/runs/45445426126)（test+e2e success）、[release run 45445619199](https://github.com/zeek-zhao/tabharbor/actions/runs/45445619199)（Release 打包 success）。修复推送后的新 run 链接见最终执行报告。
 
-CI（`.github/workflows/ci.yml`）：`test` job（语法/红线/合规/格式/提交人/contrast/BDD/打包）+ `e2e` job；push `main` 与所有 PR 触发。release（`release.yml`）：tag 触发，全量门禁 + E2E + 打包 + GitHub Release。
+CI（`.github/workflows/ci.yml`）：`test` job（语法/红线/合规/格式/提交人/contrast/BDD/快照/打包）+ `e2e` job（真机冒烟 + 性能预算门禁 `check:perf-budget --with-e2e`）；push `main` 与所有 PR 触发。release（`release.yml`）：tag 触发，全量门禁 + E2E + 打包 + GitHub Release。
 
 ## 4. 已知环境缺口与说明
 
@@ -192,3 +194,9 @@ CI（`.github/workflows/ci.yml`）：`test` job（语法/红线/合规/格式/�
 - `55_2026_12_02_netease_queue` 16 场景（本批 +16）：netease.js 解析（现代/legacy 路径格式、缺 id 拒绝）；playlistDetailToQueue 真实 3 曲夹具（dt ms→s、协议相对封面补 https:、TRACK_KEYS 白名单 schema、fee 标注）；fetchNeteasePlaylistDetail 注入 fetcher（非 200/code≠200 → 检查网络或改用外链试听）；SW `netease-playlist-detail`（contains → NEED_PERMISSION、sendResponse ok/payload）；页面权限链路（contains 先判断、request 用户手势内、拒绝可读提示）；队列模回绕 neteaseShift + 行 `data-queue-idx`/`on` 高亮；会话队列不落盘（`let neteaseQueue` 且 homepage.js 不含同名状态）；renderMusic 队列分支（audioUrl 可直播走原生 audio；否则按曲目 outchain iframe 回退 auto=0 + ext-locked + lockNote）；候选填入即解析 applyExternalSource；**真机回归四连修复**（动作行 wrap + 拉取按钮绑定、守卫改用 parseNeteaseOutchain、拉取成功启用卡片 + 复位游标 + 队列渲染、队列模式四态收敛不算空态 + 不可直播置灰非队列控件）；geoDiagnosticMessage no-api「当前插件宿主不支持浏览器定位」。
 - 真机核验（agent-browser + connectOverCDP，headed Chromium 159 / Xvfb）：定位高亮双主题截图；openOnly 4→1→4、aria/动态 title、resync toast；网易云队列全链路——拉取 toast「已拉取网易云歌单「先空着」（3 首，会话内有效）」、首曲 iframe `type=2&id=427609090&auto=0&height=66`、下一曲切 `id=33789676` + 标题更新、列表 3 行高亮（截图 /tmp/queue-*.png）。环境限制如实记录：Xvfb 无法渲染权限气泡，`permissions.request` 真实弹窗交互留待用户桌面复核（链路本身 BDD+代码评审覆盖；临时常驻授权已还原为 optional，manifest 净变更仅 +1 行）。
 - 证据：`npm test` 496/496（声明 492 + 大纲展开；本批 +26）；E2E PASS；constraints/compliance/committer/contrast/format/diff-check 全绿。
+
+### 2026-12-11 增量：M4-T1 行为快照与性能预算门禁（重构护栏）
+
+- **行为快照**（`tests/snapshot-core-ops.mjs` + 金样本 `tests/fixtures/snapshot-core-ops.golden.json`，已接入 `npm test` 尾部）：固定 id 操作序列（建窗/组/标签 → `insertTabAfter` → `moveLeafAfter/Into` → `promoteLeafToTopWindow` → `turnGroupIntoWindow` → `trashNode`/`restoreEntry`/`purgeAllEntries`）后的模型与回收站终态与金样本比对；键序归一化序列化（对象键排序、数组保序）。`promoteLeafToTopWindow` 内部 `newId` 产物在快照前归一化为 `w3`（只比结构行为，不比随机标识）。任何重构不得改变纯模型行为——漂移即快照 FAIL。`--update` 仅限行为有意变更时重新生成金样本。
+- **性能预算门禁**（`tools/check-perf-budget.mjs`，命令 `npm run check:perf-budget`）：自动跑一轮 `test:perf-visual` 刷新 `evidence/perf-visual-audit.json`（拒绝陈旧证据），与冻结基线 `evidence/refactor-baseline/perf-baseline.json`（2026-12-11 采集）逐档位对比 50/200/500/1000 四档的 renderMs/domNodes/搜索 p50·p95/选中·折叠·点击 p50，另断言结构不变量 renders===1、storageWrites===0、longTasks、favicons.lazy。档位 `PERF_BUDGET_FACTOR`（默认 1.0=基线机重构期；0.5=重构验收；1.6=CI 粗筛屏）；容差仅吸收跑动噪声（render ×1.15 / domNodes ×1.05 / 时延 ×1.10）。longTasks 属时序性不变量：严格档位（≤1.0）必须为 0，粗筛屏（>1.0）放宽为 ≤2。`--with-e2e` 追加真机冒烟并校验总时长预算。咬合验证：FACTOR=0.4 时 28 项全部 FAIL（门禁有效），FACTOR=1.0 + e2e 全 PASS（证据 `evidence/refactor-baseline/perf-budget-baseline-pass.txt`）。
+- CI：`e2e` job 的冒烟步骤升级为 `npm run check:perf-budget -- --with-e2e`（PERF_BUDGET_FACTOR=1.6 粗筛屏；CI 共享 runner 绝对值不可复现，严格判定以本地基线机为准，见 docs/testing/perf-budget.md §2），重构分支每次 push 自动对比冻结基线。首跑验证：test job 全绿；e2e 因 CI 硬件慢 10~15% 在 1.0 档误伤 10 项 → 依证据改 1.6 档。

@@ -1,0 +1,24 @@
+
+> tabharbor@0.6.0 test:acceptance
+> node tests/acceptance-audit.mjs
+
+验收：扩展已加载 fnjjleaifojejjmbfbcilkhgdjdlgfjg
+定位真实权限：query=granted, hasApi=true
+定位[success]：hint="已获取当前位置，天气已更新。" err="" cardHidden=true
+定位[denied]：hint="定位被拒绝：位置权限已被浏览器拒绝，可在浏览器地址栏权限设置中重新允许；请检查系统定位服务是否开启；也可改用手动城市。" err="定位被拒绝：位置权限已被浏览器拒绝，可在浏览器地址栏权限设置中重新允许；请检查系统定位服务是否开启；也可改用手动城市。" cardHidden=false
+定位[unavailable]：hint="无法获取位置：请检查设备系统定位服务是否开启、浏览器是否允许定位；也可改用手动城市。" err="无法获取位置：请检查设备系统定位服务是否开启、浏览器是否允许定位；也可改用手动城市。" cardHidden=false
+定位[timeout]：hint="定位超时，请重试或输入城市。" err="定位超时，请重试或输入城市。" cardHidden=false
+定位[noApi]：hint="当前插件宿主不支持浏览器定位（缺少定位 API），可改用手动城市。" err="当前插件宿主不支持浏览器定位（缺少定位 API），可改用手动城市。" cardHidden=false
+快捷键：body→站A=true, ↓→站B=true, ←→消息桥=true
+音乐 iframe：cardHidden=false, hasIframe=true, attrs={"loading":"lazy","referrerpolicy":"no-referrer","allow":"autoplay; encrypted-media"}
+壁纸回退：mode=gradient, hasImage=false, hasGradient=true
+sidePanel API：true
+快捷键矩阵 sidebar：15/15 已触发
+快捷键矩阵 window：15/15 已触发
+PiP：api=true, opened=true, leaves=16
+快捷键矩阵 home：focus-panel=true
+全局命令对账：面板键 15 个，全局键 4 个，重号 0 个，注册表漂移 0 个
+本地音频：曲目 1（source=file, 入库 url=""）, 播放源 blob:；刷新后需重选=true
+天气权限四态：granted→granted, denied→denied, prompt→prompt, unknown→unknown
+增量指纹：标题=同步(renders+0), URL=同步(renders+0), 父级=同步(renders+0), tabId 解绑=同步(renders+0)
+全量验收 PASS — 证据写入 evidence/acceptance-audit.json
