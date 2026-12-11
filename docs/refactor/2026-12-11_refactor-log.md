@@ -59,3 +59,9 @@
 
 ### L-005 追记（合并违规记录）
 - PR#49 合并时 test job（format:check）仍 FAIL——读 checks 输出时把 FAILURE,SUCCESS 误配对为 e2e，CI 未全绿即执行 merge，违反「全绿才合并」纪律。hotfix：prettier --write 后直接 commit main（纯格式单文件，救火优先），本条即追溯记录。教训：**合并前必须逐 job 核对结论全绿，job 名与结论一一配对确认；改完任何文件必须跑本地全套门禁（含 format:check）再提交**。
+
+## R4 摸底报告（2026-12-12，子代理只读分析，仓库零改动）
+- **分层现状**：home.js(2558)=home.html DOM 控制器（53 函数全为渲染/事件/绑定）；homepage.js(1340)=纯核心（54 导出，shell.js 8 处/repository.js 6 命名导入消费）。两文件**零同名零同逻辑**——已是正确「纯核心+控制器」分层，无平行实现可合并。
+- **可净减项（实测合计 ~245 行，区间 200-280）**：①测试夹具出仓 classifyMusicInput/MUSIC_PROVIDER_* 三块（src −107，迁 tests）；②死导出/死判定 isHomepageConfigFile 内联+FORMAT/VERSION/SITE_COLUMN_OPTIONS 去 export（−13）；③配置嗅探谓词合一（import-export.js:363 硬编码字面量 vs homepage.js:1311，−20 兼修漂移）；④renderMusic 两段 iframe 近同段合一（941-973/982-1012，−30）；⑤escapeHtml×3/applyTheme×2 单源化（−13）；⑥页内表驱动（−60±）。
+- **孤岛但非死码**：音乐 ~1043 行、天气 ~287、壁纸 ~137、时钟/便签/快捷栏 ~95——行为密集真实功能，删行为违反 TDD 红线；无死函数（53 函数均 ≥2 引用）、无死绑定（78 id 全在 home.html）。
+- **结论**：R4 达不到原估 ≥1500 行。bind() 605 行中历史审计注释约 1/4（~150 行）——删除与 AGENTS.md 证据留痕纪律冲突，需用户裁决。缺口需重新核算 M3 总预算（当前 src 18123 → 目标 9467，差 8656）。
