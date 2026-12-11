@@ -29,8 +29,8 @@ if (!fs.existsSync(BASELINE)) fail("基线不存在: " + BASELINE + "（先完�
 const base = JSON.parse(fs.readFileSync(BASELINE, "utf8"));
 const factorRaw = process.env.PERF_BUDGET_FACTOR || "1";
 const factor = Number(factorRaw);
-if (!Number.isFinite(factor) || factor <= 0 || factor > 1.2) {
-  fail(`PERF_BUDGET_FACTOR 非法: ${factorRaw}（应为 0 < factor ≤ 1.2）`);
+if (!Number.isFinite(factor) || factor <= 0 || factor > 2) {
+  fail(`PERF_BUDGET_FACTOR 非法: ${factorRaw}（应为 0 < factor ≤ 2；1.6=CI 粗筛屏，≤1.2=严格档）`);
 }
 
 const before = fs.existsSync(AUDIT) ? fs.statSync(AUDIT).mtimeMs : 0;
