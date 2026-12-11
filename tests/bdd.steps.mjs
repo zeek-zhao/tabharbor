@@ -20,6 +20,12 @@ import { validateTree } from "../src/core/invariants.js";
 // 2026-12-04 GitHub 加速集成：纯函数与 DNR 薄封装（无 chrome 依赖的纯函数直测）。
 import * as ghProxy from "../src/core/gh-proxy.js";
 import * as ghProxyDnr from "../src/core/gh-proxy-dnr.js";
+// R4-A：音乐供应商测试夹具（classifyMusicInput / TEST_CASES / CAPABILITIES）已自 src 出仓。
+import {
+  classifyMusicInput,
+  MUSIC_PROVIDER_CAPABILITIES,
+  MUSIC_PROVIDER_TEST_CASES,
+} from "./fixtures/music-provider.mjs";
 
 /* ---------- 样例文件合同（真实导入器，不依赖 Chrome） ---------- */
 const SAMPLE_DIR = path.resolve(
@@ -5256,7 +5262,7 @@ step("那么", "快捷键卡位于搜索框下方且默认展示", () => {
   if (groupIdx >= 0) throw new Error("右栏站点分组统计卡应已移除");
   if (html.includes('id="homeGroupStats"')) throw new Error("右栏分组统计容器仍存在");
   // 默认值：decorations.keysCard=true。
-  const def = homepage.normalizeDecorations({});
+  const def = homepage.normalizeHomeConfig({}).decorations;
   if (def.keysCard !== true) throw new Error("快捷键卡默认未开启");
 });
 
@@ -5519,11 +5525,13 @@ step("那么", "主页按分类分组渲染且置顶优先并且不读取浏览�
 
 /* ========== 2026-11-26 离线主页装饰（features/32）========== */
 step("那么", "离线装饰默认只开时钟与快捷条且可规范化", () => {
-  const d = homepage.normalizeDecorations(null);
+  const d = homepage.normalizeHomeConfig(null).decorations;
   // 2026-11-27 审计 P1-7：keysCard 默认改为 true（快捷键卡默认展示）。
   if (d.clock !== true || d.quickbar !== true || d.notes !== false || d.keysCard !== true)
     throw new Error("装饰默认值异常：" + JSON.stringify(d));
-  const custom = homepage.normalizeDecorations({ clock: false, notes: true });
+  const custom = homepage.normalizeHomeConfig({
+    decorations: { clock: false, notes: true },
+  }).decorations;
   if (custom.clock !== false || custom.notes !== true) throw new Error("装饰开关未规范化");
   const cfg = homepage.normalizeHomeConfig(null);
   if (!cfg.decorations || typeof cfg.notes !== "string") throw new Error("主页配置缺装饰字段");
@@ -7372,13 +7380,10 @@ step("假如", "音乐供应商链接输入类型为 {}", (kind) => {
 });
 step("当", "校验供应商链接 {}", (url) => {
   const kind = ctx.musicInputKind;
-  if (kind === "Internet Archive 目录")
-    ctx.musicDiagnostic = homepage.classifyMusicInput?.(url, "archive");
-  else if (kind === "Radio Browser 目录")
-    ctx.musicDiagnostic = homepage.classifyMusicInput?.(url, "radio");
-  else if (kind === "HTTPS 音频流")
-    ctx.musicDiagnostic = homepage.classifyMusicInput?.(url, "stream");
-  else ctx.musicDiagnostic = homepage.classifyMusicInput?.(url, "jamendo");
+  if (kind === "Internet Archive 目录") ctx.musicDiagnostic = classifyMusicInput(url, "archive");
+  else if (kind === "Radio Browser 目录") ctx.musicDiagnostic = classifyMusicInput(url, "radio");
+  else if (kind === "HTTPS 音频流") ctx.musicDiagnostic = classifyMusicInput(url, "stream");
+  else ctx.musicDiagnostic = classifyMusicInput(url, "jamendo");
 });
 step("那么", "音乐链接结果明确区分可播放来源和目录并给出诊断 {}", (expected) => {
   const got = ctx.musicDiagnostic;
@@ -7748,12 +7753,12 @@ step("而且", "文件协议与会话协议与内联数据均被拒绝", () => {
 step("那么", "每个音乐供应商均有独立解析和失败原因测试", async () => {
   const hp = await import("../src/core/homepage.js");
   for (const { id } of hp.MUSIC_PROVIDERS) {
-    const tests = hp.MUSIC_PROVIDER_TEST_CASES?.filter((item) => item.provider === id) || [];
+    const tests = MUSIC_PROVIDER_TEST_CASES.filter((item) => item.provider === id);
     if (!tests.length) throw new Error(`供应商缺少独立测试案例：${id}`);
     if (!tests.some((item) => item.expected === "error"))
       throw new Error(`供应商缺少失败诊断案例：${id}`);
     for (const test of tests) {
-      const result = hp.classifyMusicInput?.(test.url, id);
+      const result = classifyMusicInput(test.url, id);
       if (test.expected === "embed" && result?.kind !== "embed")
         throw new Error(`${id} 正向解析案例失败：${result?.error || "no result"}`);
       if (test.expected === "error" && result?.kind !== "invalid")
@@ -7765,10 +7770,10 @@ step("那么", "每个音乐供应商均有独立解析和失败原因测试", a
     ["https://www.radio-browser.info", "radio", "directory"],
     ["https://example.com/audio.mp3", "stream", "stream"],
   ]) {
-    const result = hp.classifyMusicInput?.(url, provider);
+    const result = classifyMusicInput(url, provider);
     if (result?.kind !== kind) throw new Error(`${provider} 输入分类错误`);
   }
-  const jamendo = hp.classifyMusicInput?.("https://api.jamendo.com/v3.0/tracks", "jamendo");
+  const jamendo = classifyMusicInput("https://api.jamendo.com/v3.0/tracks", "jamendo");
   if (!jamendo?.error || jamendo?.request) throw new Error("Jamendo 未安全拒绝外部 API 请求");
 });
 
@@ -8890,10 +8895,9 @@ step("那么", "迷你与普通切换仍可用", () => {
 });
 
 step("假如", "存在 provider capability 元数据", async () => {
-  const hp = await import("../src/core/homepage.js");
-  if (!Array.isArray(hp.MUSIC_PROVIDER_CAPABILITIES))
+  if (!Array.isArray(MUSIC_PROVIDER_CAPABILITIES))
     throw new Error("缺 MUSIC_PROVIDER_CAPABILITIES");
-  ctx.capabilities = hp.MUSIC_PROVIDER_CAPABILITIES;
+  ctx.capabilities = MUSIC_PROVIDER_CAPABILITIES;
 });
 
 step("那么", "全部外链供应商 canUseNativeControls 为假", () => {

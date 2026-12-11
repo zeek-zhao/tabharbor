@@ -62,7 +62,7 @@ const SITE_CREATED_AT = "2026-11-26";
 
 // 2026-11-27 审计 P1：常用网址布局——分类横向滚动 + 每行列数（auto/2/3/4）。
 // AI 任务（v5 原型）：大屏网格列数收敛为 auto / 4 / 5 / 6；旧 2/3 由 normalizeSiteColumns 回退 auto。
-export const SITE_COLUMN_OPTIONS = [
+const SITE_COLUMN_OPTIONS = [
   { id: "auto", name: "自适应" },
   { id: "4", name: "每行 4 个" },
   { id: "5", name: "每行 5 个" },
@@ -549,69 +549,6 @@ export const MUSIC_PROVIDERS = [
   { id: "custom", name: "自定义嵌入链接", host: "" },
 ];
 
-// 每个已支持供应商的确定性解析案例。仅调用本地纯函数；不请求供应商网络。
-export const MUSIC_PROVIDER_TEST_CASES = [
-  { provider: "soundcloud", url: `${P}soundcloud.com/artist/track`, expected: "embed" },
-  { provider: "soundcloud", url: "javascript:alert(1)", expected: "error" },
-  { provider: "spotify", url: `${P}open.spotify.com/track/abc123`, expected: "embed" },
-  { provider: "spotify", url: `${P}open.spotify.com/invalid`, expected: "error" },
-  { provider: "archive", url: `${P}archive.org/embed/audio`, expected: "embed" },
-  { provider: "archive", url: `http:${"//archive.org/details/"}`, expected: "error" },
-  {
-    provider: "netease-outchain",
-    url: `${P}music.163.com/outchain/player?type=2&id=27867073&auto=1&height=66`,
-    expected: "embed",
-  },
-  {
-    provider: "netease-outchain",
-    url: `${P}music.163.com/outchain/type=2?id=27867073`,
-    expected: "embed",
-  },
-  {
-    provider: "netease-outchain",
-    url: `${P}music.163.com/outchain/player?type=2`,
-    expected: "error",
-  },
-  {
-    provider: "netease-outchain",
-    url: "http:" + "//music.163.com/outchain/player?type=2&id=27867073",
-    expected: "error",
-  },
-  { provider: "custom", url: `${P}player.example.org/embed/track`, expected: "embed" },
-  { provider: "custom", url: "file:///music.mp3", expected: "error" },
-];
-
-// P1-1（2026-12-02 审计，MCP 真机核验后）：外链平台能力标识——所有外链平台
-// 均不支持我方原生播放控件（上一曲/下一曲/列表/歌词/进度），UI 据此置灰而非隐藏，
-// Mini/Normal 视图切换与平台无关保持可用。
-export const MUSIC_PROVIDER_CAPABILITIES = [
-  {
-    provider: "soundcloud",
-    canUseNativeControls: false,
-    reason: "平台外链不支持我方控件，请使用平台播放器自身控件。",
-  },
-  {
-    provider: "spotify",
-    canUseNativeControls: false,
-    reason: "平台外链不支持我方控件，请使用平台播放器自身控件。",
-  },
-  {
-    provider: "archive",
-    canUseNativeControls: false,
-    reason: "平台外链不支持我方控件，请使用平台播放器自身控件。",
-  },
-  {
-    provider: "netease-outchain",
-    canUseNativeControls: false,
-    reason: "平台外链不支持我方控件，请使用平台播放器自身控件。",
-  },
-  {
-    provider: "custom",
-    canUseNativeControls: false,
-    reason: "平台外链不支持我方控件，请使用平台播放器自身控件。",
-  },
-];
-
 // P1-2（2026-12-02 审计）：按平台分组的候选链接。selfTest=true 表示「本机自测候选」：
 // 仅在开发机上用 MCP 真机核验过可嵌入/可渲染，不构成对单曲播放版权/地区可用性的承诺，
 // 与随包内置样本（CC0 渐变壁纸/MDN CC0 测试音频）不同，不会默认写入用户配置。
@@ -688,43 +625,6 @@ export function normalizeMusicTrackUrl(raw) {
         "浏览器安全模型不允许网页直接读取本地路径，请改用「选择本地音频」文件选择器，或粘贴 http/https 链接。",
     };
   return { ok: false, reason: "仅支持 http/https 链接，请检查地址是否完整。" };
-}
-
-/** Classify a submitted link without network access; directory pages are never treated as streams. */
-export function classifyMusicInput(raw, provider = "stream") {
-  const url = normalizeMusicUrl(raw);
-  if (!url) return { kind: "invalid", error: "仅接受合法 HTTPS 链接" };
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return { kind: "invalid", error: "链接格式无效" };
-  }
-  if (provider === "jamendo")
-    return { kind: "unsupported", error: "Jamendo API 未接入，不会发起外部请求" };
-  if (provider === "radio")
-    return { kind: "directory", error: "Radio Browser 是目录页，需用户自行提供电台 HTTPS 音频流" };
-  if (
-    provider === "archive" &&
-    /archive\.org$/i.test(parsed.hostname) &&
-    /\/(details|search)(?:\.php)?(?:\/|$)/i.test(parsed.pathname)
-  )
-    return { kind: "directory", error: "Internet Archive 目录页不能直接作为音频流播放" };
-  if (
-    provider === "archive" &&
-    /archive\.org$/i.test(parsed.hostname) &&
-    /^\/$/.test(parsed.pathname)
-  )
-    return { kind: "directory", error: "Internet Archive 首页是目录，不是音频嵌入链接" };
-  if (provider === "stream") {
-    if (/\.(mp3|m4a|aac|ogg|opus|wav|flac)(?:$|\?)/i.test(parsed.pathname + parsed.search))
-      return { kind: "stream", url };
-    return { kind: "unknown", error: "无法确认该 HTTPS 地址是可播放音频流，请手动核验" };
-  }
-  const result = parseMusicEmbed(url, provider);
-  return result
-    ? { kind: "embed", ...result }
-    : { kind: "invalid", error: "链接与所选平台不匹配或格式不支持" };
 }
 
 /**
@@ -1095,7 +995,7 @@ function normalizeNotesMigration(src) {
 }
 
 // 离线装饰配置规范化：缺省补默认、布尔强制；notes 限长 4000 字防止存储膨胀。
-export function normalizeDecorations(raw) {
+function normalizeDecorations(raw) {
   const src = raw && typeof raw === "object" ? raw : {};
   const on = (v, d) => (typeof v === "boolean" ? v : d);
   const base = DEFAULT_HOMEPAGE.decorations;
@@ -1290,8 +1190,8 @@ export function resolveHomeUrl(chromeApi = globalThis.chrome) {
 
 // ===== M9/B6/Q4（2026-11-24 菜单审计）：主页配置导入导出 =====
 // 独立配置文件格式：{ format:"tabharbor-homepage", version, exportedAt, config:{engine,customEngines,sites} }
-export const HOMEPAGE_CONFIG_FORMAT = "tabharbor-homepage";
-export const HOMEPAGE_CONFIG_VERSION = 1;
+const HOMEPAGE_CONFIG_FORMAT = "tabharbor-homepage";
+const HOMEPAGE_CONFIG_VERSION = 1;
 
 /** 生成可导出的主页配置文件 JSON（仅主页配置，不含书签树）。 */
 export function exportHomepageConfig(config, exportedAt) {
@@ -1308,7 +1208,7 @@ export function exportHomepageConfig(config, exportedAt) {
 }
 
 /** 判断解析后的对象是否为主页配置文件（供导入嗅探复用）。 */
-export function isHomepageConfigFile(data) {
+function isHomepageConfigFile(data) {
   return !!(
     data &&
     typeof data === "object" &&
