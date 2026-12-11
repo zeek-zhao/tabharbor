@@ -65,3 +65,9 @@
 - **可净减项（实测合计 ~245 行，区间 200-280）**：①测试夹具出仓 classifyMusicInput/MUSIC_PROVIDER_* 三块（src −107，迁 tests）；②死导出/死判定 isHomepageConfigFile 内联+FORMAT/VERSION/SITE_COLUMN_OPTIONS 去 export（−13）；③配置嗅探谓词合一（import-export.js:363 硬编码字面量 vs homepage.js:1311，−20 兼修漂移）；④renderMusic 两段 iframe 近同段合一（941-973/982-1012，−30）；⑤escapeHtml×3/applyTheme×2 单源化（−13）；⑥页内表驱动（−60±）。
 - **孤岛但非死码**：音乐 ~1043 行、天气 ~287、壁纸 ~137、时钟/便签/快捷栏 ~95——行为密集真实功能，删行为违反 TDD 红线；无死函数（53 函数均 ≥2 引用）、无死绑定（78 id 全在 home.html）。
 - **结论**：R4 达不到原估 ≥1500 行。bind() 605 行中历史审计注释约 1/4（~150 行）——删除与 AGENTS.md 证据留痕纪律冲突，需用户裁决。缺口需重新核算 M3 总预算（当前 src 18123 → 目标 9467，差 8656）。
+
+## L-006 · 并行子代理共享工作树撞车（2026-12-12）
+- **事故**：R4 派发 r4-homepage 与 r4-home 两个并行子代理共用同一 checkout，r4-homepage 的提交 a2a50a0 落到 r4-home 的分支上（共享 HEAD 漂移）。r4-home 自行完成 ref 手术（提交归位、分支复位 main、checkout 转 detached），磁盘零损失。
+- **事故升级**：主会话随后在共享 checkout（detached 态）追加本条时，写入又被并发操作回滚丢失（cat >> 后文件消失、commit 沦为游离提交）——证明共享 checkout 在任何并行写场景下都不可用，主会话同样中招。
+- **协议（拟沉淀 AGENTS.md）**：①并行代理禁止共享同一 git checkout，每个并行写任务=独立 worktree+显式分支名+显式提交身份（本次已建 r4home-gate / r4homepage-gate / lead-docs 三个隔离 worktree）；②主会话派发任务书必须先声明工作树隔离方案；③写文件后必须立即在同一条命令链内 add+commit+verify（tail 核对），不留裸改动过工具调用边界。
+- **责任**：派发与写入协议均为主会话失误；r4-home 的 ref 手术处置得当。
