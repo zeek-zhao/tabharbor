@@ -99,12 +99,6 @@ async function syncProxyRulesFromSettings(chromeApi, { force = false } = {}) {
   return result;
 }
 
-async function saveBackupSettings(chromeApi, patch) {
-  const next = await saveSettings(patch, chromeApi);
-  await registerAutoBackup(chromeApi, next);
-  return next;
-}
-
 export function initServiceWorker(chromeApi = globalThis.chrome) {
   if (registered.has(chromeApi)) return;
   registered.add(chromeApi);
