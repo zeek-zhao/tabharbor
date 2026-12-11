@@ -316,9 +316,8 @@ body {
   color: var(--fg1);
   font-weight: 500;
 }
-.leaf.dimmed .title {
-  color: var(--fg2);
-}
+/* R2：三选择器同体（color: fg2）合并，规则相邻无级联顺序影响 */
+.leaf.dimmed .title,
 .node.dimmed > .node-row .win-name,
 .node.dimmed > .node-row .group-name {
   color: var(--fg2);
@@ -395,11 +394,8 @@ body {
 .add-tab-x:hover:not(:disabled),
 .add-group-x:hover:not(:disabled),
 .container-open-x:hover:not(:disabled),
-.container-close-x:hover:not(:disabled) {
-  background: var(--bg3);
-  color: var(--accent);
-}
-/* P0-2（2026-12-01）：星标收藏——hover 高亮；已收藏实心（填充描边色）+ 高亮色。 */
+.container-close-x:hover:not(:disabled),
+/* P0-2（2026-12-01）星标收藏 hover 并入同体列表（R2 合并） */
 .star-x:hover:not(:disabled) {
   background: var(--bg3);
   color: var(--accent);
@@ -410,12 +406,8 @@ body {
 .star-x.on {
   color: var(--accent);
 }
-/* 2026-11-24 行内按钮审计：关闭按钮常显（仅已打开叶子渲染），hover 用警告色，无悬停门控 */
-.close-x:hover {
-  background: var(--bg3);
-  color: var(--warn);
-}
-/* 2026-11-27 P0：行尾垃圾桶常显、hover 警告色（删除到回收站的唯一行内入口） */
+/* 2026-11-24 行内按钮审计 + 2026-11-27 P0（R2 同体合并）：关闭/垃圾桶 hover 警告色 */
+.close-x:hover,
 .trash-x:hover {
   background: var(--bg3);
   color: var(--warn);
@@ -474,14 +466,6 @@ body {
 }
 .data-panel[hidden] {
   display: none;
-}
-.data-panel-head,
-.data-panel-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  flex-wrap: wrap;
 }
 .data-panel button,
 .data-panel select,
@@ -732,18 +716,6 @@ body {
   flex: 0 0 auto;
   color: var(--fg2);
   font-size: 12px;
-}
-.gh-row {
-  display: flex;
-  gap: 9px;
-  padding: 9px;
-  border: 1px solid var(--line1);
-  border-radius: 9px;
-  color: var(--fg1);
-  text-decoration: none;
-}
-.gh-row:hover {
-  background: var(--bg3);
 }
 .kv {
   display: flex;
@@ -1022,24 +994,10 @@ body {
   background: var(--hover-bg, rgba(127, 127, 127, 0.16));
   color: var(--fg1);
 }
-.pip-hint {
-  color: var(--fg2);
-  font-size: 11px;
-}
 .pip-wrap .sp-body {
   flex: 1 1 auto;
   overflow-y: auto;
   padding: 8px;
-}
-.pip-foot {
-  margin-top: auto;
-  padding: 8px 14px;
-  font-size: 11px;
-  color: var(--fg2);
-  border-top: 1px solid var(--line1);
-  display: flex;
-  gap: 8px;
-  align-items: center;
 }
 
 /* P0-B（m11790）：根 R1 空白区 dropzone —— 拖拽分组到此处升级为独立窗口 */

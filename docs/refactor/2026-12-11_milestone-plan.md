@@ -17,7 +17,7 @@
 | M4 | 测试约束与真机护栏 | | | |
 | M4-T1 | 行为快照 + 性能预算门禁 | tests/snapshot-core-ops.mjs、tools/check-perf-budget.mjs、冻结基线 | ✅ 完成 | PR #44 → merge 6ab23f3，CI run 48811529387 双 job 绿 |
 | M4-T2 | 真机浏览器走查 | Playwright 真机 Chromium e2e 冒烟 + 四档真实 UI 截图 | ✅ 完成（以 e2e 为走查载体） | evidence/refactor-baseline/e2e.txt、evidence/perf-visual-home-*.png |
-| M3 | 行为不变重构（代码 −50%、关键路径 ×2） | 见 REFACTOR-SPEC | 🔄 进行中（R1 完成：HTML 2386→1532 行；R2~R6 待做） | REFACTOR-LOG L-002 |
+| M3 | 行为不变重构（代码 −50%、关键路径 ×2） | 见 REFACTOR-SPEC（R2 实测修正后 R3~R5 预算上调，总目标 9467 不变） | 🔄 进行中（R1 完成 −810；R2 完成 −57：CSS 死样式 7 条+同体合并 3 对；R3~R6 待做） | REFACTOR-LOG L-002/L-003 |
 | M5 | 规则沉淀与最终报告 | AGENTS.md 规则增量、最终执行报告 | ⬜ 未开始 | — |
 
 ## 2. M3 验收口径（对用户承诺的换算）
