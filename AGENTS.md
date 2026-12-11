@@ -17,6 +17,7 @@ Chrome MV3 标签管理扩展：把「真实浏览器窗口 → 分组（可嵌�
 5. **文档先于代码**：需求变更先更新台账与文档，经用户确认后才动代码。
 6. **证据留痕**：门禁输出按需存 `evidence/`（UTF-8 无 BOM）；文档中的测试结论必须与真实证据一致，不得夸大。
 7. **分支/tag 保护**：不 force push `main`，不重写已有 tag（`v0.1.0`、`v0.2.0`…），不删除 `main` 与已发布 tag。
+8. **密钥与临时脚本**：GitHub 等密钥只从本机本地密钥文件读取（本工作区惯例：`.secrets/gh_token`），禁止把 token 内联进命令行、脚本、文档或日志；临时脚本用完即删，不得留在仓库或工作区。
 
 ## 3. 命令表
 
@@ -47,6 +48,7 @@ Chrome MV3 标签管理扩展：把「真实浏览器窗口 → 分组（可嵌�
 | docs/operations/user-guide.md            | 日常使用指南（树操作、搜索定位、快捷键、回收站、主题、PiP）                         |
 | docs/operations/backup-guide.md          | 导入导出与加密备份指南（JSON/HTML/LinkMap、本地快照、Gist、恢复失败分类）           |
 | docs/operations/sample-data.md           | 样例数据用途、安全 Profile、导入/恢复演练步骤                                       |
+| docs/operations/cleanup-20261211.md      | 仓库清理记录 CLEN-001（分支/Issue 清理清单、凭证与回滚）                            |
 | docs/PRIVACY.md                          | 隐私政策（权限理由、数据类别、Gist 传输、Token 存储）                               |
 | docs/history/resolved-issues.md          | 已解决问题记录（现象 → 根因 → 修复 → 教训）                                         |
 | docs/history/exec/README.md              | 历史执行报告索引（32 份 2026-11-26 ~ 12-06 报告/计划，仅追溯，不与台账冲突）        |
