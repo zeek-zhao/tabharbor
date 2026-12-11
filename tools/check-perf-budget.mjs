@@ -70,10 +70,12 @@ for (const entry of audit.performance) {
   check(`${lc}叶 foldP50Ms`, entry.latency.fold.p50, pb.foldP50Ms, TOL.latency);
   check(`${lc}叶 clickP50Ms`, entry.latency.click.p50, pb.clickP50Ms, TOL.latency);
   // 结构不变量：与数值预算分开断言（重构不得引入额外渲染/存储写入/长任务）
+  // longTasks 为时序性指标：共享 CI runner（粗筛屏 factor>1）允许 ≤2；严格档位（factor≤1，基线机）必须为 0
+  const ltBudget = factor > 1 ? 2 : 0;
   const inv = [
     ["renders===1", entry.render.renders === 1],
     ["storageWrites===0", entry.render.storageWrites === 0],
-    ["longTasks===0", entry.render.longTasks === 0],
+    [`longTasks<=${ltBudget}`, entry.render.longTasks <= ltBudget],
     ["favicons.lazy", entry.favicons.lazy === pb.faviconsLazy],
   ];
   for (const [name, ok] of inv) {

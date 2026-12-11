@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-11T14:52:59.206Z",
+  "generatedAt": "2026-12-11T15:12:56.490Z",
   "headless": true,
   "boundary": "真机 Chromium + 真实 MV3 扩展；perfCounters 为生产埋点单例；大树以模型数据注入 storage 触发展示，非真实浏览器标签。headless 实测值不等同用户真机手感。",
   "performance": [
@@ -17,8 +17,8 @@
         "storageWrites": 0,
         "renders": 1,
         "longTasks": 0,
-        "lastRenderMs": 2.899999976158142,
-        "maxRenderMs": 2.899999976158142,
+        "lastRenderMs": 2.700000047683716,
+        "maxRenderMs": 2.700000047683716,
         "homepagePersists": 0,
         "homepageRenders": 0,
         "musicPlayerRenders": 0,
@@ -56,31 +56,31 @@
       "latency": {
         "select": {
           "samples": 10,
-          "p50": 32,
+          "p50": 32.3,
           "p95": 32.8,
-          "min": 4.3,
+          "min": 6.1,
           "max": 32.8
         },
         "fold": {
           "samples": 10,
-          "p50": 31.6,
-          "p95": 32.5,
+          "p50": 31.8,
+          "p95": 32.9,
           "min": 31,
-          "max": 32.5
+          "max": 32.9
         },
         "click": {
           "samples": 10,
-          "p50": 32.4,
-          "p95": 33.3,
-          "min": 30.8,
-          "max": 33.3
+          "p50": 32.3,
+          "p95": 32.9,
+          "min": 30.5,
+          "max": 32.9
         },
         "search": {
           "samples": 5,
-          "p50": 133.7,
-          "p95": 135.3,
-          "min": 132.4,
-          "max": 135.3,
+          "p50": 135.6,
+          "p95": 136.3,
+          "min": 134.3,
+          "max": 136.3,
           "includesDebounceMs": 120
         }
       },
@@ -106,8 +106,8 @@
         "storageWrites": 0,
         "renders": 1,
         "longTasks": 0,
-        "lastRenderMs": 7.600000023841858,
-        "maxRenderMs": 7.600000023841858,
+        "lastRenderMs": 7.800000071525574,
+        "maxRenderMs": 7.800000071525574,
         "homepagePersists": 0,
         "homepageRenders": 0,
         "musicPlayerRenders": 0,
@@ -120,8 +120,8 @@
         "storageWrites": 0,
         "renders": 1,
         "longTasks": 0,
-        "lastRenderMs": 0.19999992847442627,
-        "maxRenderMs": 0.19999992847442627,
+        "lastRenderMs": 0.10000002384185791,
+        "maxRenderMs": 0.10000002384185791,
         "homepagePersists": 0,
         "homepageRenders": 0,
         "musicPlayerRenders": 0,
@@ -145,31 +145,31 @@
       "latency": {
         "select": {
           "samples": 10,
-          "p50": 32.3,
-          "p95": 33.1,
-          "min": 5,
-          "max": 33.1
+          "p50": 32.4,
+          "p95": 33.3,
+          "min": 7.6,
+          "max": 33.3
         },
         "fold": {
           "samples": 10,
-          "p50": 31.9,
+          "p50": 32.3,
+          "p95": 34.8,
+          "min": 24.7,
+          "max": 34.8
+        },
+        "click": {
+          "samples": 10,
+          "p50": 32.5,
           "p95": 32.8,
           "min": 28.6,
           "max": 32.8
         },
-        "click": {
-          "samples": 10,
-          "p50": 32.3,
-          "p95": 33,
-          "min": 28.1,
-          "max": 33
-        },
         "search": {
           "samples": 5,
-          "p50": 152.7,
-          "p95": 158.5,
-          "min": 150.2,
-          "max": 158.5,
+          "p50": 155.8,
+          "p95": 159.7,
+          "min": 153.4,
+          "max": 159.7,
           "includesDebounceMs": 120
         }
       },
@@ -195,8 +195,8 @@
         "storageWrites": 0,
         "renders": 1,
         "longTasks": 0,
-        "lastRenderMs": 18,
-        "maxRenderMs": 18,
+        "lastRenderMs": 17.600000023841858,
+        "maxRenderMs": 17.600000023841858,
         "homepagePersists": 0,
         "homepageRenders": 0,
         "musicPlayerRenders": 0,
@@ -209,8 +209,8 @@
         "storageWrites": 0,
         "renders": 1,
         "longTasks": 0,
-        "lastRenderMs": 0.20000004768371582,
-        "maxRenderMs": 0.20000004768371582,
+        "lastRenderMs": 0.30000007152557373,
+        "maxRenderMs": 0.30000007152557373,
         "homepagePersists": 0,
         "homepageRenders": 0,
         "musicPlayerRenders": 0,
@@ -234,31 +234,31 @@
       "latency": {
         "select": {
           "samples": 10,
-          "p50": 32.3,
+          "p50": 32.5,
           "p95": 33.1,
-          "min": 16.4,
+          "min": 8.4,
           "max": 33.1
         },
         "fold": {
           "samples": 10,
-          "p50": 30.9,
-          "p95": 32.1,
-          "min": 28.6,
-          "max": 32.1
+          "p50": 31,
+          "p95": 35.7,
+          "min": 22.7,
+          "max": 35.7
         },
         "click": {
           "samples": 10,
-          "p50": 32.5,
-          "p95": 32.8,
-          "min": 31.3,
-          "max": 32.8
+          "p50": 32.1,
+          "p95": 33.3,
+          "min": 26.1,
+          "max": 33.3
         },
         "search": {
           "samples": 5,
-          "p50": 193.4,
-          "p95": 199.1,
-          "min": 191.8,
-          "max": 199.1,
+          "p50": 193.1,
+          "p95": 195.5,
+          "min": 183.6,
+          "max": 195.5,
           "includesDebounceMs": 120
         }
       },
@@ -284,8 +284,8 @@
         "storageWrites": 0,
         "renders": 1,
         "longTasks": 0,
-        "lastRenderMs": 40.300000071525574,
-        "maxRenderMs": 40.300000071525574,
+        "lastRenderMs": 39.200000047683716,
+        "maxRenderMs": 39.200000047683716,
         "homepagePersists": 0,
         "homepageRenders": 0,
         "musicPlayerRenders": 0,
@@ -323,31 +323,31 @@
       "latency": {
         "select": {
           "samples": 10,
-          "p50": 32.2,
-          "p95": 32.7,
-          "min": 9.6,
-          "max": 32.7
+          "p50": 32.5,
+          "p95": 33.2,
+          "min": 11.5,
+          "max": 33.2
         },
         "fold": {
           "samples": 10,
-          "p50": 30.5,
-          "p95": 41.4,
-          "min": 20.7,
-          "max": 41.4
+          "p50": 31.8,
+          "p95": 49.7,
+          "min": 24.6,
+          "max": 49.7
         },
         "click": {
           "samples": 10,
           "p50": 32.2,
-          "p95": 33.3,
-          "min": 27,
-          "max": 33.3
+          "p95": 32.9,
+          "min": 20.9,
+          "max": 32.9
         },
         "search": {
           "samples": 5,
-          "p50": 254.3,
-          "p95": 270.6,
-          "min": 252.8,
-          "max": 270.6,
+          "p50": 264.1,
+          "p95": 274.4,
+          "min": 262.8,
+          "max": 274.4,
           "includesDebounceMs": 120
         }
       },
