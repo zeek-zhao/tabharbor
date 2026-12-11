@@ -1,0 +1,9 @@
+
+> tabharbor@0.6.0 compliance
+> node tools/check-compliance.mjs
+
+开源合规检查 · LICENSE + 敏感信息扫描
+LICENSE：存在且为 MIT License
+扫描文件：206 个 · 模式：7 组
+
+结果：合规 0 项命中 —— 开源合规检查通过。

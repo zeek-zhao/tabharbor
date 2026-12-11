@@ -1,0 +1,101 @@
+{
+  "note": "M4-T1 行为快照：固定 id 操作序列后的模型与回收站终态（禁止含 newId 产物）",
+  "fixedTime": "2026-12-11T14:48:00.000Z",
+  "purgeCount": 1,
+  "model": {
+    "groups": [
+      {
+        "collapsed": false,
+        "id": "g2",
+        "kind": "group",
+        "note": "",
+        "parentId": "w1",
+        "title": "调研"
+      }
+    ],
+    "tabs": [
+      {
+        "id": "t1",
+        "kind": "tab",
+        "note": "",
+        "parentId": "g1",
+        "title": "GitHub",
+        "url": "https://github.com/"
+      },
+      {
+        "id": "t3",
+        "kind": "tab",
+        "note": "",
+        "parentId": "g1",
+        "title": "MDN",
+        "url": "https://developer.mozilla.org/"
+      },
+      {
+        "id": "t4",
+        "kind": "tab",
+        "note": "",
+        "parentId": "w3",
+        "title": "Spec",
+        "url": "https://spec.example.com/"
+      },
+      {
+        "id": "t2",
+        "kind": "tab",
+        "note": "",
+        "parentId": "w2",
+        "title": "Docs",
+        "url": "https://docs.example.com/"
+      }
+    ],
+    "trash": [
+      {
+        "desc": {
+          "groups": [],
+          "tabs": []
+        },
+        "index": 0,
+        "kind": "group",
+        "parentId": "w2",
+        "payload": {
+          "collapsed": false,
+          "id": "g3",
+          "kind": "group",
+          "note": "",
+          "parentId": "w2",
+          "title": "待读"
+        },
+        "time": "2026-12-11T14:48:00.000Z"
+      }
+    ],
+    "windows": [
+      {
+        "collapsed": false,
+        "id": "w1",
+        "kind": "window",
+        "title": "工作台",
+        "windowId": 101
+      },
+      {
+        "collapsed": false,
+        "id": "w2",
+        "kind": "window",
+        "title": "资料库",
+        "windowId": 102
+      },
+      {
+        "collapsed": false,
+        "id": "g1",
+        "kind": "window",
+        "note": "",
+        "parentId": null,
+        "title": "前端"
+      },
+      {
+        "collapsed": false,
+        "id": "w3",
+        "kind": "window",
+        "title": "Window"
+      }
+    ]
+  }
+}

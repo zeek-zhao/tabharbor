@@ -23,8 +23,9 @@ Chrome MV3 标签管理扩展：把「真实浏览器窗口 → 分组（可嵌�
 
 | 命令                            | 作用                                                       |
 | ------------------------------- | ---------------------------------------------------------- |
-| `npm test`                      | BDD 全量场景（features/*.feature）+ JSON/HTML 样例校验     |
+| `npm test`                      | BDD 全量场景（features/*.feature）+ JSON/HTML 样例校验 + 行为快照 |
 | `npm run test:e2e`              | 真机 Chromium 冒烟（需 `npx playwright install chromium`） |
+| `npm run check:perf-budget`     | 性能预算门禁（对照冻结基线；`-- --with-e2e` 含冒烟与时长预算） |
 | `npm run constraints`           | 红线扫描（0 命中）                                         |
 | `npm run compliance`            | 开源合规（敏感信息 + LICENSE）                             |
 | `npm run committer`             | 单一提交人                                                 |
@@ -38,6 +39,7 @@ Chrome MV3 标签管理扩展：把「真实浏览器窗口 → 分组（可嵌�
 | docs/requirements/requirements-status.md | **当前功能状态台账**（唯一需求状态源）：功能 / 模块 / 验收 / 状态 / 测试覆盖 / 限制 |
 | docs/architecture/module-map.md          | 架构模块地图：模块职责、数据流、存储键、权限、宿主模型                              |
 | docs/testing/test-matrix.md              | BDD / E2E / 门禁矩阵与证据口径（本地 BDD、CI E2E、真机手工分层）                    |
+| docs/testing/perf-budget.md              | 性能预算门禁：冻结基线、档位（1.0 重构期 / 0.5 验收）、容差与使用约定                |
 | docs/release/v0.6.0.md                   | v0.6.0 结构性治理（HTML 去重门禁 / 面板拆分 / 设置还原 / 报告归档）、验收证据       |
 | docs/release/v0.5.2.md                   | v0.5.2 安全补丁（导出剔除 Token / Gist 派生加固 / 配额防护）、验收证据              |
 | docs/release/v0.5.1.md                   | v0.5.1 补丁版变更（提示层与状态层一致性）、验收证据                                 |

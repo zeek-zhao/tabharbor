@@ -1,0 +1,10 @@
+
+> tabharbor@0.6.0 constraints
+> node tools/check-constraints.mjs
+
+D-016 静态禁止清单 · A 类红线（CR-005 修订 v1.0）
+扫描目录：/home/jenkins/zeek_work/tabharbor/src
+扫描文件：29 个（*.js / *.json / *.mjs）
+规则条数：9
+
+结果：0 项命中 —— 静态红线检查通过。

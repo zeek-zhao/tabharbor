@@ -86,5 +86,7 @@ jobs:
       - name: 安装 Chromium（新无头模式，支持 MV3 扩展）
         run: npx playwright install chromium --with-deps
 
-      - name: 真实浏览器冒烟（加载扩展 + chrome.storage 实时渲染）
-        run: npm run test:e2e
+      - name: 真实浏览器冒烟 + 性能预算门禁（加载扩展 + chrome.storage 实时渲染）
+        run: npm run check:perf-budget -- --with-e2e
+        env:
+          PERF_BUDGET_FACTOR: "1.0"

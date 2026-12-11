@@ -1,0 +1,58 @@
+
+> tabharbor@0.6.0 test:e2e
+> node tests/e2e-chromium.mjs
+
+E2E 1/6 扩展已加载 service-worker: chrome-extension://fnjjleaifojejjmbfbcilkhgdjdlgfjg/background/service-worker.js
+E2E 2/6 独立窗口页首屏渲染通过（真实 chrome.storage.local，auto-collected:1）
+E2E 3/6 样例数据实时渲染通过（2 窗口 / 5 分组 / 10 标签），统计: 2 窗口5 分组10 标签0 已打开
+E2E 4/8 设置弹窗四分类 / 快捷键面板 / 备份三卡片切换通过
+E2E 5/7 快捷键表（15 项）与上手指南弹窗通过
+E2E 6/7 回收站角标与条目渲染通过
+E2E 7/7 主题切换持久化 + toast 通过
+E2E 2026-11-27 叶子行尾垃圾桶按钮通过
+E2E 8/7 原型树标记 + 单击选中/折叠（FR-036/013）通过
+E2E D3 双击标签真实打开网页通过
+E2E P0-1 容器加号相邻插入（浏览器 new.index=1 opener=1820888149 anchor=1820888149@0；模型树 leaf@0/1 anchor@-1 parent=w_work）通过
+E2E D4 显示链接开关即时生效通过
+E2E D8 同 URL 多开仅关其当前一个标签通过
+E2E D9 折叠分组内标签可达且自动展开通过
+E2E 10/7 拖拽落点（真实鼠标拖拽，标签移入分组）通过
+E2E 11/7 键盘导航（↓/Enter/Delete → 回收站）通过
+E2E 12/7 回收站恢复 / 彻底删除（#31）通过
+E2E 13/8 回收站一键清空（两步确认 / 空态禁用）通过
+E2E 9/7 侧边栏页同源渲染通过（双模式同一数据源）
+E2E 13/7 导入分类演练（完整快照覆盖恢复 + 非法版本拒绝 + R8 图标）通过
+E2E 合并审计任务二 PiP 弹窗宿主化（设置/备份/主题/回收站/重命名）通过
+E2E 14/7 历史跳转 + 置顶 PiP 真实实现（D5/R7 同构树）通过
+E2E N1 分组↔窗口连续四次来回互转（归属/kind/parentId/位次/子树/id 全断言）通过
+E2E N3 标签前缀 favicon（浏览器图标 + 兜底、无状态圆点）通过
+E2E F6 离线窗口淡色标记 + 悬停提示通过
+E2E F4 类型只按 kind + 数组归属通过
+E2E F5 折叠分组悬停展开通过
+E2E F2 windowId 持久化通过
+E2E P0 dropzone + favicon 状态图标（无圆点）通过
+E2E P0-B 组→顶层空白升窗通过
+E2E D5 窗口折叠/展开子树可见性通过
+E2E D2/D4 窗口→窗口降级（无合并）通过
+E2E P0-1 HTML 导入节点 kind + 默认关闭通过
+E2E P0-1 导入分组拖到 R1 升窗通过
+E2E D12 导入同 URL 不被点亮通过
+E2E D11 内部页采集 + 标题兜底通过
+E2E P0-2 快照变更落盘 + 面板自动刷新通过
+E2E D18/D17 同 URL 独立节点已注入（逐叶回填由 BDD Case1 精确断言）通过
+E2E D14/D21/D15/D16 定稿语义由 BDD Case5-8 覆盖（真实拖拽在 10/7 段已验证模型变更落盘）通过
+E2E 回收站口径反转：删除已开叶子同步关闭浏览器标签通过
+E2E 主页空状态/音乐图标移除/置顶独立行 DOM 契约通过
+E2E 设置面板六分页深链/显隐 DOM 契约通过
+E2E 方向键归属（← focus-panel / → 站点网格）DOM 契约通过
+E2E 音乐外链与本地播放器显隐/重载互不影响（不访问外域媒体）通过
+E2E 大子树分块展开完成契约/中途折叠取消/兄弟身份通过
+E2E 星标收藏分类固定other/移出不删叶子/接管状态与意图偏好通过
+E2E 修改链接图标/非法协议拒绝/已打开跳转与未打开改模型通过
+E2E 嵌套分组新标签立即归位 + 刷新不回退通过
+E2E 拖出组的散叶不被回吸 + SW 应答通道 + 标记不入库通过
+E2E GitHub 加速 DNR 规则随配置写入/清空（api/raw/gist/codeload 四通道）通过
+E2E P1-2 老配置 cookie→path 迁移真机取证通过
+E2E P1-1 快速连点 5 次单一写者取证通过（最终规则 4 条 = storage 期望 4 条）
+E2E GitHub 加速方案 B 取证通过（src/ 测试副本将 6 个可选主机权限提升为安装时授予，permissions/DNR API 全程真实无 stub）：默认态 gh/pageProxy off+path 选中；开启+KEY 后恰 4 条（9102–9105，无 github.com）；github.com 地址栏保持不变；raw main_frame 落点 workers.dev/raw/；pageProxy+gh 后 5 条且地址栏改写为代理域（机制对照）；关闭清空；三端徽标一致；P1-2 老配置 cookie→path 迁移；P1-1 快速连点规则=storage 一致
+E2E PASS — TabHarbor 真实 Chromium 冒烟全部通过

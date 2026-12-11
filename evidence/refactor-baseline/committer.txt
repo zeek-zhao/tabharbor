@@ -1,0 +1,6 @@
+
+> tabharbor@0.6.0 committer
+> node tools/check-committer.mjs
+
+扫描提交数: 143/160（基点 HEAD，merge commit 跳过）
+汇总: 全部提交人均为唯一授权邮箱 —— 门禁通过

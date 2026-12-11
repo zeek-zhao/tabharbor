@@ -1,0 +1,33 @@
+
+> tabharbor@0.6.0 contrast
+> node tools/contrast-check.mjs src/assets/m2.css
+
+WCAG 2.1 对比度计算（相对亮度公式，四舍五入 0.01）
+色值实时读取自 src/assets/m2.css
+
+── 主题 dark ──
+色对                                 前景        背景        比值        阈值     结论  说明
+fg1 / bg1                          #e6ecf5   #0b1220   15.76:1   4.5    PASS  正文文字 / 页面背景
+fg1 / bg2                          #e6ecf5   #0f1a2e   14.64:1   4.5    PASS  正文文字 / 面板背景
+fg2 / bg2                          #9aa8bd   #0f1a2e   7.21:1    4.5    PASS  次要文字 / 面板背景
+fg1 / bg3                          #e6ecf5   #16233c   13.20:1   4.5    PASS  正文文字 / 卡片背景
+bg1 / accent                       #0b1220   #2f6feb   4.10:1    3      PASS  主按钮文字 / 强调色背景
+fg1 / accent-bg                    #e6ecf5   #1b3a75   9.26:1    4.5    PASS  选中态文字 / 选中背景
+warn / bg2                         #e0a13a   #0f1a2e   7.73:1    3      PASS  警告文字 / 面板背景
+ok / bg2                           #35b56f   #0f1a2e   6.62:1    3      PASS  成功标记 / 面板背景
+line2 / bg2                        #647692   #0f1a2e   3.77:1    3      PASS  控件边框 / 面板背景
+
+── 主题 light ──
+色对                                 前景        背景        比值        阈值     结论  说明
+fg1 / bg1                          #1d2633   #f6f8fb   14.33:1   4.5    PASS  正文文字 / 页面背景
+fg1 / bg2                          #1d2633   #ffffff   15.25:1   4.5    PASS  正文文字 / 面板背景
+fg2 / bg2                          #5b6a80   #ffffff   5.50:1    4.5    PASS  次要文字 / 面板背景
+fg1 / bg3                          #1d2633   #eef2f7   13.56:1   4.5    PASS  正文文字 / 卡片背景
+bg1 / accent                       #f6f8fb   #174cae   7.36:1    3      PASS  主按钮文字 / 强调色背景
+fg1 / accent-bg                    #1d2633   #d6e2f9   11.69:1   4.5    PASS  选中态文字 / 选中背景
+warn / bg2                         #9a6a10   #ffffff   4.73:1    3      PASS  警告文字 / 面板背景
+ok / bg2                           #1d7a4c   #ffffff   5.33:1    3      PASS  成功标记 / 面板背景
+line2 / bg2                        #6b788c   #ffffff   4.48:1    3      PASS  控件边框 / 面板背景
+
+汇总：全部达标（设计态计算）
+注：本结果为设计态计算证据（TH-TL-001 / INS-06）；浏览器渲染截图复核由 G1 签核人确认。

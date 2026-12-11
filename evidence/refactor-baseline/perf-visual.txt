@@ -1,0 +1,15 @@
+
+> tabharbor@0.6.0 test:perf-visual
+> node tests/perf-visual-audit.mjs
+
+补验：扩展已加载 fnjjleaifojejjmbfbcilkhgdjdlgfjg
+补验性能 50：叶子 50，渲染 1 次 / last 2.70ms / max 2.70ms / DOM 1872 / tabsQuery 1 / longTasks 0
+  延迟 p50/p95：选中 32.7/32.8ms · 折叠 32.4/32.7ms · 点击 32.6/32.7ms · 搜索 133.3/135.5ms · favicon 图 47/去重 5
+补验性能 200：叶子 200，渲染 1 次 / last 7.20ms / max 7.20ms / DOM 5172 / tabsQuery 1 / longTasks 0
+  延迟 p50/p95：选中 32.7/32.9ms · 折叠 32.3/32.7ms · 点击 32.5/32.8ms · 搜索 150.1/153.4ms · favicon 图 190/去重 5
+补验性能 500：叶子 500，渲染 1 次 / last 17.30ms / max 17.30ms / DOM 11772 / tabsQuery 1 / longTasks 0
+  延迟 p50/p95：选中 32.6/32.9ms · 折叠 30.9/32.4ms · 点击 32.6/32.7ms · 搜索 188.5/191.8ms · favicon 图 475/去重 5
+补验性能 1000：叶子 1000，渲染 1 次 / last 44.40ms / max 44.40ms / DOM 22772 / tabsQuery 1 / longTasks 0
+  延迟 p50/p95：选中 32.8/33ms · 折叠 29.6/48ms · 点击 32.7/32.9ms · 搜索 259.4/261.1ms · favicon 图 950/去重 5
+补验视觉：宽屏 chip 9 个/单行=true/6列=true/置顶先行=true；窄屏单列=true/chip单行=true
+补验 PASS — 性能与视觉证据已写入 evidence/

@@ -1,0 +1,65 @@
+{
+  "note": "M4-T0 重构基线（重构前冻结）。PERF_BUDGET_FACTOR 控制预算档位：重构期默认 1.0，重构验收 0.5。数值取自 evidence/perf-visual-audit.json @ 2026-12-11。",
+  "capturedAt": "2026-12-11T22:45:00+08:00",
+  "env": {
+    "chromium": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36",
+    "node": "v22.23.5",
+    "boundary": "真机 Chromium + 真实 MV3 扩展；perfCounters 为生产埋点单例；大树以模型数据注入 storage 触发展示，非真实浏览器标签。headless 实测值不等同用户真机手感。"
+  },
+  "bdd": {
+    "scenarios": 654,
+    "durationMs": 1667
+  },
+  "e2e": {
+    "durationMs": 79665
+  },
+  "srcLoc": {
+    "js": 14212,
+    "css": 2335,
+    "html": 2386,
+    "total": 18933,
+    "target": "重构验收 ≤ 9467 行（-50%）"
+  },
+  "performance": {
+    "50": {
+      "renderMs": 2.7,
+      "domNodes": 1872,
+      "searchP50Ms": 133.3,
+      "searchP95Ms": 135.5,
+      "selectP50Ms": 32.7,
+      "foldP50Ms": 32.4,
+      "clickP50Ms": 32.6,
+      "faviconsLazy": true
+    },
+    "200": {
+      "renderMs": 7.2,
+      "domNodes": 5172,
+      "searchP50Ms": 150.1,
+      "searchP95Ms": 153.4,
+      "selectP50Ms": 32.7,
+      "foldP50Ms": 32.3,
+      "clickP50Ms": 32.5,
+      "faviconsLazy": true
+    },
+    "500": {
+      "renderMs": 17.3,
+      "domNodes": 11772,
+      "searchP50Ms": 188.5,
+      "searchP95Ms": 191.8,
+      "selectP50Ms": 32.6,
+      "foldP50Ms": 30.9,
+      "clickP50Ms": 32.6,
+      "faviconsLazy": true
+    },
+    "1000": {
+      "renderMs": 44.4,
+      "domNodes": 22772,
+      "searchP50Ms": 259.4,
+      "searchP95Ms": 261.1,
+      "selectP50Ms": 32.8,
+      "foldP50Ms": 29.6,
+      "clickP50Ms": 32.7,
+      "faviconsLazy": true
+    }
+  }
+}
