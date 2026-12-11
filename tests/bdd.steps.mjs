@@ -921,9 +921,27 @@ step("那么", "从存储键 {} 读回的模型与写入一致", async (key) => 
 /* ---------- 场景组：双模式壳窗口（FR-001/002/003/004/005/006/007，文件内容静态断言） ---------- */
 
 function repoFile(rel) {
+  // R1（2026-12-12）三宿主去重：两个壳页只保留容器，结构真值在共享面板/窗口专属片段。
+  // 数据驱动断言（feature 文本携带壳页路径）在此自动解析为对应结构源；
+  // 负向断言（sidebar 不得含 btnMin/btnPip/win-ctrl）依旧成立——这些标记只在 win-extra，且只并入 window 源。
+  if (rel === "src/window/window.html" || rel === "src/sidebar/sidebar.html") {
+    return panelSource(rel === "src/window/window.html" ? "window" : "sidebar");
+  }
   const p = join(REPO_ROOT, rel);
   if (!readFileSync(p, "utf8")) throw new Error(`文件为空：${rel}`);
   return readFileSync(p, "utf8");
+}
+
+// R1（2026-12-12）三宿主去重：壳页只保留容器，结构真值 = 壳页 + 共享面板 +（window）专属片段。
+// 负向断言（如 sidebar 不得含 btnMin/btnPip/win-ctrl）依旧成立：
+// 这些窗口专属标记只存在于 assets/win-extra.html，且只并入 window 源。
+function panelSource(host) {
+  const files =
+    host === "window"
+      ? ["src/window/window.html", "src/assets/panel.html", "src/assets/win-extra.html"]
+      : ["src/sidebar/sidebar.html", "src/assets/panel.html"];
+  // 直读而非 repoFile：repoFile 对壳页路径会转发到本函数，走 repoFile 会无限递归。
+  return files.map((f) => readFileSync(join(REPO_ROOT, f), "utf8")).join("\n");
 }
 
 step("那么", "{} 与 {} 引用同一渲染入口 {}", (a, b, entry) => {
@@ -966,8 +984,12 @@ step("那么", "{} 的快捷栏图标序为 {}", (rel, expect) => {
   const html = repoFile(rel);
   const m = html.match(/<div id="quickbar"[\s\S]*?<\/div>/);
   if (!m) throw new Error(`${rel} 缺少快捷栏`);
-  const acts = [...m[0].matchAll(/data-act="([a-z-]+)"/g)].map((x) => x[1]).join(",");
-  if (acts !== expect) throw new Error(`快捷栏图标序不符：${acts} ≠ ${expect}`);
+  // R1（2026-12-11）：窗口专属 btnPip 位于 win-extra.html，按锚点契约注入 #quickbar beforeend——
+  // 文本断言需把该片段的 data-act 并入快捷栏序（仅 window 源含 win-extra）。
+  const pip = html.match(/<button[^>]*id="btnPip"[^>]*data-act="([a-z-]+)"/);
+  const acts = [...m[0].matchAll(/data-act="([a-z-]+)"/g)].map((x) => x[1]);
+  if (pip && !acts.includes(pip[1])) acts.push(pip[1]);
+  if (acts.join(",") !== expect) throw new Error(`快捷栏图标序不符：${acts.join(",")} ≠ ${expect}`);
 });
 
 /* ---------- 场景组：存储层 v2（FR-008~011，SRS §3.2） ---------- */
@@ -1806,14 +1828,14 @@ step("当", "在 {} 下新建分组 {}", (winTitle, gTitle) => {
 });
 
 step("那么", "侧边栏页快捷栏包含新建分组按钮", () => {
-  if (!repoFile("src/sidebar/sidebar.html").includes('data-act="add-group"')) {
+  if (!panelSource("sidebar").includes('data-act="add-group"')) {
     throw new Error("侧边栏快捷栏缺新建分组按钮");
   }
 });
 
 // U1（2026-11-24 UI 审计）：顶部全局「新建分组」按钮已从三处 quickbar 移除
 step("那么", "侧边栏页快捷栏不含新建分组按钮", () => {
-  const html = repoFile("src/sidebar/sidebar.html");
+  const html = panelSource("sidebar");
   const bar = html.match(/<div id="quickbar"[\s\S]*?<\/div>/);
   if (bar && /data-act="add-group"/.test(bar[0])) {
     throw new Error("侧边栏快捷栏仍含新建分组按钮（U1 要求移除）");
@@ -3109,8 +3131,8 @@ step("那么", "新建标签入口使用主页地址而非 about:blank", () => {
 });
 // U3（2026-11-24 UI 审计）：主页入口并入「外观」面板，移除独立主页分类/面板。
 step("那么", "设置弹窗主页入口在外观面板内且无独立主页分类", () => {
-  for (const f of ["src/window/window.html", "src/sidebar/sidebar.html"]) {
-    const s = repoFile(f);
+  for (const f of ["window", "sidebar"]) {
+    const s = panelSource(f);
     if (s.includes('data-cat="home"')) throw new Error(`${f} 仍含独立主页分类`);
     if (s.includes('data-panel="home"')) throw new Error(`${f} 仍含独立主页面板`);
     if (!s.includes('id="homeCfgEntry"')) throw new Error(`${f} 缺主页配置入口`);
@@ -3330,8 +3352,8 @@ step("那么", "完整快照打包书签与主页配置且本地/Gist 均加密"
 step("那么", "备份 UI 仅本地与 Gist 两类且去 localFormat", () => {
   // 2026-11-25 备份三分类重构：本步骤保留旧名（feature 场景已改写），
   // 现校验三张卡片结构 + 无 localFormat 旧三格式。
-  for (const f of ["src/window/window.html", "src/sidebar/sidebar.html"]) {
-    const s = repoFile(f);
+  for (const f of ["window", "sidebar"]) {
+    const s = panelSource(f);
     if (!s.includes('data-setting="backup" data-value="github"'))
       throw new Error(`${f} 缺 Gist 目标`);
     if (s.includes('data-setting="localFormat"')) throw new Error(`${f} 仍含 localFormat 三格式`);
@@ -3444,8 +3466,8 @@ step("那么", "重命名按钮位于行尾且并入统一透明样式", () => {
 });
 // 2026-11-24 行内按钮审计：反馈入口从右下角 FAB 迁到页脚指南右侧（静态）
 step("那么", "反馈改为右下角 GitHub FAB 且三端一致", () => {
-  for (const f of ["src/window/window.html", "src/sidebar/sidebar.html"]) {
-    const s = repoFile(f);
+  for (const f of ["window", "sidebar"]) {
+    const s = panelSource(f);
     if (s.includes('data-cat="feedback"')) throw new Error(`${f} 仍含反馈分类`);
     if (s.includes("fab-github")) throw new Error(`${f} 仍含右下角 FAB`);
     if (!s.includes('id="btnFeedback"') || !s.includes("feedback-link"))
@@ -3463,8 +3485,8 @@ step("那么", "反馈改为右下角 GitHub FAB 且三端一致", () => {
 });
 // U5：备份/导入导出的短文案（静态）
 step("那么", "备份面板使用审计定稿短文案且导入单按钮", () => {
-  for (const f of ["src/window/window.html", "src/sidebar/sidebar.html"]) {
-    const s = repoFile(f);
+  for (const f of ["window", "sidebar"]) {
+    const s = panelSource(f);
     for (const old of [
       "备份与恢复",
       "加密备份到本地",
@@ -3482,8 +3504,8 @@ step("那么", "备份面板使用审计定稿短文案且导入单按钮", () =
 });
 // U6/Q3：备份两步卡片流程（静态）
 step("那么", "本地与 GitHub 备份为先配置后确认的两步卡片", () => {
-  for (const f of ["src/window/window.html", "src/sidebar/sidebar.html"]) {
-    const s = repoFile(f);
+  for (const f of ["window", "sidebar"]) {
+    const s = panelSource(f);
     if (!s.includes('data-backup-expand="local"') || !s.includes('data-backup-expand="github"'))
       throw new Error(`${f} 缺配置备份展开按钮`);
     if (!s.includes('id="btnBackupNow"') || !s.includes('id="btnBackupGithub"'))
@@ -4286,8 +4308,8 @@ step("那么", "两份 HTML 均含本地 Gist HTML 三卡片的全部按钮 ID",
     "btnImportHtml",
     "importFile",
   ];
-  for (const f of ["src/window/window.html", "src/sidebar/sidebar.html"]) {
-    const s = repoFile(f);
+  for (const f of ["window", "sidebar"]) {
+    const s = panelSource(f);
     for (const id of ids) if (!s.includes(`id="${id}"`)) throw new Error(`${f} 缺 #${id}`);
     if (s.includes("ghBackupPwd")) throw new Error(`${f} 仍含 ghBackupPwd 密码框`);
     if (/\bid="ghBackupFreq"[\s\S]{0,120}disabled/.test(s))
@@ -5003,8 +5025,8 @@ step("那么", "按钮统一扁平单行且文案与三端一致", () => {
   if (!css.includes(".modal-actions") || !css.includes("flex-wrap: wrap"))
     throw new Error("操作行未约束换行（flex-wrap: wrap）");
   // 三端按钮 ID 一致 + 统一短文案
-  for (const f of ["src/window/window.html", "src/sidebar/sidebar.html"]) {
-    const s = repoFile(f);
+  for (const f of ["window", "sidebar"]) {
+    const s = panelSource(f);
     for (const id of [
       "btnBackupNow",
       "btnImportLocal",
@@ -5799,8 +5821,8 @@ step("那么", "快捷键动作注册表支持录制冲突提示与恢复默认"
   const shellJs = repoFile("src/ui/shell.js");
   for (const frag of ["renderKeymapList", "findConflicts", "keymapReset"])
     if (!shellJs.includes(frag)) throw new Error(`shell 缺 keymap UI：${frag}`);
-  for (const f of ["src/sidebar/sidebar.html", "src/window/window.html"])
-    if (!repoFile(f).includes('id="keymapList"')) throw new Error(`${f} 缺快捷键设置卡`);
+  for (const f of ["sidebar", "window"])
+    if (!panelSource(f).includes('id="keymapList"')) throw new Error(`${f} 缺快捷键设置卡`);
 });
 
 /* ========== AI 任务：完整音乐播放器（features/38）========== */
@@ -6768,8 +6790,8 @@ step("那么", "入参模型的回收站仍为 {} 条且窗口分组标签与设
 });
 
 step("那么", "两套壳页面回收站弹窗都有清空按钮且默认禁用", () => {
-  for (const f of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
-    const html = repoFile(f);
+  for (const f of ["sidebar", "window"]) {
+    const html = panelSource(f);
     const tag = /<button id="trashPurgeAll"[^>]*>/.exec(html);
     if (!tag) throw new Error(`${f} 缺清空按钮`);
     if (!/\bdisabled\b/.test(tag[0])) throw new Error(`${f} 清空按钮未默认禁用`);
@@ -6796,8 +6818,8 @@ step("那么", "面板脚本实现两步确认与三秒超时退出并复用仓�
 });
 
 step("那么", "侧边栏与独立窗设置分类均为外观快捷键备份加速复制", () => {
-  for (const f of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
-    const html = repoFile(f);
+  for (const f of ["sidebar", "window"]) {
+    const html = panelSource(f);
     const cats = [...html.matchAll(/class="cat-tab[^"]*" data-cat="([^"]+)"/g)].map((m) => m[1]);
     if (cats.join(",") !== "appearance,keymap,backup,ghproxy,copy")
       throw new Error(`${f} 分类错误：${cats.join(",")}`);
@@ -6805,8 +6827,8 @@ step("那么", "侧边栏与独立窗设置分类均为外观快捷键备份加�
 });
 
 step("那么", "快捷键录制区位于快捷键面板内而非外观面板", () => {
-  for (const f of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
-    const html = repoFile(f);
+  for (const f of ["sidebar", "window"]) {
+    const html = panelSource(f);
     const start = html.indexOf('data-panel="keymap"');
     if (start < 0) throw new Error(`${f} 缺 keymap 面板`);
     const rest = html.slice(start);
@@ -7021,8 +7043,8 @@ step("那么", "三宿主不再绑定树节点自定义右键菜单", () => {
     throw new Error("主宿主或 PiP 仍展示树节点自定义右键菜单");
   if ((shell.match(/contextmenu"\s*,\s*\(e\)\s*=>/g) || []).length < 2)
     throw new Error("主宿主/PiP 尚未绑定叶子右键禁用处理");
-  for (const path of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
-    if (/id=["']ctxMenu["']/.test(repoFile(path))) throw new Error(`${path} 仍有自定义菜单节点`);
+  for (const path of ["sidebar", "window"]) {
+    if (/id=["']ctxMenu["']/.test(panelSource(path))) throw new Error(`${path} 仍有自定义菜单节点`);
   }
 });
 
@@ -7260,8 +7282,8 @@ step("那么", "层级渲染在折叠子分组时输出该分组的空占位且�
 });
 
 step("那么", "两套壳页面回收站清空按钮位于 header 左侧且不在 footer", () => {
-  for (const path of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
-    const html = repoFile(path);
+  for (const path of ["sidebar", "window"]) {
+    const html = panelSource(path);
     const modal = html.slice(html.indexOf('id="modalTrash"'));
     const head = modal.slice(0, modal.indexOf("</header>"));
     const foot = modal.match(/<footer[^>]*>[\s\S]*?<\/footer>/)?.[0] || "";
@@ -7966,8 +7988,8 @@ step("那么", "纯内部页窗口满足配对条件", async () => {
 });
 
 step("那么", "openOnly 开关以 aria-pressed 存在于快捷栏", () => {
-  for (const rel of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
-    const html = repoFile(rel);
+  for (const rel of ["sidebar", "window"]) {
+    const html = panelSource(rel);
     if (!html.includes('id="btnOpenOnly"')) throw new Error(`${rel} 缺 btnOpenOnly`);
     if (!html.includes('data-act="open-only"')) throw new Error(`${rel} 缺 open-only 动作`);
     if (!html.includes('aria-pressed="false"')) throw new Error(`${rel} 缺 aria-pressed 初始态`);
@@ -8139,8 +8161,8 @@ step("那么", "星标状态由主页常用网址 URL 集合派生", () => {
 });
 
 step("那么", "设置内展示接管状态检测与意图开关", () => {
-  for (const f of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
-    const html = fs.readFileSync(path.join(REPO_ROOT, f), "utf8");
+  for (const f of ["sidebar", "window"]) {
+    const html = panelSource(f);
     if (!html.includes('id="newtabStatusText"')) throw new Error(`${f} 缺接管状态文本`);
     if (!html.includes('id="newtabOverrideSwitch"')) throw new Error(`${f} 缺意图开关`);
     if (!html.includes("打开主页并配置")) throw new Error(`${f} 缺打开主页入口`);
@@ -8168,8 +8190,8 @@ step("那么", "意图偏好持久化到 homepage.newtabOverride", () => {
 });
 
 step("那么", "意图开关文案说明 manifest 静态声明需重载生效", () => {
-  for (const f of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
-    const html = fs.readFileSync(path.join(REPO_ROOT, f), "utf8");
+  for (const f of ["sidebar", "window"]) {
+    const html = panelSource(f);
     if (!html.includes("意图记录")) throw new Error(`${f} 文案应标明仅意图记录`);
     if (!html.includes("manifest") || !html.includes("重载扩展"))
       throw new Error(`${f} 应说明 manifest 静态声明 + 重载生效`);
@@ -8179,8 +8201,8 @@ step("那么", "意图开关文案说明 manifest 静态声明需重载生效", 
 
 // ===== 2026-12-01 固化决策 M3：设置表单 / 侧边栏响应式（feature 49） =====
 step("那么", "通用导入块使用 plain-block 类而非 sub-block", () => {
-  for (const f of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
-    const html = fs.readFileSync(path.join(REPO_ROOT, f), "utf8");
+  for (const f of ["sidebar", "window"]) {
+    const html = panelSource(f);
     const uni = html.split("通用导入")[1] || "";
     if (!uni.includes('class="plain-block"'))
       throw new Error(`${f} 通用导入块应改用 plain-block（无左侧竖线）`);
@@ -8201,8 +8223,8 @@ step("那么", "备份卡片内部配置块仍保留 sub-block 竖线样式", ()
   );
   if (!seg.includes("border-left")) throw new Error("sub-block 左侧竖线应保留给备份卡片内部块");
   if (!css.includes(".plain-block")) throw new Error("缺 plain-block 样式（无竖线）");
-  for (const f of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
-    const html = fs.readFileSync(path.join(REPO_ROOT, f), "utf8");
+  for (const f of ["sidebar", "window"]) {
+    const html = panelSource(f);
     if (!html.includes('id="localBackupSub"') || !html.includes('id="ghBackupSub"'))
       throw new Error(`${f} 备份卡片内部块缺失`);
     const localIdx = html.indexOf('id="localBackupSub"');
@@ -8470,8 +8492,8 @@ step("那么", "相邻删除焦点计算同样基于可见视图", () => {
 });
 
 step("假如", "快捷栏存在 open-mode 单按钮", () => {
-  const html = fs.readFileSync(path.join(REPO_ROOT, "src/sidebar/sidebar.html"), "utf8");
-  const win = fs.readFileSync(path.join(REPO_ROOT, "src/window/window.html"), "utf8");
+  const html = panelSource("sidebar");
+  const win = panelSource("window");
   if (!html.includes('data-act="open-mode"')) throw new Error("侧栏快捷栏缺 open-mode 按钮");
   if (!win.includes('data-act="open-mode"')) throw new Error("独立窗快捷栏缺 open-mode 按钮");
   ctx.openModeBtn = true;
@@ -8502,8 +8524,8 @@ step("那么", "openTabMode 经 saveSettingsPatch 持久化", () => {
 });
 
 step("那么", "设置外观面板显示同一状态且可切换", () => {
-  const html = fs.readFileSync(path.join(REPO_ROOT, "src/sidebar/sidebar.html"), "utf8");
-  const win = fs.readFileSync(path.join(REPO_ROOT, "src/window/window.html"), "utf8");
+  const html = panelSource("sidebar");
+  const win = panelSource("window");
   if (!html.includes('id="openModeStatusText"') || !win.includes('id="openModeStatusText"'))
     throw new Error("设置外观面板缺 openMode 状态行");
   if (!html.includes('id="openModeToggle"') || !win.includes('id="openModeToggle"'))
@@ -8530,8 +8552,8 @@ step("那么", "三端按钮态随订阅同步刷新", () => {
 });
 
 step("假如", "快捷栏存在 refresh-sync 按钮", () => {
-  const html = fs.readFileSync(path.join(REPO_ROOT, "src/sidebar/sidebar.html"), "utf8");
-  const win = fs.readFileSync(path.join(REPO_ROOT, "src/window/window.html"), "utf8");
+  const html = panelSource("sidebar");
+  const win = panelSource("window");
   if (!html.includes('data-act="refresh-sync"')) throw new Error("侧栏快捷栏缺 refresh-sync 按钮");
   if (!win.includes('data-act="refresh-sync"')) throw new Error("独立窗快捷栏缺 refresh-sync 按钮");
 });
@@ -8740,7 +8762,7 @@ step("那么", "手动城市入口常驻可用", () => {
 });
 
 step("假如", "存在新标签页状态卡片", () => {
-  const html = fs.readFileSync(path.join(REPO_ROOT, "src/sidebar/sidebar.html"), "utf8");
+  const html = panelSource("sidebar");
   if (!html.includes("newtabStatusText")) throw new Error("缺新标签状态卡片");
   ctx.newtabCard = true;
 });
@@ -8762,7 +8784,7 @@ step("那么", "manifest 读取失败时展示不可检测兜底文案", () => {
 });
 
 step("那么", "文案说明隐身窗口与企业策略等限制", () => {
-  const html = fs.readFileSync(path.join(REPO_ROOT, "src/sidebar/sidebar.html"), "utf8");
+  const html = panelSource("sidebar");
   const seg = html.slice(
     html.indexOf("newtabStatusRow") - 200,
     html.indexOf("newtabStatusRow") + 1600
@@ -8776,7 +8798,7 @@ step("假如", "状态卡片处于未接管状态", () => {
 });
 
 step("那么", "展示 manifest 声明 重载扩展 打开新标签三步指引", () => {
-  const html = fs.readFileSync(path.join(REPO_ROOT, "src/sidebar/sidebar.html"), "utf8");
+  const html = panelSource("sidebar");
   const seg = html.slice(
     html.indexOf("newtabStatusRow") - 200,
     html.indexOf("newtabStatusRow") + 2200
@@ -8787,22 +8809,22 @@ step("那么", "展示 manifest 声明 重载扩展 打开新标签三步指引"
 });
 
 step("那么", "提供打开扩展管理页按钮", () => {
-  const html = fs.readFileSync(path.join(REPO_ROOT, "src/sidebar/sidebar.html"), "utf8");
+  const html = panelSource("sidebar");
   if (!html.includes('id="newtabOpenExtensions"')) throw new Error("缺打开扩展管理页按钮");
 });
 
 step("那么", "提供打开主页按钮", () => {
-  const html = fs.readFileSync(path.join(REPO_ROOT, "src/sidebar/sidebar.html"), "utf8");
+  const html = panelSource("sidebar");
   if (!html.includes('id="newtabOpenHome"')) throw new Error("缺打开主页按钮");
 });
 
 step("那么", "提供打开新标签测试按钮", () => {
-  const html = fs.readFileSync(path.join(REPO_ROOT, "src/sidebar/sidebar.html"), "utf8");
+  const html = panelSource("sidebar");
   if (!html.includes('id="newtabOpenTest"')) throw new Error("缺打开新标签测试按钮");
 });
 
 step("那么", "提供重新检测按钮", () => {
-  const html = fs.readFileSync(path.join(REPO_ROOT, "src/sidebar/sidebar.html"), "utf8");
+  const html = panelSource("sidebar");
   if (!html.includes('id="newtabRedetect"')) throw new Error("缺重新检测按钮");
 });
 
@@ -9182,8 +9204,8 @@ step("那么", "前台态 title 为后台打开关并提示点击切到后台", 
 });
 
 step("假如", "三端快捷栏渲染全屏占位按钮", () => {
-  ctx.sbHtml = fs.readFileSync(path.join(REPO_ROOT, "src/sidebar/sidebar.html"), "utf8");
-  ctx.winHtml = fs.readFileSync(path.join(REPO_ROOT, "src/window/window.html"), "utf8");
+  ctx.sbHtml = panelSource("sidebar");
+  ctx.winHtml = panelSource("window");
 });
 
 step("那么", "侧边栏与独立窗的该按钮均带 disabled", () => {
@@ -9956,8 +9978,8 @@ step("那么", "行内按钮分支先返回不触发整行折叠", () => {
 
 // ---- 新增需求：快捷栏主页按钮 ----
 step("那么", "侧边栏与独立窗快捷栏均含 btnHome 且紧邻定位按钮", () => {
-  for (const rel of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
-    const html = fs.readFileSync(path.join(REPO_ROOT, rel), "utf8");
+  for (const rel of ["sidebar", "window"]) {
+    const html = panelSource(rel); // R1（2026-12-11）：快捷栏在去重后的 panel.html 中
     const quick = html.match(/<div id="quickbar"[\s\S]*?<\/div>/);
     if (!quick) throw new Error(`${rel} 缺快捷栏`);
     const order = [...quick[0].matchAll(/id="(btn[A-Za-z]+)"/g)].map((x) => x[1]);
@@ -12050,8 +12072,8 @@ step("那么", "两份 HTML 均含 GitHub 加速分区与全部控件 ID", () =>
     "ghProxyError",
   ];
   const channels = ["gh", "api", "raw", "gist", "codeload"];
-  for (const f of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
-    const html = repoFile(f);
+  for (const f of ["sidebar", "window"]) {
+    const html = panelSource(f);
     if (!html.includes("GitHub 加速")) throw new Error(`${f} 缺 GitHub 加速分区标题`);
     for (const id of ids) if (!html.includes(`id="${id}"`)) throw new Error(`${f} 缺 #${id}`);
     for (const ch of channels)
@@ -12064,8 +12086,8 @@ step("那么", "两份 HTML 均含 GitHub 加速分区与全部控件 ID", () =>
 });
 
 step("那么", "设置分类仍为外观快捷键备份加速复制", () => {
-  for (const f of ["src/sidebar/sidebar.html", "src/window/window.html"]) {
-    const cats = [...repoFile(f).matchAll(/class="cat-tab[^"]*" data-cat="([^"]+)"/g)].map(
+  for (const f of ["sidebar", "window"]) {
+    const cats = [...panelSource(f).matchAll(/class="cat-tab[^"]*" data-cat="([^"]+)"/g)].map(
       (m) => m[1]
     );
     if (cats.join(",") !== "appearance,keymap,backup,ghproxy,copy")
