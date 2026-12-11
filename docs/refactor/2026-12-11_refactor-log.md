@@ -24,6 +24,9 @@
   1. **panelRoot 早闭合**：首版提取把 body 级节点（7 个弹窗+toast，原本就是 `#side` 的兄弟）误当 `#side` 内层，`#panelRoot` 在弹窗前闭合，运行时注入丢失全部弹窗（e2e 卡设置弹窗超时）。教训：**DOM 片段抽取必须以浏览器解析器为准**（Playwright `setContent` 后取 `innerHTML`），正则配平不可靠；抽取前先确认原始结构里目标容器的真实边界。
   2. **win-extra 锚点缺 `#`**：`data-anchor="quickbar"` 少写 `#`，`querySelector("quickbar")` 按标签名匹配落空，pip 被静默跳过。教训：**锚点类声明用完整选择器并写注入自检**（注入循环现改为缺锚点显式 `continue` + 剥离装配元数据 `data-anchor/data-at`）。
   3. **宿主文案差异被统一吞掉**：两宿主搜索占位文案不同（「搜索标签…」/「输入搜索关键词…」），去重后必须**逐条核对文本断言**并同步 feature（已在 feature 加注释说明）。
-- 残留：panel.html 内弹窗/toast 从 body 级移入 `#side` 内层（`.side` 无 transform，`.mask` fixed 定位不受影响，已真机验证）；R2（CSS 去重）待做。
+  4. **C11 主动出站红线**：首版用 `fetch()` 装配 HTML 资源被静态扫描拦下（扫描器按 `fetch(` 白名单模块判定，不区分同源扩展资源）。改为 **ES Module 模板字符串静态导入**（`panel.template.js`/`win-extra.template.js`，运行时零 fetch）——同时消除 CI 慢机上 fetch 拖高 renderMs 的粗筛回归。教训：**装配资源优先走静态导入，运行时 fetch 只留给白名单出站模块**。
+  5. **门禁结论禁止 tail 截断判断**：本地复验时 `npm run constraints | tail -2` 把「结果：2 项命中」截掉，只看到白名单说明行，误判通过。教训：**门禁输出必须看到「结果：」结论行**；已按此修正复验命令。
+  6. **C12 URL 白名单**：HTML 内容并入 JS 后进入 C12 扫描范围，占位提示里的 `https://example.com/page` 命中。改为无协议示例文案（`示例 example.com/page`），门禁与提示语义两全。
+- 残留：panel 模板内弹窗/toast 从 body 级移入 `#side` 内层（`.side` 无 transform，`.mask` fixed 定位不受影响，已真机验证）；R2（CSS 去重）待做。
 
 （后续条目按 L-00N 递增追加）

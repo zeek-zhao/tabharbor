@@ -934,14 +934,30 @@ function repoFile(rel) {
 
 // R1（2026-12-12）三宿主去重：壳页只保留容器，结构真值 = 壳页 + 共享面板 +（window）专属片段。
 // 负向断言（如 sidebar 不得含 btnMin/btnPip/win-ctrl）依旧成立：
-// 这些窗口专属标记只存在于 assets/win-extra.html，且只并入 window 源。
+// 这些窗口专属标记只存在于 assets/win-extra.template.js，且只并入 window 源。
 function panelSource(host) {
+  // R1（2026-12-11）三宿主去重后，面板与窗口片段以 ES Module 模板字符串承载（C11：运行时零 fetch），
+  // 文本断言需从模板文件还原 HTML 源（模板内不含反引号/插值，直接切片）。
+  const tpl = (f, varName) => {
+    const t = readFileSync(join(REPO_ROOT, f), "utf8");
+    const m = t.match(new RegExp("export const " + varName + " = `([\\s\\S]*)`;"));
+    if (!m) throw new Error(`${f} 缺少 ${varName} 模板`);
+    return m[1];
+  };
+  const shell = (f) => readFileSync(join(REPO_ROOT, f), "utf8");
   const files =
     host === "window"
-      ? ["src/window/window.html", "src/assets/panel.html", "src/assets/win-extra.html"]
-      : ["src/sidebar/sidebar.html", "src/assets/panel.html"];
+      ? [
+          ["src/window/window.html", null],
+          ["src/assets/panel.template.js", "PANEL_HTML"],
+          ["src/assets/win-extra.template.js", "WIN_EXTRA_HTML"],
+        ]
+      : [
+          ["src/sidebar/sidebar.html", null],
+          ["src/assets/panel.template.js", "PANEL_HTML"],
+        ];
   // 直读而非 repoFile：repoFile 对壳页路径会转发到本函数，走 repoFile 会无限递归。
-  return files.map((f) => readFileSync(join(REPO_ROOT, f), "utf8")).join("\n");
+  return files.map(([f, varName]) => (varName ? tpl(f, varName) : shell(f))).join("\n");
 }
 
 step("那么", "{} 与 {} 引用同一渲染入口 {}", (a, b, entry) => {
@@ -984,7 +1000,7 @@ step("那么", "{} 的快捷栏图标序为 {}", (rel, expect) => {
   const html = repoFile(rel);
   const m = html.match(/<div id="quickbar"[\s\S]*?<\/div>/);
   if (!m) throw new Error(`${rel} 缺少快捷栏`);
-  // R1（2026-12-11）：窗口专属 btnPip 位于 win-extra.html，按锚点契约注入 #quickbar beforeend——
+  // R1（2026-12-11）：窗口专属 btnPip 位于 win-extra.template.js，按锚点契约注入 #quickbar beforeend——
   // 文本断言需把该片段的 data-act 并入快捷栏序（仅 window 源含 win-extra）。
   const pip = html.match(/<button[^>]*id="btnPip"[^>]*data-act="([a-z-]+)"/);
   const acts = [...m[0].matchAll(/data-act="([a-z-]+)"/g)].map((x) => x[1]);

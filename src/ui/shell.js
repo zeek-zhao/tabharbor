@@ -5,6 +5,9 @@
 //     搜索过滤、定位、新建分组/备注/编辑弹窗、启动归类（bootAlign）
 // #31 M2 整理对齐原型 v16：拖拽落点（leaf/group/window 全层级）、回收站恢复/彻底删除、键盘导航
 import * as store from "../core/store.js";
+// R1（2026-12-11）三宿主共享面板模板：静态导入，运行时零 fetch（C11 主动出站红线）
+import { PANEL_HTML } from "../assets/panel.template.js";
+import { WIN_EXTRA_HTML } from "../assets/win-extra.template.js";
 import * as homepage from "../core/homepage.js";
 import * as io from "../core/import-export.js";
 import * as tabsOp from "../core/tabs-op.js";
@@ -4098,28 +4101,20 @@ export async function bootShell(root) {
 // 真实页面从未启动——Playwright 冒烟发现）。Node/BDD 导入环境无 document，守卫跳过。
 // R1 三宿主去重：window/sidebar 壳页只保留 #side 容器，共享面板与窗口专属控件
 // （win-ctrl/btnPip）由本处在 bootShell 前注入，锚点用 data-anchor/data-at 声明。
+// C11（2026-12-11）：模板以 ES Module 字符串静态导入，运行时零 fetch（红线扫描 A 类）。
 if (typeof document !== "undefined" && document.querySelector("#side")) {
   void (async () => {
     const sideEl = document.querySelector("#side");
-    const assetBase = globalThis.chrome?.runtime?.getURL
-      ? chrome.runtime.getURL("assets/")
-      : new URL("../assets/", import.meta.url).href;
     const isWindowHost = document.body.classList.contains("window-body");
     try {
-      const [panelRes, extraRes] = await Promise.all([
-        fetch(assetBase + "panel.html"),
-        isWindowHost ? fetch(assetBase + "win-extra.html") : null,
-      ]);
-      if (!panelRes.ok) throw new Error(`panel.html HTTP ${panelRes.status}`);
       const panelTpl = document.createElement("template");
-      panelTpl.innerHTML = await panelRes.text();
+      panelTpl.innerHTML = PANEL_HTML;
       const panelRoot = panelTpl.content.querySelector("#panelRoot");
-      if (!panelRoot) throw new Error("panel.html 缺少 #panelRoot 根节点");
+      if (!panelRoot) throw new Error("面板模板缺少 #panelRoot 根节点");
       sideEl.innerHTML = panelRoot.innerHTML;
-      if (extraRes) {
-        if (!extraRes.ok) throw new Error(`win-extra.html HTTP ${extraRes.status}`);
+      if (isWindowHost) {
         const tpl = document.createElement("template");
-        tpl.innerHTML = await extraRes.text();
+        tpl.innerHTML = WIN_EXTRA_HTML;
         for (const node of Array.from(tpl.content.children)) {
           const sel = node.dataset.anchor || "#titlebar";
           const at = node.dataset.at || "beforeend";

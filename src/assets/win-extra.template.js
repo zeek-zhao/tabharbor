@@ -1,4 +1,6 @@
-<div id="win-ctrl" class="win-ctrl" data-anchor="#titlebar" data-at="beforeend">
+// R1（2026-12-11）三宿主 HTML 去重：模板以 ES Module 字符串承载（C11 主动出站红线：运行时不 fetch 任何资源）。
+// 内容 = 原独立 HTML 的可解析片段，由 shell.js 经 template 元素装配。
+export const WIN_EXTRA_HTML = `<div id="win-ctrl" class="win-ctrl" data-anchor="#titlebar" data-at="beforeend">
   <button id="btnMin" class="tbtn" data-label="最小化" data-act="min">
     <svg
       viewBox="0 0 24 24"
@@ -60,4 +62,4 @@
   >
     <path d="M12 17v5M9 3h6l-1 6 3 3H7l3-3-1-6Z" />
   </svg>
-</button>
+</button>`;

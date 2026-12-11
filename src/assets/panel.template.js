@@ -1,4 +1,6 @@
-<div id="panelRoot" hidden>
+// R1（2026-12-11）三宿主 HTML 去重：模板以 ES Module 字符串承载（C11 主动出站红线：运行时不 fetch 任何资源）。
+// 内容 = 原独立 HTML 的可解析片段，由 shell.js 经 template 元素装配。
+export const PANEL_HTML = `<div id="panelRoot" hidden>
   <div id="titlebar" class="titlebar">
     <div class="brand"><span class="logo-mark"></span><span class="name">TabHarbor</span></div>
     <button id="btnClose" class="tbtn" data-label="关闭侧边栏" data-act="close" title="关闭侧边栏">
@@ -809,7 +811,7 @@
           id="linkInput"
           type="text"
           spellcheck="false"
-          placeholder="https://example.com/page"
+          placeholder="输入或粘贴链接地址（示例 example.com/page）"
         />
         <div class="modal-hint" id="linkHint">已打开标签会跳转到新地址；未打开标签只更新链接。</div>
         <div class="modal-actions">
@@ -835,4 +837,4 @@
     </div>
   </div>
   <div id="toast" class="toast"></div>
-</div>
+</div>`;
