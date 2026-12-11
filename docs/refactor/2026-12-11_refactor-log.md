@@ -76,3 +76,8 @@
 - **事故**：合并 PR#50 时误在 r4-home 的 worktree（r4home-gate）执行，merge 落到 refactor/r4-home-slim（非 main）；回滚 reset --hard 又可能丢弃其未提交改动（已通知自查，损失待回报）。PR#50 最终在新建 lead-main worktree（基于 main）正确合入 → main @ 60ce41f，CI 双绿 run 48837999558。
 - **教训（拟沉淀 AGENTS.md）**：**进入任何 worktree 执行写操作前，必须先 git branch --show-current 核对当前分支与 worktree 归属；合并/提交只在自己的 lead-main worktree 做；reset --hard 前必须确认该 worktree 无他人未提交改动。**
 - 另：游离提交 39448af（L-006 初版）确认主动放弃，内容已由 e95b876 完整涵盖；format:check glob 不递归 tests 子目录（夹具在门外）待后续修复（R4-C 一并处理）。
+
+### L-008 · worktree 内 symlink node_modules 误入版本库（2026-12-12）
+- **事故**：lead-main worktree 为省 npm ci 建 node_modules → 主 checkout 的 symlink；.gitignore 规则 `node_modules/` 仅匹配目录，symlink 不匹配，`git add -A` 将其收进 PR#52 并合入 main（89a62b0）。CI 双绿掩盖了污染（npm ci 容忍重建）。
+- **修复**：git rm --cached + .gitignore 规则放宽为 `node_modules`（含 symlink）→ main @ 7c1b30a。worktree 本地 symlink 保留供门禁使用。
+- **教训（拟沉淀 AGENTS.md）**：①worktree 共享 node_modules 必须先确认 ignore 规则匹配 symlink（裸名规则），或改用 `npm ci --prefix`；②`git add -A` 后必须 `git status` + `git diff --cached --stat` 核对暂存清单再 commit，worktree 环境尤甚。
