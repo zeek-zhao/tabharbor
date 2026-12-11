@@ -924,21 +924,6 @@
   font-size: 11px;
   color: var(--fg2);
 }
-.home-notes {
-  width: 100%;
-  box-sizing: border-box;
-  resize: vertical;
-  border: 1px solid var(--line1);
-  border-radius: 8px;
-  background: var(--bg2);
-  color: var(--fg1);
-  font-size: 13px;
-  font-family: inherit;
-  padding: 10px 12px;
-}
-.home-notes::placeholder {
-  color: var(--fg2);
-}
 /* 2026-11-27 审计 P1：多条便签（文本/日期/提醒/完成态/到期高亮）。 */
 .home-note-items {
   display: flex;

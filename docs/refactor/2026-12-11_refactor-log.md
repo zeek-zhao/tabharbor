@@ -30,4 +30,16 @@
   7. **e2e 前置时序竞态**：R1 异步装配拉长 CI 慢机「空树先渲染」窗口，`容器加号相邻插入` 步在 auto-collect 绑定落库前抢跑断言（本地多次 PASS、CI 一次 FAIL 的典型时序差）。修法=该步前显式 `waitForFunction` 等待 storage 出现已绑定窗口节点（等待的是与本步断言无关的时序前置，非放松断言）。教训：**e2e 每步前置依赖异步落库状态时必须显式等待，不依赖步骤间隐式时序**。
 - 残留：panel 模板内弹窗/toast 从 body 级移入 `#side` 内层（`.side` 无 transform，`.mask` fixed 定位不受影响，已真机验证）；R2（CSS 去重）待做。
 
-（后续条目按 L-00N 递增追加）
+## L-003 · R2 CSS 去重与死样式清除（2026-12-12）
+
+- **范围**：`src/assets/m2.css` + `src/home/home.css`（R2，重构分支 main-refactor）。
+- **实测修正（spec 变更）**：T0 预估 R2 −600~800 行不成立——量化摸底（选择器交集 1 处 media 块、块内重复属性 0、跨文件同体 24 组均为 1~3 行小规则）显示两文件分属面板壳/主页两套功能样式，天然少重复。真实可收益=死样式 + 相邻同体合并。SPEC §4 R2 行已按实测改写，R3/R4/R5 预算相应上调（−1400~1700 / −1400~1700 / −700~900），**M3 总目标 src ≤ 9467 不变**。
+- **删除的死规则（全仓 src/tests/features/docs 文本零引用，保守 AND 语义判定）**：m2.css `.data-panel-head/.data-panel-actions`、`.gh-row`、`.gh-row:hover`、`.pip-hint`、`.pip-foot`；home.css `.home-notes`、`.home-notes::placeholder`。
+- **相邻同体合并（3 对，仅相邻规则零级联重排）**：dimmed 标题三选择器（color fg2）、行内按钮 hover + 星标 hover（bg3+accent）、close-x/trash-x hover（warn）。合并处保留原注释语义并标注 R2。
+- **行数收支**：m2.css 1157→1115（−42）、home.css 1178→1163（−15）、合计 2335→2278（**净 −57**）；git diff 10+/67−。
+- **门禁**：BDD 654/654、真机 e2e PASS、`contrast` 全部达标（设计态计算）、perf ×1 复跑稳定 PASS、constraints/compliance/committer/format 全绿。
+- **事故与教训**：
+  1. **行数预估先摸底**：spec 里的 −600~800 是规划期拍脑袋，动手前 10 分钟的量化摸底（选择器交集/死样式全仓匹配）就足以纠正；虚高预估会误导里程碑排期。规则候选：**spec 每个增量的行数预估必须附实测依据，动手前先量化**。
+  2. **毫秒级预算项的抖动判定**：50叶 renderMs 基线 2.7ms、预算 3.11ms，本轮单次 3.30ms FAIL，复跑 2.90/2.80 连续 PASS。CSS 删除不可能拖慢渲染（不在计时窗口），定性为抖动。规则候选：**单次超支先复跑 ≥2 次，连续 PASS 才翻绿、连续 FAIL 才定性回归**。
+  3. **npm 脚本名以 package.json 为准**：`constraints/compliance/committer`（无 `check:` 前缀），凭记忆写 `check:*` 全部落空。教训：**门禁命令清单从 package.json scripts 现查现用**。
+  4. **瞬态 toast 不能作等待锚点**：启用成功的 toast 约 2s 自动消退，CI 慢机上「先轮询规则 6s、再等 toast 6s」的顺序常错过窗口（PR#46 CI 一次 FAIL，复跑 PASS，R2 未触碰任何 JS）。修法=改等持久态 `#ghProxyBadge`「已生效」（失败态 badge 不会变绿，断言语义不变），toast 仅做「不含 配置不完整」反向断言。规则候选：**e2e 等待锚点必须是持久态元素（badge/类名/storage），瞬态 toast 只做出现后的反向断言**。
