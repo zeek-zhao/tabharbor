@@ -129,3 +129,29 @@
   3. 方案书 PR-3 行预估 diff −610/+615 ≈ 0；实测 tracked diff +188/−573、新文件 +632（tree 432 + locate 200），净 +247。超出预估的原因：deps 活读改写与装配/差异注释回填属预期搬迁开销，TDZ 防御与指路注释为真机调试产物；shell.js 单文件口径 −272 达成出仓目标。
 
 - **门禁证据**：BDD 655/655 + 行为快照一致；format:check 全绿；constraints 0 命中；compliance 0 命中；真机 e2e 全过（首屏渲染/样例实时刷新/设置与快捷键面板/回收站/主题持久化/单击选中折叠/双击打开/相邻插入/散叶不回吸/GitHub 加速 DNR 全链）；模块行数 tree 432 / locate 200 / drag 595 / context 45 / windows 141 全 ≤950；tree/locate 独立可 import（各仅 export 工厂 1 个）；committer 唯一。
+
+
+## L-011 · R6-PR4 actions+events 出仓（2026-12-12，分支 refactor/r6-pr4，PR 待评审合并）
+
+- **改动范围**：方案书 docs/refactor/2026-12-12_r6-plan.md §1.3、§4 PR-4 行、§5 风险 4。`shell/actions.js`（791 行：B3~B10 动作域——runMenuAct/openLeafById/dispatchPanelAction/统一点击委托 bindLeafClickDelegation/insertTabAfter 等，B 区函数体逐字随迁）与 `shell/events.js`（276 行：C 区事件域——chrome.tabs onCreated/onRemoved/onUpdated、focusResync、onMessage 桥、storage.onChanged 80ms 合并增量、主宿主 keydown matchAction→dispatchPanelAction）出仓；shell.js 3008→2111（单文件口径 −897）。两模块经 createShellContext 注入共享态（PR-2/3 既有注册表 + 本批补齐 actions/events 所需键），依赖单向（仅 import core/*，互不 import、不 import shell.js），模块行数全 ≤950。可重绑定键一律 deps.* 活读；无 await 间隙同步入口 const 快照（与 PR-3 口径一致）。
+
+- **语义差异点清单**（主/PiP 动作域合并，逐条保行为、写入 actions.js 注释）：
+  1. 统一点击委托（PR-1 建立的 bindLeafClickDelegation）随迁为 actions.js 唯一实现；路由顺序=原两条 chain 公共顺序、首个命中生效、命中即 stopPropagation+return 不变量保持（actions.js:85-90 注释块）。
+  2. close-leaf：主宿主旧内联 closeLeaf+toast 与 PiP runMenuAct("close-leaf") 动作文案逐字相同，统一共享实现；残余差异（runMenuAct 先 findNode 兜底）路径不可达（PR-1 已记录）。
+  3. rename/edit-link：恒传触发宿主（PR-1 差异点③口径延续）。
+  4. 折叠：写宿主自身 view；局部更新失败时主宿主 await 整树渲染、PiP void（差异点④⑤口径延续）。
+  5. dispatchPanelAction：view = host.view || deps.mainState；renderHost 按宿主有无 render 分流（PiP 宿主 render、主宿主整树）——两宿主共用一份 keymap 注册表与分发实现（C2/C6 语义）。
+  6. 主宿主 keydown 从 shell.js 迁入 events.js（bindStoreEvents 内 bindKeydown），deps.settings 活读（改键即时生效语义不变）；PiP 接线留在 shell.js——matchAction 全仓计数恰 2 的 pin 以 (?:deps\.)? 前缀兼容速记改写。
+
+- **pin 改写清单**（方案书 §3.2 预估 27 条改路径，锚点断言体语义不动只换数据源/兼容 deps 速记；红线清单补齐）：
+  1. **红线扫描清单补齐**（bdd.steps.mjs:5515/5794 通用「包含/不包含」扫描文件数组）：shell.js 大幅缩水后补 src/ui/shell/actions.js、events.js、tree.js、locate.js、drag.js、context.js、windows.js 各行——防止「实现搬进 shell/* 而扫描仍只看 shell.js」造成的漏检。
+  2. bdd.steps.mjs 内 15 组切片/计数断言改数据源：trash 接线三件套（[data-act="trash"]×2/runMenuAct("del")/trash-selected 分支）→ actions.js；容器加号 insertTabAfter（leafByTabId needle 随 deps.m 速记改写）→ actions.js；前后台断言 needle `res.backgrounded && deps.selectedId`；orderedLeafIds；openMode 三端同步（events.js 按钮态 + shell.js saveSettingsPatch 拆分）；PiP 折叠 host.view.collapsed；C1/C2/C3 复制域三 pin（9844/10019/10057）改合并视图（actions+events+shell 拼接，保持 def 在实现文件、end anchor 在 shell.js 的切片完整性）；matchAction 计数正则加 (?:deps\.)? 前缀（恰 2 强度不变）；容器行内按钮 pin（7167）改合并视图（stopPropagation/7 动作全覆盖/路由先于行折叠断言体不动）；广播去抖 → events.js；openLeafById（ctx.toggleShell 改合并视图）+ openTabMode needle 去 settings. 前缀；收藏三条（normalizeSite/去重 splice/移出不删叶子）→ actions.js（normalizeSite pin 用合并视图保 bindLeafClickDelegation 两端恰 2）；favoriteUrls 注入计数 = shell 1 + tree 2 + events 1 = 4（阈值不变）；openOnly 广播 pin 拆分（events.js 变更检测 + shell.js visibleModel 渲染管线）。
+  3. features/*.feature 2 条：02_shell closeLeaf、06_visual add-tab → src/ui/shell/actions.js（方案书 §3.2 已列）。
+
+- **踩坑记录**：①BDD 首轮 19 FAIL 全部为 pin 数据源类（无生产语义类）；deps 速记改写（闭包裸名→deps.*）会改变 needle 字面量，改写 pin 时必须以实现文件实际文本为准逐条核对，不能照抄旧 needle；②generic「包含」断言同样受出仓影响（features/*.feature 2 条），pin 扫描必须同时覆盖 steps 与 features 两处；③ favouriteUrls 注入点迁入 events.js 后计数 pin 若漏加新文件会假性跌破阈值（已计入）。
+
+- **CI 抖动修复（独立 commit，纯测试基建）**：tests/e2e-chromium.mjs GitHub 加速「已生效」badge 等待 8s→15s（SW 回报链路在 CI 机器偶发超 8s；生产代码零改动）。
+
+- **净减实测**：shell.js 3008→2111（**−897**）；PR 全 diff +1273/−1030（净 **+243**，新文件 actions 791 + events 276 = +1067 属预期搬迁开销，含 deps 活读改写与差异注释回填；方案书 PR-4 行预估出仓 ~670 行，实测出仓 897 行达标，shell.js 向 §2.4 口径 A 的薄壳目标继续收敛）。
+
+- **门禁证据**：BDD 655/655 + 行为快照一致；format:check 全绿；constraints 0 命中；compliance 0 命中；模块行数 actions 791 / events 276 / tree 432 / locate 200 / drag 595 / windows 141 / context 45 全 ≤950；循环依赖守门（各模块仅 import core/*）0 命中；真机 e2e 全过（含 badge 放宽后的 GitHub 加速链路）；committer 唯一。

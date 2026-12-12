@@ -109,7 +109,7 @@
     当 渲染树视图
     那么 窗口 "手工窗口" 的行有新建标签按钮
     并且 "src/ui/render.js" 包含 "data-act=\"add-tab\""
-    并且 "src/ui/shell.js" 包含 "add-tab"
+    并且 "src/ui/shell/actions.js" 包含 "add-tab"
 
   # 2026-11-24 行内按钮审计：删除叶子打开按钮；已开叶子关闭按钮常显，关闭态不渲染关闭按钮
   场景: 已打开标签显示常显关闭按钮且无打开按钮
