@@ -168,3 +168,8 @@
     并且 "src/core/import-export.js" 包含 "isLinkMapExport"
     并且 "src/core/import-export.js" 包含 "rawData"
     并且 "src/core/import-export.js" 包含 "sniffImport"
+
+  # R6-PR1（2026-12-12）：主/PiP 树拖拽委托统一——单一 bindTreeDrag 工厂，两端各调用一次（防回潮）
+  场景: 主/PiP 拖拽委托统一为 bindTreeDrag 且各仅绑定一次
+    那么 主/PiP 拖拽委托统一为 bindTreeDrag 且各仅绑定一次
+    并且 拖拽悬停展开钩子仅经 ctx 注入主宿主

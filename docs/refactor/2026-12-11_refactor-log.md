@@ -81,3 +81,37 @@
 - **事故**：lead-main worktree 为省 npm ci 建 node_modules → 主 checkout 的 symlink；.gitignore 规则 `node_modules/` 仅匹配目录，symlink 不匹配，`git add -A` 将其收进 PR#52 并合入 main（89a62b0）。CI 双绿掩盖了污染（npm ci 容忍重建）。
 - **修复**：git rm --cached + .gitignore 规则放宽为 `node_modules`（含 symlink）→ main @ 7c1b30a。worktree 本地 symlink 保留供门禁使用。
 - **教训（拟沉淀 AGENTS.md）**：①worktree 共享 node_modules 必须先确认 ignore 规则匹配 symlink（裸名规则），或改用 `npm ci --prefix`；②`git add -A` 后必须 `git status` + `git diff --cached --stat` 核对暂存清单再 commit，worktree 环境尤甚。
+
+
+## L-009 · R6-PR1 主/PiP 点击与 drag 委托去重（2026-12-12，分支 refactor/r6-pr1，PR 待评审合并）
+
+- **改动范围**：方案书 docs/refactor/2026-12-12_r6-plan.md §2.1 第 1/2/3 项、§3.2、§4 PR-1 行。统一入口：`bindLeafClickDelegation(host)`（主宿主 clickRoutes 与 PiP 内联 closest 链合并，主/PiP 各调用一次）；`bindTreeDrag(body, host, ctx)`（主宿主 D5 与 PiP 内联拖拽合并，ctx 注入主宿主专属钩子）。`bindClick(root, sel, fn)` helper 落地（PiP btnKeys/btnGuide 接线改用；全仓收编归 PR-6）。
+
+- **差异点清单**（语义重合约九成的其余一成，逐条保行为并写入 shell.js 注释）：
+  1. `.tri` 折叠：PiP 旧链显式先认 `.tri` 再走整行，主宿主无 `.tri` 分支（node-row 兜底）→ 统一仅保留整行分支（`.tri` 恒在 `.node-row` 内且 data-target 同源，结果一致）。
+  2. `.close-x`：主宿主旧内联 closeLeaf+refreshOpen+toast「已关闭标签页」；PiP 走 `runMenuAct("close-leaf")`（同实现同文案）→ 统一走 runMenuAct；唯一残余差异为 runMenuAct 先 findNode 兜底（节点不存在时静默 vs 旧主路径 toast「未在浏览器打开」；DOM 行由模型渲染，节点不存在则行不存在，该路径实际不可达）。
+  3. rename/edit-link：主宿主旧实现硬编码 mainHost、PiP 传宿主自身 → 统一传触发宿主（主宿主时等价）。
+  4. 整行折叠状态载体：主宿主传临时对象+共享 openIds/favicons 默认参，PiP 传宿主 view → 统一传 host.view（mainState getter 桥接同一闭包态，等价）。
+  5. 渲染兜底：主宿主 `await render()`、PiP `void host.render?.()` → 按 `host.isPip` 分流保留两端口径。
+  6. 行点击 data-target 守卫：主宿主不校验（现渲染契约下恒有值）、PiP 校验 → 统一取校验侧。
+  7. dblclick：主宿主 await、PiP void → 统一 void（监听器内无人观察 promise）。
+  8. dragover 清除口径：PiP 旧 clearMarks 连源行 `.dragging` 一并清（首次 dragover 后源行高亮即消失）；主宿主仅清 `.dragover` → 统一取主宿主口径（PiP 源行 `.dragging` 保留至 dragend，视觉与主宿主一致）。
+  9. dragleave 兜底与悬停展开（D4）仅主宿主存在 → 经 `ctx.onDragOverHit/onDragReset/onDragLeave` 注入，PiP 不传即无（原口径）。
+
+- **pin 改写清单**（7 条改写 + 1 条新增，先读原断言保意图、强度不降）：
+  1. 「容器行内按钮点击不会触发行折叠」→ 唯一实现 + 主/PiP 各调用一次 + stopPropagation + 动作全覆盖 + 行内路由先于行折叠。
+  2. 星标接线（starWiring）→ `.leaf .star-x` 路由恰 1 处 + 统一委托两端调用恰 2。
+  3. 「主宿主与 PiP 的复制入口共用 getNodeHolder」→ 路由恰 1 + 分发器统一调用 + 两端恰 2 + PiP 内联 `closest(".copy-x")` 不得回潮（删 `getNodeHolder(copyX)` 直接调用断言——该入口已并入统一委托）。
+  4. 「点击 node-row 任意位置按 data-target 切换折叠」→ 锚定统一委托 + `collapsedToggle(view.collapsed)` + `updateCollapsedNode(...)` 统一入口。
+  5. 「行内按钮分支先返回不触发整行折叠」→ copy 路由先于行分支（结构序断言）。
+  6. 「主宿主快捷栏按钮统一委托给 runToolAction」→ 补强主/PiP 各恰 1 次委托。
+  7. 「主宿主与 PiP 的 keydown 都先 matchAction 再分发」→ ≥2 升级为 ===2（各恰一次）。
+  8. 新增 feature 02_shell 场景「主/PiP 拖拽委托统一为 bindTreeDrag 且各仅绑定一次」：def 恰 1 + 两端调用恰 2 + 全仓 `addEventListener("dragstart")` 恰 1 + 悬停展开仅经 ctx 注入（工厂不得直接引用主宿主专属函数）。
+
+- **净减实测**：shell.js 4125→4027（**−98**）；PR 全 diff +338/−376（净 **−38**，含 pin 改写与新增场景行）。**未达方案书 PR-1 预估 −200~280**。原因：R3a 已把主宿主点击链路由化、PiP 已共用 runMenuAct/runTool/applyDrop 等核心，两端委托实际重复度低于方案书预估；本批真实消除的重复为 PiP 内联点击链 ~96 行 + PiP 内联拖拽 ~56 行 + selectLocal/toggleLocal/dSrc/dOver 局部态 ~10 行，统一工厂与差异注释回填 ~64 行。PR-6（bindClick/confirmOrToast 全仓收编 −90~150）按方案书另行推进。
+
+- **confirmOrToast 未落地说明**：本批触碰区段（C2/G1/G2/D5）无 try-catch say 样板调用点，按「仅落地有使用处 helper」约定不引入死代码；随 PR-6 全仓收编一并落地。
+
+- **门禁证据**：BDD 655/655（654 + 1 新增场景）+ 行为快照一致；format:check 全绿；constraints 0 命中；compliance 0 命中；committer 唯一；真机 e2e 全过（含拖拽「散叶不回吸」「大子树分块展开」等统一委托路径）；perf-budget 28/28（clickP50 32.7ms / foldP50 29.6ms，基线机 ×1 档）。
+
+- **踩坑记录**：①bdd-runner 的「并且/但是」继承上一关键词（Gherkin 标准行为），自定义步骤须按继承后关键词（那么）注册，否则报「步骤未注册: [and] …」；②evidence/perf-visual-* 为 perf-budget 本地运行再生成产物，已还原不入本 PR。
