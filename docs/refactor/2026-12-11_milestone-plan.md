@@ -17,8 +17,8 @@
 | M4 | 测试约束与真机护栏 | | | |
 | M4-T1 | 行为快照 + 性能预算门禁 | tests/snapshot-core-ops.mjs、tools/check-perf-budget.mjs、冻结基线 | ✅ 完成 | PR #44 → merge 6ab23f3，CI run 48811529387 双 job 绿 |
 | M4-T2 | 真机浏览器走查 | Playwright 真机 Chromium e2e 冒烟 + 四档真实 UI 截图 | ✅ 完成（以 e2e 为走查载体） | evidence/refactor-baseline/e2e.txt、evidence/perf-visual-home-*.png |
-| M3 | 行为不变重构（验收口径 A，见 §2） | 见 REFACTOR-SPEC + R6 方案书 §2.4 口径 A（shell.js 薄壳化、shell/* 模块拆分与行数门禁、主/PiP 委托去重） | 🔄 进行中（R1 完成 −810；R2 完成 −57；R6 手术启动：PR-1 主/PiP 点击与 drag 委托去重进行中；R3~R6 待做） | REFACTOR-LOG L-002/L-003，R6 起 L-009 起 |
-| M5 | 规则沉淀与最终报告 | AGENTS.md 规则增量、最终执行报告 | ⬜ 未开始 | — |
+| M3 | 行为不变重构（验收口径 A，见 §2） | 见 REFACTOR-SPEC + R6 方案书 §2.4 口径 A（shell.js 薄壳化、shell/* 模块拆分与行数门禁、主/PiP 委托去重） | ✅ 完成（2026-12-12：R6 六批 PR#56~#62 全部合并，main @ 40d255b；口径 A 全项达标——shell.js 175 终值/模块全 ≤950/主+PiP 点击与 drag 委托单源/依赖单向 0 循环/655 全绿；perf ×1.0 28/28 零回退、×0.5 实测=基线证实 50% 目标架构性不可达，验收报告落档 r6-plan.md §8；累计 R1 −810、R2 −57、R6 五批拆分 −3845+压缩 −173） | REFACTOR-LOG L-002/L-003，R6 L-009~L-013 |
+| M5 | 规则沉淀与最终报告 | AGENTS.md 规则增量、最终执行报告 | 🔄 进行中（AGENTS.md §7 AI 协作规则 21 条 + §8 多分支开发规范已落，本 PR 提交） | — |
 
 ## 2. M3 验收口径（2026-12-12 起：方案书 §2.4 口径 A）
 
@@ -40,3 +40,4 @@
 | --- | --- |
 | 2026-12-11 | 立项；M1/M2/T1/M4 完成，M3 启动 |
 | 2026-12-12 | M3 验收口径改为 R6 方案书 §2.4 口径 A（原 −50% 行数目标经测算确认不可达，用户已批准）；R6 手术启动，PR-1（主/PiP 点击与 drag 委托去重）开工，见 docs/refactor/2026-12-12_r6-plan.md |
+| 2026-12-12 | R6 六批（PR#56~#62）全部合并（main @ 40d255b），M3 按口径 A 验收完成（验收报告 r6-plan.md §8）；M5 启动：AGENTS.md 新增 §7 AI 协作规则（21 条，源自 REFACTOR-LOG L-001~L-013）+ §8 多分支开发规范 |
