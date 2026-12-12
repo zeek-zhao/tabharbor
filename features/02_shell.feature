@@ -5,7 +5,7 @@
 那么 "src/sidebar/sidebar.html" 与 "src/window/window.html" 引用同一渲染入口 "shell.js"
 那么 "src/core/repository.js" 包含 "chromeApi.storage.local.get"
 那么 "src/ui/shell.js" 包含 "windows"
-那么 "src/ui/shell.js" 包含 "renderTree"
+那么 "src/ui/shell/tree.js" 包含 "renderTree"
 
 场景: 独立窗口标题栏有三个窗口按钮
 那么 "src/window/window.html" 包含 "btnMin"
@@ -60,24 +60,24 @@
 那么 "src/window/window.html" 包含 "data-setting=\"theme\""
 那么 "src/window/window.html" 包含 "data-setting=\"startup\""
 那么 "src/window/window.html" 包含 "lastPosSwitch"
-那么 "src/ui/shell.js" 包含 "restoreLast"
+那么 "src/ui/shell/panels.js" 包含 "restoreLast"
 
 场景: 设置-复制默认参数（内容 url/both × 格式 md/txt，不弹选项窗）
 那么 "src/window/window.html" 包含 "data-defcopy=\"content\""
 那么 "src/window/window.html" 包含 "data-defcopy=\"format\""
-那么 "src/ui/shell.js" 包含 "copyContent"
-那么 "src/ui/shell.js" 包含 "copyFormat"
+那么 "src/ui/shell/panels.js" 包含 "copyContent"
+那么 "src/ui/shell/panels.js" 包含 "copyFormat"
 
 场景: 快捷键表与上手指南弹窗
 那么 "src/window/window.html" 包含 "modalKeys"
 那么 "src/window/window.html" 包含 "modalGuide"
-那么 "src/ui/shell.js" 包含 "renderKeyTables"
-那么 "src/ui/shell.js" 包含 "GUIDE_HTML"
+那么 "src/ui/shell/panels.js" 包含 "renderKeyTables"
+那么 "src/ui/shell/guide.js" 包含 "GUIDE_HTML"
 
 场景: 回收站弹窗与数量角标
 那么 "src/window/window.html" 包含 "modalTrash"
 那么 "src/window/window.html" 包含 "trashBadge"
-那么 "src/ui/shell.js" 包含 "updateTrashBadge"
+那么 "src/ui/shell/tree.js" 包含 "updateTrashBadge"
 
 场景: toast 容器且树节点自定义右键菜单已移除
 那么 "src/window/window.html" 包含 "toast"
@@ -90,20 +90,20 @@
 那么 "src/ui/shell.js" 包含 "bootShell(document)"
 
 场景: 未交付能力显式提示待实现（不静默无响应；D5 后历史与置顶已真实实现）
-那么 "src/ui/shell.js" 包含 "全屏卡片视图待实现"
-那么 "src/ui/shell.js" 不包含 "chrome.history"
-那么 "src/ui/shell.js" 不包含 "chrome.bookmarks"
+那么 "src/ui/shell/panels.js" 包含 "全屏卡片视图待实现"
+那么 "src/ui/shell/panels.js" 不包含 "chrome.history"
+那么 "src/ui/shell/panels.js" 不包含 "chrome.bookmarks"
 
 场景: D5 历史跳转与置顶真实实现（原型 v16 line 727/1226/1246；置顶按 Q-F 用 Document PiP；R7 小窗共用主树）
-那么 "src/ui/shell.js" 包含 "chrome://history/"
-那么 "src/ui/shell.js" 包含 "documentPictureInPicture"
-那么 "src/ui/shell.js" 包含 "requestWindow"
-那么 "src/ui/shell.js" 包含 "已取消置顶：浮动小窗已关闭"
-那么 "src/ui/shell.js" 包含 "e.key === \"p\""
-那么 "src/ui/shell.js" 包含 "pipWire"
-那么 "src/ui/shell.js" 包含 "renderTree"
+那么 "src/ui/shell/panels.js" 包含 "chrome://history/"
+那么 "src/ui/shell/pip.js" 包含 "documentPictureInPicture"
+那么 "src/ui/shell/pip.js" 包含 "requestWindow"
+那么 "src/ui/shell/pip.js" 包含 "已取消置顶：浮动小窗已关闭"
+那么 "src/ui/shell/pip.js" 包含 "e.key === \"p\""
+那么 "src/ui/shell/pip.js" 包含 "pipWire"
+那么 "src/ui/shell/tree.js" 包含 "renderTree"
 那么 "src/assets/m2.css" 包含 ".pip-wrap .sp-body"
-那么 "src/ui/shell.js" 包含 "已打开浏览器历史"
+那么 "src/ui/shell/panels.js" 包含 "已打开浏览器历史"
 那么 "src/window/window.html" 包含 "btnPip"
 那么 "src/sidebar/sidebar.html" 不包含 "btnPip"
 
@@ -122,8 +122,8 @@
 那么 "src/sidebar/sidebar.html" 包含 "localBackupSub"
 那么 "src/window/window.html" 不包含 "btnExportJson"
 那么 "src/window/window.html" 不包含 "githubBackupFields"
-那么 "src/ui/shell.js" 包含 "SETTING_KEY"
-那么 "src/ui/shell.js" 包含 "localFormat"
+那么 "src/ui/shell/panels.js" 包含 "SETTING_KEY"
+那么 "src/ui/shell/panels.js" 包含 "localFormat"
 
 场景: D7 右键菜单项带图标（原型 menuIcon 结构）
 那么 "src/ui/menu.js" 包含 "ICON_FOR"
@@ -132,39 +132,39 @@
 那么 "src/assets/m2.css" 包含 ".ctx-menu .mi"
 
 场景: R2 导入合并为「导入书签」窗口（不做全量替换）
-那么 "src/ui/shell.js" 包含 "mergeAsImportedWindow"
-那么 "src/ui/shell.js" 包含 "导入完成："
+那么 "src/ui/shell/backup.js" 包含 "mergeAsImportedWindow"
+那么 "src/ui/shell/backup.js" 包含 "导入完成："
 那么 "src/core/import-export.js" 包含 "mergeAsImportedWindow"
 
 场景: R5 删空后重读浏览器打开状态
 那么 "src/ui/shell/tree.js" 包含 "realignIfEmpty"
-那么 "src/ui/shell.js" 包含 "removeToTrash"
-那么 "src/ui/shell.js" 包含 "queryOpenTabs"
+那么 "src/ui/shell/actions.js" 包含 "removeToTrash"
+那么 "src/ui/shell/tree.js" 包含 "queryOpenTabs"
 那么 "src/core/align.js" 包含 "realignIfEmpty"
 
   # 2026-11-24 PiP 复用审计：共享骨架工厂 + 共享控制器（消除手写 PIP_HTML 与 pipToolAct 桥接）
   场景: PiP 复用独立窗口骨架与共享控制器
-    那么 "src/ui/shell.js" 包含 "buildShellSkeleton"
-    并且 "src/ui/shell.js" 包含 "createShellController"
-    并且 "src/ui/shell.js" 不包含 "const PIP_HTML"
-    并且 "src/ui/shell.js" 不包含 "const pipToolAct"
-    并且 "src/ui/shell.js" 不包含 "const pipWire"
-    并且 "src/ui/shell.js" 包含 "runMenuAct"
-    并且 "src/ui/shell.js" 包含 "orderedLeafIds"
-    并且 "src/ui/shell.js" 包含 "applyDrop"
-    并且 "src/ui/shell.js" 包含 "#side"
+    那么 "src/ui/shell/pip.js" 包含 "buildShellSkeleton"
+    并且 "src/ui/shell/pip.js" 包含 "createShellController"
+    并且 "src/ui/shell/pip.js" 不包含 "const PIP_HTML"
+    并且 "src/ui/shell/pip.js" 不包含 "const pipToolAct"
+    并且 "src/ui/shell/pip.js" 不包含 "const pipWire"
+    并且 "src/ui/shell/actions.js" 包含 "runMenuAct"
+    并且 "src/ui/shell/actions.js" 包含 "orderedLeafIds"
+    并且 "src/ui/shell/drag.js" 包含 "applyDrop"
+    并且 "src/ui/shell/pip.js" 包含 "#side"
     并且 "src/assets/m2.css" 包含 ".pip-head .pip-x"
 
   # O5（2026-11-23 UI 审计）：PiP 与主页面打开态实时同步
   场景: O5 置顶小窗与主页面实时同步打开态
-    那么 "src/ui/shell.js" 包含 "pipRefresh = () => {"
-    并且 "src/ui/shell.js" 包含 "pipRefresh()"
-    并且 "src/ui/shell.js" 包含 "pipCtl.render"
+    那么 "src/ui/shell/pip.js" 包含 "pipRefresh = () => {"
+    并且 "src/ui/shell/events.js" 包含 "pipRefresh()"
+    并且 "src/ui/shell/pip.js" 包含 "pipCtl.render"
 
   # LinkMap 导出格式导入（2026-11-24）：M5/B3 改为内容嗅探，不按后缀
   场景: LinkMap 导入入口自动识别
-    那么 "src/ui/shell.js" 包含 "sniffImport"
-    并且 "src/ui/shell.js" 包含 "importLinkMap"
+    那么 "src/ui/shell/backup.js" 包含 "sniffImport"
+    并且 "src/ui/shell/backup.js" 包含 "importLinkMap"
     并且 "src/core/import-export.js" 包含 "isLinkMapExport"
     并且 "src/core/import-export.js" 包含 "rawData"
     并且 "src/core/import-export.js" 包含 "sniffImport"

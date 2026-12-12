@@ -938,6 +938,27 @@ function repoFile(rel) {
   return readFileSync(p, "utf8");
 }
 
+// R6-PR5（2026-12-12）薄壳收敛：壳层实现分布 = src/ui/shell.js（bootShell 编排，≤180 薄壳）
+// + src/ui/shell/*.js 各域模块（tree/locate/drag/actions/events/panels/backup/pip/guide/
+// windows/context）。壳层级静态断言统一读「全层拼接源」：正向锚点（包含/计数）在全层范围内
+// 成立；历史上指向单体 shell.js 的断言锚点逐字不动、只换读取范围（方案书 r6-plan §3.2）。
+function shellLayerFiles() {
+  const dir = join(REPO_ROOT, "src/ui/shell");
+  return [
+    ...fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith(".js"))
+      .sort()
+      .map((f) => `src/ui/shell/${f}`),
+    "src/ui/shell.js",
+  ];
+}
+function shellLayer() {
+  return shellLayerFiles()
+    .map((f) => repoFile(f))
+    .join("\n");
+}
+
 // R1（2026-12-12）三宿主去重：壳页只保留容器，结构真值 = 壳页 + 共享面板 +（window）专属片段。
 // 负向断言（如 sidebar 不得含 btnMin/btnPip/win-ctrl）依旧成立：
 // 这些窗口专属标记只存在于 assets/win-extra.template.js，且只并入 window 源。
@@ -3535,7 +3556,7 @@ step("那么", "本地与 GitHub 备份为先配置后确认的两步卡片", ()
       throw new Error(`${f} 缺两处确认备份按钮`);
     if (!s.includes('id="btnAuthorizeGithub"')) throw new Error(`${f} 缺配置校验按钮`);
   }
-  const shell = repoFile("src/ui/shell.js");
+  const shell = shellLayer();
   for (const token of ["data-backup-expand", "#btnBackupGithub", "保存并校验配置"]) {
     if (!shell.includes(token)) throw new Error("shell 未接线：" + token);
   }
@@ -3555,7 +3576,7 @@ step("那么", "定位前先同步浏览器快照再反查", () => {
 });
 // R5：指南文案同步（静态）
 step("那么", "指南文案反映三分类与右下角反馈", () => {
-  const src = repoFile("src/ui/shell.js");
+  const src = repoFile("src/ui/shell/guide.js");
   const guide = src.slice(src.indexOf("const GUIDE_HTML"), src.indexOf("// N3（m10950）"));
   if (guide.includes("五类") || guide.includes("备份与恢复、主页、复制、反馈"))
     throw new Error("指南仍含旧五类分类描述");
@@ -3583,7 +3604,7 @@ step("那么", "叶子右键菜单不再暴露备注与复制动作", () => {
 // 2026-11-27 P0：行尾垃圾桶（删除到回收站唯一行内入口），右键删除入口移除，Delete 保留。
 step("那么", "叶子行尾有垃圾桶按钮且右键无删除入口且 Delete 快捷键保留", () => {
   const renderSrc = repoFile("src/ui/render.js");
-  const shellSrc = repoFile("src/ui/shell.js");
+  const shellSrc = shellLayer();
   const menuSrc = repoFile("src/ui/menu.js");
   // 渲染层：叶子行渲染 data-act="trash" 垃圾桶按钮。
   if (!renderSrc.includes('data-act="trash"')) throw new Error("叶子行缺垃圾桶按钮");
@@ -3690,7 +3711,7 @@ step("那么", "定位对 TabHarbor 内部页给出明确提示", () => {
 
 // 任务二：PiP 宿主化
 step("那么", "PiP 控制器绑定编辑新建设置备份回收站面板", () => {
-  const src = repoFile("src/ui/shell.js");
+  const src = repoFile("src/ui/shell/pip.js"); // R6-PR5：createShellController 出仓 shell/pip.js
   const a = src.indexOf("const createShellController");
   const seg = src.slice(a, a + 2600);
   for (const f of [
@@ -3702,19 +3723,21 @@ step("那么", "PiP 控制器绑定编辑新建设置备份回收站面板", () 
     if (!seg.includes(f)) throw new Error(`PiP 控制器缺 ${f}`);
 });
 step("那么", "状态提示与 toast 广播到所有宿主", () => {
-  const src = repoFile("src/ui/shell.js");
+  const src = repoFile("src/ui/shell/context.js"); // R6-PR5：allHosts 出仓 shell/context.js
   const a = src.indexOf("const allHosts");
   const seg = src.slice(a, a + 700);
   if (!seg.includes("for (const h of allHosts())")) throw new Error("say/toast 未遍历所有宿主");
 });
 step("那么", "PiP 主题应用同步到所有宿主文档", () => {
-  const src = repoFile("src/ui/shell.js");
+  const src = repoFile("src/ui/shell/panels.js"); // R6-PR5：saveSettingsPatch 出仓 shell/panels.js
   const a = src.indexOf("const saveSettingsPatch");
   const seg = src.slice(a, a + 500);
-  if (!seg.includes("applyTheme(h.doc")) throw new Error("主题未广播到宿主文档");
+  // R6-PR5：广播调用在 panels.js 内经本地别名 applyThemeFn 转发（唯一实现 applyTheme），
+  // 锚点放宽为 (?:Fn)? 兼容别名拼写，强度不变。
+  if (!/applyTheme(?:Fn)?\(h\.doc/.test(seg)) throw new Error("主题未广播到宿主文档");
 });
 step("那么", "PiP 定位走共享 locateActiveTab 不桥接主页面按钮", () => {
-  const src = repoFile("src/ui/shell.js");
+  const src = repoFile("src/ui/shell/pip.js"); // R6-PR5：PiP 定位接线在 shell/pip.js
   const a = src.indexOf("const createShellController");
   const seg = src.slice(a, a + 6000);
   if (!seg.includes("locateActiveTab(host)")) throw new Error("PiP 定位未走共享函数");
@@ -3725,7 +3748,7 @@ step("那么", "PiP 定位走共享 locateActiveTab 不桥接主页面按钮", (
     throw new Error("PiP 定位仍桥接主页面按钮");
 });
 step("那么", "弹窗打开与保存按宿主文档读写输入", () => {
-  const src = repoFile("src/ui/shell.js");
+  const src = repoFile("src/ui/shell/panels.js"); // R6-PR5：bindEditNewModals 出仓 shell/panels.js
   const a = src.indexOf("const bindEditNewModals");
   const seg = src.slice(a, a + 1600);
   if (!seg.includes("const r = host.root") || !seg.includes('r.querySelector("#editInput")'))
@@ -4340,7 +4363,7 @@ step("那么", "两份 HTML 均含本地 Gist HTML 三卡片的全部按钮 ID",
     if (/\bid="ghBackupFreq"[\s\S]{0,120}disabled/.test(s))
       throw new Error(`${f} 的 ghBackupFreq 仍被禁用`);
   }
-  const shell = repoFile("src/ui/shell.js");
+  const shell = shellLayer();
   for (const token of [
     "exportLocalSnapshot",
     "runAutoBackup",
@@ -4477,7 +4500,7 @@ step("那么", "现有窗口设置与回收站均保留且新增导入书签窗�
 });
 
 step("那么", "shell 对完整快照先校验再确认取消返回且全量写回", () => {
-  const src = repoFile("src/ui/shell.js");
+  const src = shellLayer();
   const ioSrc = repoFile("src/core/import-export.js");
   if (!ioSrc.includes("export function isFullSnapshot")) throw new Error("缺完整快照判定");
   if (!src.includes('sniffed.kind === "full-snapshot"')) throw new Error("shell 未分流完整快照");
@@ -4929,7 +4952,7 @@ step("那么", "本地图片有选择按钮与预览且移除与恢复默认已�
 
 step("那么", "主页配置导入确认文案包含壁纸且两入口一致", () => {
   const homeJs = repoFile("src/home/home.js");
-  const shell = repoFile("src/ui/shell.js");
+  const shell = shellLayer();
   if (!homeJs.includes("常用网址与壁纸配置")) throw new Error("home 导入确认文案未含壁纸");
   if (!shell.includes("常用网址与壁纸配置")) throw new Error("shell 导入确认文案未含壁纸");
 });
@@ -4966,7 +4989,7 @@ step("那么", "纯书签树缺设置回收站版本仍可被容错解析", () =
 });
 
 step("那么", "shell 普通 json 走容错解析且完整快照仍走校验覆盖", () => {
-  const src = repoFile("src/ui/shell.js");
+  const src = shellLayer();
   const ioSrc = repoFile("src/core/import-export.js");
   if (!ioSrc.includes("export function parseBookmarkTree")) throw new Error("缺容错解析函数");
   const jsonAnchor = src.indexOf('sniffed.kind === "json"');
@@ -5869,7 +5892,7 @@ step("那么", "快捷键动作注册表支持录制冲突提示与恢复默认"
   // 设置默认 keymap + UI 接线。
   if (store.DEFAULT_SETTINGS.keymap["open-selected"] !== "Enter")
     throw new Error("默认设置缺 keymap");
-  const shellJs = repoFile("src/ui/shell.js");
+  const shellJs = shellLayer(); // R6-PR5：keymap UI 锚点已随域模块出仓，读全层
   for (const frag of ["renderKeymapList", "findConflicts", "keymapReset"])
     if (!shellJs.includes(frag)) throw new Error(`shell 缺 keymap UI：${frag}`);
   for (const f of ["sidebar", "window"])
@@ -5967,7 +5990,7 @@ step("那么", "focus-panel 未开面板时经后台桥调起侧边栏", () => {
 });
 
 step("那么", "快捷键录制监听器全路径清理且主页快捷键卡复用注册表", () => {
-  const shellJs = repoFile("src/ui/shell.js");
+  const shellJs = shellLayer();
   // G3：录制捕获监听器统一移除函数——切换录制目标/取消/恢复默认/弹窗关闭全路径清理。
   if (!shellJs.includes("keymapCaptureRemover")) throw new Error("缺捕获监听器移除句柄");
   if (!shellJs.includes("removeKeymapCapture()")) throw new Error("切换录制目标未先清理旧捕获");
@@ -6663,7 +6686,7 @@ step("那么", "搜索防抖与存储变更合并且增量刷新不重建树", (
   // 任务2.1：搜索 input 120ms 防抖。
   // 2026-11-29 复核 D1：抽为共享防抖工具，主壳与 PiP/独立窗宿主统一复用（可取消旧渲染）。
   // R6-PR4：防抖工具与两处宿主调用留在 shell.js；storage 合并出仓 events.js；selectLeaf 出仓 actions.js。
-  const shellJs = repoFile("src/ui/shell.js");
+  const shellJs = shellLayer();
   if (!shellJs.includes("createSearchDebouncer")) throw new Error("搜索输入未走共享防抖工具");
   if (!/SEARCH_DEBOUNCE_MS = 120/.test(shellJs)) throw new Error("搜索防抖延迟非 120ms");
   if ((shellJs.match(/createSearchDebouncer\(/g) || []).length < 3)
@@ -6905,7 +6928,7 @@ step("那么", "快捷键录制区位于快捷键面板内而非外观面板", (
 });
 
 step("那么", "快捷键表由 keymap 注册表动态生成", () => {
-  const js = repoFile("src/ui/shell.js");
+  const js = shellLayer();
   for (const needle of [
     "renderKeyTables",
     "keyTableRows",
@@ -7102,7 +7125,7 @@ step("那么", "无用别名与旧键表常量已删除", () => {
 
 /* ========== 2026-11-30 右键收敛/回收站/APlayer 风格播放器契约（features/08,33,45）========== */
 step("那么", "三宿主不再绑定树节点自定义右键菜单", () => {
-  const shell = repoFile("src/ui/shell.js");
+  const shell = shellLayer(); // R6-PR5：三宿主右键断言读全层
   if (/ctxMenu\.innerHTML\s*=\s*menuHtml|ctxMenu\.classList\.add\(["']show["']\)/.test(shell))
     throw new Error("主宿主或 PiP 仍展示树节点自定义右键菜单");
   if ((shell.match(/contextmenu"\s*,\s*\(e\)\s*=>/g) || []).length < 2)
@@ -7175,7 +7198,7 @@ step("那么", "容器行内动作按钮均有 aria 标签", () => {
 
 step("那么", "容器行内按钮点击不会触发行折叠", () => {
   // R6-PR4：统一点击委托实现出仓 shell/actions.js，两端接线留在 shell.js——合并视图。
-  const shell = repoFile("src/ui/shell/actions.js") + "\n" + repoFile("src/ui/shell.js");
+  const shell = shellLayer(); // R6-PR5：全层拼接源（actions 亦在其中）
   // R6-PR1（2026-12-12）：主/PiP 树区点击委托收敛为单一工厂 bindLeafClickDelegation，
   // 主宿主与 PiP 宿主各绑定一次。原断言（主/PiP 两份委托各自含 stopPropagation +
   // 行内动作全覆盖）的保护意图不变，并升级为：①实现唯一；②两端各调用且仅调用一次；
@@ -7362,7 +7385,7 @@ step("那么", "两套壳页面回收站清空按钮位于 header 左侧且不�
 });
 
 step("那么", "空态禁用且两步确认三秒超时与清空刷新逻辑保留", () => {
-  const shell = repoFile("src/ui/shell.js");
+  const shell = shellLayer();
   for (const needle of [
     "btn.disabled = !n",
     "trashPurgeArmed = true",
@@ -8060,7 +8083,7 @@ step("那么", "openOnly 开关以 aria-pressed 存在于快捷栏", () => {
     if (!html.includes('data-act="open-only"')) throw new Error(`${rel} 缺 open-only 动作`);
     if (!html.includes('aria-pressed="false"')) throw new Error(`${rel} 缺 aria-pressed 初始态`);
   }
-  const shell = repoFile("src/ui/shell.js");
+  const shell = shellLayer();
   if (!shell.includes('act === "open-only"')) throw new Error("快捷栏缺 open-only 分发分支");
 });
 
@@ -8068,7 +8091,7 @@ step("那么", "openOnly 状态持久化到设置默认关闭", async () => {
   const repo = repoFile("src/core/repository.js");
   if (!repo.includes("openOnly: false,")) throw new Error("DEFAULT_SETTINGS 缺 openOnly:false");
   // 持久化：saveSettingsPatch({openOnly}) → store.saveSettings 落 chrome.storage.local。
-  const shell = repoFile("src/ui/shell.js");
+  const shell = shellLayer(); // R6-PR5：薄壳后读全层拼接源
   if (!shell.includes("saveSettingsPatch({ openOnly: next })"))
     throw new Error("openOnly 开关未走设置持久化路径");
 });
@@ -8082,7 +8105,7 @@ step("那么", "openOnly 变更经保存设置广播三端", () => {
   if (!eventsJs.includes("syncOpenOnlyButtons")) throw new Error("缺三端按钮态同步");
   // P0-1（2026-12-02 审计）：渲染管线统一经 visibleModel 组合（search→openOnly）。
   // 渲染管线本体留在 shell.js（R6-PR4 仅订阅出仓）。
-  if (!repoFile("src/ui/shell.js").includes("editOp.visibleModel("))
+  if (!repoFile("src/ui/shell/tree.js").includes("editOp.visibleModel("))
     throw new Error("渲染管线未接 visibleModel");
 });
 
@@ -8166,10 +8189,7 @@ step("那么", "无地址待导航叶子星标禁用并提示不可收藏", () =
 step("那么", "收藏动作复用 normalizeSite 且分类固定 other", () => {
   // 壳层接线契约：动作分支复用 normalizeSite、category 固定 "other"、trim 比对去重。
   // R6-PR4：动作域出仓 shell/actions.js，两端接线留在 shell.js——合并视图。
-  const shell =
-    fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/actions.js"), "utf8") +
-    "\n" +
-    fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const shell = shellLayer(); // R6-PR5：全层拼接源（actions 亦在其中）
   const branch = shell.slice(shell.indexOf('act === "favorite-toggle"'));
   const end = branch.indexOf('act === "new-tab"');
   const seg = branch.slice(0, end);
@@ -8228,7 +8248,7 @@ step("那么", "移出收藏不删除标签树叶子", () => {
 });
 
 step("那么", "星标状态由主页常用网址 URL 集合派生", () => {
-  const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const shell = shellLayer();
   // 四条渲染路径（整树/宿主视图/局部展开/增量重建）都注入 favoriteUrls。
   // R6-PR3：其中两条渲染路径随视图派生域迁入 shell/tree.js，注入点跨 shell.js + tree.js 合并计数。
   const tree = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/tree.js"), "utf8");
@@ -8256,7 +8276,7 @@ step("那么", "设置内展示接管状态检测与意图开关", () => {
     if (!html.includes('id="newtabOverrideSwitch"')) throw new Error(`${f} 缺意图开关`);
     if (!html.includes("打开主页并配置")) throw new Error(`${f} 缺打开主页入口`);
   }
-  const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const shell = shellLayer();
   if (!shell.includes("chrome_url_overrides") || !shell.includes("chrome.runtime.getManifest"))
     throw new Error("接管状态应读 manifest 静态声明");
   if (!shell.includes('"已接管"') || !shell.includes('"未接管'))
@@ -8266,7 +8286,7 @@ step("那么", "设置内展示接管状态检测与意图开关", () => {
 });
 
 step("那么", "意图偏好持久化到 homepage.newtabOverride", () => {
-  const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const shell = shellLayer();
   if (!shell.includes("newtabOverride: next"))
     throw new Error("开关应保存 homepage.newtabOverride");
   const core = fs.readFileSync(path.join(REPO_ROOT, "src/core/homepage.js"), "utf8");
@@ -8540,9 +8560,7 @@ step("那么", "visibleModel 先套搜索过滤再套 openOnly 过滤", () => {
 
 step("那么", "渲染路径全部经由同一组合入口取视图", () => {
   // R6-PR3：渲染路径迁入 shell/tree.js，visibleModel 组合入口跨 shell.js + tree.js 合并计数。
-  const js =
-    fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8") +
-    fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/tree.js"), "utf8");
+  const js = shellLayer(); // R6-PR5：全层拼接源（shell.js + tree.js 亦在其中）
   const uses = (js.match(/visibleModel\(/g) || []).length;
   if (uses < 4) throw new Error(`渲染路径应统一走 visibleModel（实测 ${uses} 处）`);
   // 旧的散装组合必须移除（searchFilter 直连 + openOnlyFilter 直连的旧写法）。
@@ -8596,7 +8614,7 @@ step("假如", "快捷栏存在 open-mode 单按钮", () => {
 });
 
 step("那么", "点击在前台与后台打开模式间循环切换", () => {
-  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const js = shellLayer();
   if (!js.includes('act === "open-mode"') && !js.includes('"open-mode"'))
     throw new Error("快捷栏动作分发缺 open-mode 分支");
   if (!js.includes("saveSettingsPatch({ openTabMode: nextMode")) {
@@ -8607,7 +8625,7 @@ step("那么", "点击在前台与后台打开模式间循环切换", () => {
 });
 
 step("那么", "aria-pressed 反映当前是否后台打开", () => {
-  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const js = shellLayer();
   const i = js.indexOf("const syncOpenModeButtons");
   if (i < 0) throw new Error("缺 syncOpenModeButtons 三端按钮态同步");
   const seg = js.slice(i, i + 700);
@@ -8626,7 +8644,7 @@ step("那么", "设置外观面板显示同一状态且可切换", () => {
     throw new Error("设置外观面板缺 openMode 状态行");
   if (!html.includes('id="openModeToggle"') || !win.includes('id="openModeToggle"'))
     throw new Error("设置外观面板缺 openMode 切换按钮");
-  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const js = shellLayer();
   if (!js.includes("openModeStatusText") || !js.includes("openModeToggle"))
     throw new Error("设置面板 openMode 行未接线");
 });
@@ -8642,7 +8660,7 @@ step("那么", "三端按钮态随订阅同步刷新", () => {
   const seg = js.slice(i, i + 1200);
   if (!seg.includes("syncOpenModeButtons")) throw new Error("onChanged 应同步 openMode 按钮态");
   // saveSettingsPatch 本端立即同步（const 箭头函数声明，锚点用声明行）。
-  const shellJs = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const shellJs = shellLayer();
   const j = shellJs.indexOf("const saveSettingsPatch");
   const seg2 = shellJs.slice(j, j + 1600);
   if (!seg2.includes("syncOpenModeButtons"))
@@ -8657,7 +8675,7 @@ step("假如", "快捷栏存在 refresh-sync 按钮", () => {
 });
 
 step("那么", "点击后请求 service worker 执行快照同步", () => {
-  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const js = shellLayer(); // R6-PR5：薄壳后读全层拼接源
   if (!js.includes("const manualResync")) throw new Error("缺 manualResync 动作");
   const i = js.indexOf("const manualResync");
   const seg = js.slice(i, i + 2600);
@@ -8668,7 +8686,7 @@ step("那么", "点击后请求 service worker 执行快照同步", () => {
 });
 
 step("那么", "有变更时刷新主宿主与 PiP 视图且不由 UI 落盘", () => {
-  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const js = shellLayer(); // R6-PR5：薄壳后读全层拼接源
   const i = js.indexOf("const manualResync");
   const seg = js.slice(i, i + 2600);
   // P0-2（2026-12-04）：刷新收敛到唯一入口 refreshAllHostViews（内部 applyOpenState + render + pipRefresh）。
@@ -8678,7 +8696,7 @@ step("那么", "有变更时刷新主宿主与 PiP 视图且不由 UI 落盘", (
 });
 
 step("那么", "toast 展示同步结果或已同步文案", () => {
-  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const js = shellLayer(); // R6-PR5：薄壳后读全层拼接源
   const i = js.indexOf("const manualResync");
   const seg = js.slice(i, i + 2200);
   if (!seg.includes("浏览器标签与插件视图已同步")) throw new Error("应有无变更已同步文案");
@@ -8686,7 +8704,7 @@ step("那么", "toast 展示同步结果或已同步文案", () => {
 });
 
 step("那么", "错误路径给出可读提示不静默失败", () => {
-  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const js = shellLayer(); // R6-PR5：薄壳后读全层拼接源
   const i = js.indexOf("const manualResync");
   const seg = js.slice(i, i + 2200);
   if (!seg.includes("catch")) throw new Error("manualResync 应捕获错误");
@@ -8866,7 +8884,7 @@ step("假如", "存在新标签页状态卡片", () => {
 });
 
 step("那么", "状态展示已接管 未接管或不可检测", () => {
-  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const js = shellLayer(); // R6-PR5：薄壳后读全层拼接源
   const i = js.indexOf("chrome_url_overrides");
   const seg = js.slice(Math.max(0, i - 600), i + 800);
   if (!seg.includes("已接管") || !seg.includes("未接管"))
@@ -8875,7 +8893,7 @@ step("那么", "状态展示已接管 未接管或不可检测", () => {
 });
 
 step("那么", "manifest 读取失败时展示不可检测兜底文案", () => {
-  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const js = shellLayer(); // R6-PR5：薄壳后读全层拼接源
   const i = js.indexOf("chrome_url_overrides");
   const seg = js.slice(i, i + 800);
   if (!seg.includes("不可检测")) throw new Error("读取失败应回落不可检测");
@@ -8927,7 +8945,7 @@ step("那么", "提供重新检测按钮", () => {
 });
 
 step("那么", "重新检测后辅助提示当前测试页是否已进入扩展主页", () => {
-  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const js = shellLayer(); // R6-PR5：薄壳后读全层拼接源
   const i = js.indexOf("newtabRedetect");
   const seg = js.slice(i, i + 1600);
   // O10（2026-12-02 复核）：主页地址复用 HOME_PAGE_PATH，判定改为跨窗口找主页标签。
@@ -9205,7 +9223,7 @@ step("那么", "openOnly 关闭时保留原有还没有窗口节点文案", () =
 });
 
 step("假如", "syncOpenOnlyButtons 被调用", () => {
-  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const js = shellLayer(); // R6-PR5：薄壳后读全层拼接源
   const i = js.indexOf("const syncOpenOnlyButtons");
   if (i < 0) throw new Error("缺 syncOpenOnlyButtons");
   ctx.openOnlyBtnSlice = js.slice(i, i + 700);
@@ -9278,14 +9296,14 @@ step("那么", "主宿主视图折叠集合不含该分组", () => {
 });
 
 step("那么", "两宿主各自维护 collapsed 视图状态", () => {
-  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const js = shellLayer(); // R6-PR5：薄壳后读全层拼接源
   // 主宿主与 PiP 各持独立 state 对象（mainState/pipState），折叠集合互不共享。
   if (!js.includes("view: mainState") || !js.includes("view: pipState"))
     throw new Error("两宿主应有各自 view 状态");
 });
 
 step("假如", "syncOpenModeButtons 被调用", () => {
-  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const js = shellLayer(); // R6-PR5：薄壳后读全层拼接源
   const i = js.indexOf("const syncOpenModeButtons");
   if (i < 0) throw new Error("缺 syncOpenModeButtons");
   ctx.openModeBtnSlice = js.slice(i, i + 700);
@@ -9704,7 +9722,7 @@ step("那么", "文案明确当前插件宿主不支持浏览器定位并保留�
 // 修复口径：不再逐按钮各绑一份，改由 data-act 委托到唯一实现 runToolAction(act, host)，
 // 从结构上消除三端漂移；本组断言锁住「唯一实现 + 主宿主委托 + 无重复绑定」。
 step("假如", "主宿主 shell.js 源码已加载", () => {
-  ctx.mainShell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  ctx.mainShell = shellLayer(); // R6-PR5：薄壳后读全层拼接源
 });
 
 step("那么", "主宿主快捷栏按钮统一委托给 runToolAction", () => {
@@ -9713,7 +9731,9 @@ step("那么", "主宿主快捷栏按钮统一委托给 runToolAction", () => {
   );
   if (i < 0) throw new Error("主宿主快捷栏未按 data-act 委托");
   const seg = ctx.mainShell.slice(i, i + 300);
-  if (!seg.includes("runToolAction(btn.dataset.act, mainHost)"))
+  // R6-PR5：委托回调点击时刻活读 deps.mainHost（宿主可重注册，禁止工厂期冻结快照），
+  // 锚点放宽为 (?:deps\.)?mainHost 兼容两种等价拼写，强度不变（同 PR-4 matchAction 先例）。
+  if (!/runToolAction\(btn\.dataset\.act, (?:deps\.)?mainHost\)/.test(seg))
     throw new Error("主宿主委托未指向共享 runToolAction");
   // PiP 侧同样委托同一实现（不再自带 runTool 分支）。
   const p = ctx.mainShell.indexOf(
@@ -9725,15 +9745,21 @@ step("那么", "主宿主快捷栏按钮统一委托给 runToolAction", () => {
   const alias = ctx.mainShell.indexOf("const runTool = (act) => runToolAction(act, host);");
   if (alias < 0) throw new Error("PiP runTool 应直接别名到 runToolAction");
   // R6-PR1 补强：主/PiP 快捷栏委托各仅绑定一次（防重复绑定回潮）。
-  const mainDelegate = (ctx.mainShell.match(/runToolAction\(btn\.dataset\.act, mainHost\)/g) || [])
-    .length;
+  // R6-PR5：活读 deps.mainHost 拼写兼容（同上 (?:deps\.)? 先例）。
+  const mainDelegate = (
+    ctx.mainShell.match(/runToolAction\(btn\.dataset\.act, (?:deps\.)?mainHost\)/g) || []
+  ).length;
   const pipDelegate = (ctx.mainShell.match(/void runTool\(btn\.dataset\.act\)/g) || []).length;
   if (mainDelegate !== 1 || pipDelegate !== 1)
     throw new Error(`快捷栏应主/PiP 各仅一次委托（主 ${mainDelegate}/PiP ${pipDelegate}）`);
 });
 
 step("那么", "open-only open-mode refresh-sync 在共享分发内持久化", () => {
-  const i = ctx.mainShell.indexOf("const runToolAction = async (act, host = mainHost) => {");
+  // R6-PR5：默认参数活读 deps.mainHost 拼写兼容（(?:deps\.)? 先例）。
+  const m = ctx.mainShell.match(
+    /const runToolAction = async \(act, host = (?:deps\.)?mainHost\) => \{/
+  );
+  const i = m ? m.index : -1;
   if (i < 0) throw new Error("缺共享工具栏动作实现 runToolAction");
   const seg = ctx.mainShell.slice(i, i + 6000);
   if (!seg.includes("saveSettingsPatch({ openOnly: next })"))
@@ -9860,10 +9886,7 @@ step("那么", "队列不可直播时其余控件仍置灰但上一曲下一曲�
 
 step("假如", "复制目标解析源码已加载", () => {
   // R6-PR4：统一点击委托实现出仓 shell/actions.js，两端接线留在 shell.js——合并视图。
-  ctx.copyShell =
-    fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/actions.js"), "utf8") +
-    "\n" +
-    fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  ctx.copyShell = shellLayer(); // R6-PR5：薄壳后读全层拼接源
 });
 
 step("那么", "getNodeHolder 先取叶子自身再回溯容器节点", () => {
@@ -10039,12 +10062,7 @@ step("那么", "整组复制跳过离线叶子只保留有网址条目", () => {
 // ---- C2：三端共用同一分发 ----
 step("假如", "共享分发源码已加载", () => {
   // R6-PR4：keydown 主宿主接线出仓 shell/events.js、分发体出仓 shell/actions.js——合并视图。
-  ctx.dispatchShell =
-    fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/actions.js"), "utf8") +
-    "\n" +
-    fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/events.js"), "utf8") +
-    "\n" +
-    fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  ctx.dispatchShell = shellLayer(); // R6-PR5：薄壳后读全层拼接源
 });
 
 step("那么", "主宿主与 PiP 的 keydown 都先 matchAction 再分发", () => {
@@ -10085,10 +10103,7 @@ step("那么", "PiP 不再硬编码方向键与 Ctrl+C 分支", () => {
 // ---- C3：PiP 整行折叠 ----
 step("假如", "PiP 点击委托源码已加载", () => {
   // R6-PR4：PiP 点击委托实现出仓 shell/actions.js——合并视图（实现在前、两端接线在后）。
-  ctx.pipShell =
-    fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/actions.js"), "utf8") +
-    "\n" +
-    fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  ctx.pipShell = shellLayer(); // R6-PR5：薄壳后读全层拼接源
 });
 
 step("那么", "点击 node-row 任意位置按 data-target 切换折叠", () => {
@@ -10121,9 +10136,9 @@ step("那么", "行内按钮分支先返回不触发整行折叠", () => {
 
 // ---- R6-PR1：主/PiP 树拖拽委托统一（防回潮 pin）----
 step("那么", "主/PiP 拖拽委托统一为 bindTreeDrag 且各仅绑定一次", () => {
-  const shell = repoFile("src/ui/shell.js");
+  const shell = shellLayer();
   const dragSrc = repoFile("src/ui/shell/drag.js"); // R6-PR2：工厂出仓 shell/drag.js
-  const dragMod = dragSrc + "\n" + shell; // 实现与两端接线合并视图
+  const dragMod = shell; // R6-PR5：shellLayer 已含 drag.js（dragSrc 仅为注释引用）
   const defs = dragMod.split("const bindTreeDrag = (body, host, ctx = {}) => {").length - 1;
   if (defs !== 1) throw new Error(`拖拽委托应仅一份实现 bindTreeDrag，实际 ${defs}`);
   const calls = (shell.match(/bindTreeDrag\(body, (mainHost|host),/g) || []).length;
@@ -10172,7 +10187,7 @@ step("那么", "侧边栏与独立窗快捷栏均含 btnHome 且紧邻定位按�
 });
 
 step("那么", "主页按钮声明 data-act 为 home", () => {
-  const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const shell = shellLayer(); // R6-PR5：薄壳后读全层拼接源
   if (!shell.includes('act === "home"')) throw new Error("共享分发缺 home 动作");
   if (!shell.includes("homepage.resolveHomeTargetWindow")) throw new Error("未复用主页目标解析");
 });
@@ -10228,7 +10243,7 @@ step("那么", "manifest 不申请 clipboardRead 权限", () => {
 });
 
 step("那么", "树区键盘处理不拦截粘贴组合键", () => {
-  const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const shell = shellLayer(); // R6-PR5：薄壳后读全层拼接源
   if (/key\s*===\s*"v"/i.test(shell)) throw new Error("树区不应拦截 Ctrl+V（输入框保留原生粘贴）");
   if (!shell.includes('t.tagName === "INPUT"')) throw new Error("输入框应跳过树区快捷键处理");
 });
@@ -10421,7 +10436,7 @@ step("那么", "三端共用 leafRow 渲染悬浮信息", () => {
 const HOME_URL = "chrome-extension://tabharbor-self/home/home.html";
 
 step("假如", "重新检测源码已加载", () => {
-  ctx.newtabShell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  ctx.newtabShell = shellLayer(); // R6-PR5：薄壳后读全层拼接源
 });
 
 step("那么", "检测跨窗口扫描全部标签", () => {
@@ -10699,10 +10714,7 @@ step("那么", "outchain 旧格式解析结果不变", () => {
 
 step("假如", "快捷栏开关源码已加载", () => {
   // R6-PR4：openLeafById 出仓 shell/actions.js——合并视图。
-  ctx.toggleShell =
-    fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/actions.js"), "utf8") +
-    "\n" +
-    fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  ctx.toggleShell = shellLayer(); // R6-PR5：薄壳后读全层拼接源
 });
 
 step("那么", "启动收尾调用统一同步入口", () => {
@@ -11179,7 +11191,7 @@ step("那么", "模型不因工具页改变叶子顺序", () => {
 });
 
 /* ---------- 2026-12-04 P0-2：三端同步与手动刷新 ---------- */
-const shellSrc = () => fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+const shellSrc = () => shellLayer(); // R6-PR5：薄壳收敛后壳层级断言读全层拼接源
 // R6-PR2：拖拽域实现（D1~D5 事务/批量落点/回滚）出仓 shell/drag.js，锚点标识符逐字保留
 const dragSrc = () => fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/drag.js"), "utf8");
 // R6-PR3：视图派生域（A3~A11）出仓 shell/tree.js、定位域（E6）出仓 shell/locate.js，锚点标识符逐字保留

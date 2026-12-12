@@ -1230,10 +1230,13 @@ try {
         assert.ok(expanded, "F5 折叠分组悬停 600ms 未自动展开");
       }
     } else {
-      // 已是展开态：验证 shell.js 确有 hover 展开接线
+      // 已是展开态：验证 shell 域确有 hover 展开接线（R6-PR5 后 600ms 常量在 shell/drag.js）
       const hasHover = await win.evaluate(async () => {
-        const res = await fetch(chrome.runtime.getURL("ui/shell.js"));
-        const txt = await res.text();
+        const urls = ["ui/shell.js", "ui/shell/drag.js"];
+        let txt = "";
+        for (const u of urls) {
+          txt += await (await fetch(chrome.runtime.getURL(u))).text();
+        }
         return txt.includes("maybeHoverExpand") && txt.includes("600");
       });
       assert.ok(hasHover, "F5 折叠悬停展开逻辑未接线");

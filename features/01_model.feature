@@ -197,7 +197,7 @@
 
   场景: D4 合并入口已移除
    那么 "src/core/model.js" 不包含 "export function mergeWindows"
-   并且 "src/ui/shell.js" 不包含 "mergeWindows("
+   并且 "src/ui/shell/actions.js" 不包含 "mergeWindows("
 
   场景: U5 规则层登记 leaf→window（2026-11-24）
    那么 "src/core/levels.js" 包含 "leaf→window"

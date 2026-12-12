@@ -35,8 +35,8 @@
     当 渲染树视图
     那么 节点 "GitHub" 的行有类 "selected"
     并且 节点 "邮件" 的行不包含 "selected"
-    并且 "src/ui/shell.js" 包含 "selectedId"
-    并且 "src/ui/shell.js" 包含 "show-link"
+    并且 "src/ui/shell/tree.js" 包含 "selectedId"
+    并且 "src/ui/shell/tree.js" 包含 "show-link"
 
   场景: 链接开关默认关开启后显示短链接（FR-008）
     当 渲染树视图
@@ -79,7 +79,7 @@
     当 渲染树视图
     那么 标签 "GitHub" 的行显示浏览器图标 "fav-github"
     并且 标签 "邮件" 的行显示通用兜底图标
-    并且 "src/ui/shell.js" 包含 "favIconUrl"
+    并且 "src/ui/shell/tree.js" 包含 "favIconUrl"
     并且 "src/assets/m2.css" 包含 ".leaf .fav"
 
    # H1（2026-11-24 主页审计）：移除并列状态圆点——状态只由 favicon 高亮/灰色表达
