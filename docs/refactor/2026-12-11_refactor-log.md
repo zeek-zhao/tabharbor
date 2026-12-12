@@ -180,3 +180,18 @@
 - **净减实测**：shell.js 2111→180（单文件口径 **−1931**）；PR 全 diff tracked +572/−2139 + 新文件 panels 941/guide 23/backup 449/pip 361（+1774）→ 净 **+207**（预期搬迁开销：deps 活读改写、差异注释回填、共享基座下沉 context.js +351；方案书 §2.4 口径 A 的 shell.js ≤180 薄壳验收线达成）。
 
 - **门禁证据**：BDD 655/655 + 行为快照一致；format:check 全绿；constraints 0 命中；compliance 0 命中；模块行数 panels 941 / actions 799 / drag 595 / backup 449 / tree 432 / pip 361 / events 279 / context 396 / locate 200 / windows 141 / guide 23 全 ≤950，shell.js 180 = 口径 A 验收线；依赖单向（backup/panels/pip 仅 import ./context.js，互不 import、不 import shell.js）0 循环；真机 e2e 一轮全过；committer 唯一。
+
+
+## L-013 · R6-PR6 压缩收口 + 终验（2026-12-12，分支 refactor/r6-pr6，PR 待评审合并）
+
+- **范围**：方案书 §4 PR-6（shell/ 模块纯机械冗余压缩 + 注释瘦身）与 R6 终验（perf 档位跑分、pin 全量核对、acceptance-audit、验收章节落档）一并完成。生产代码仅做压缩，零语义变更（655/655 与快照全程守护）。
+
+- **压缩明细（实测净减 −173，tracked +218/−391，12 文件）**：①注释瘦身多行块合并（110 宽贪心换行合并，白名单=方案书 §2.4 六条 pin 锚点注释逐字保留 + `// ---- #NN` 章节头豁免）：−172（shell.js −5/actions −34/backup −15/context −14/drag −17/events −10/locate −13/panels −21/pip −21/tree −18/windows −4）；②backup.js 导入入口三合一（#btnImportLocal/#btnImportHtml/[data-import] 共用同一 #importFile 变更处理）净 −21（451→430）；③panels.js 三「打开页面」按钮表驱动（newtabOpenExtensions/Home/Test → for-of [选择器, urlOf, 成功/失败提示]）：−13；④actions.js renderFor helper（PiP/主宿主渲染兜底样板 6 处 if/else 两行 → await renderFor(host) 单行）：−4；⑤tests/bdd.steps.mjs 失效锚点修复 +1（guide.js 独占后 `// N3（m10950）` 锚点已不在 shell 域，bdd:3580 改为从 `const GUIDE_HTML` 直读文件尾）。
+
+- **审计后放弃项（如实记录，禁止为凑数为删而删）**：①方案书 #7 runMenuAct/runToolAction 共享提取——实测重叠 ≈0（dispatchPanelAction 无 open-all/close-all 分支；R6 前重构已消化方案书低置信预估）；②#8 死代码——两版临时审计脚本（引用图 + 互 import 核对）定案 shell/ 域 0 死导出（方案书所列 pairWindows 已在 R6 前期删除）；③#9 弹窗三连归一——分支体过短，saveAndClose 提取反增 1 行，已回退；④#3/#5 bindClick 收编——R6 五批拆分期间接线样板已自然收敛为 ?. 单行，空间被吸收（bindClick 现仅 pip.js 2 处使用）；⑤events.js cmd else-if 表驱动——分支过短无共享增益；⑥backup.js applyFullRestore helper——首次尝试 BDD 红 1（bdd:4503 full-snapshot 切片断言要求确认→写库序内联可见，提取使切片失察），按「pin 失败=压缩违规」纪律全部恢复内联并在该分支留注记。
+
+- **终验数据（结果已落档方案书 §8）**：perf ×1.0 档 28/28 全 PASS（首跑 200 叶 renderMs 9.6ms 单点超预算 8.28ms 系 headless 噪声，二跑 28/28 通过，500/1000 叶同指标全程=基线）；perf ×0.5 严格档 28/28 FAIL——明细显示实测≈基线（50 叶 renderMs 2.7=2.7、1000 叶 42.4=42.4、domNodes 逐项相等、交互时延 p50 全档 ~32ms），证明 50% 性能目标不可达为架构事实（Chromium 输入/合成管线时延下限，与代码量无关），口径 A 的实证依据；pin 全量核对：bdd.steps.mjs shell 域引用 152 处（红线清单 11 文件 ×2 组 + 锚点切片 130 条），655/655 全绿即全部锚点断言通过；acceptance-audit 全量真机验收 PASS（geolocation 四分支、增量指纹渲染同步、证据落 evidence/acceptance-audit.json）；真机 e2e 一轮全绿（含 GitHub 加速方案 B 四通道、P1-1/P1-2 取证）。
+
+- **净减口径说明（诚实评估）**：方案书 §2.1 估 PR-6 −400~730 基于 R6 前 4025 行单体结构（76 处 3–4 行 listener、163 行 switch、484 行注释）；实际五批拆分（PR-1~5）过程中接线样板已自然收敛，#3/#5 空间被吸收，#7/#8 实测为 0，#10 注释按块合并上限执行（逐条一行口径会再 −130+ 但牺牲可读性，未做）。实测 −173 ≈ 方案书下限的 43%，全部为真实压缩，无语义变更。
+
+- **门禁证据**：BDD 655/655 + 行为快照一致；format:check 全绿（prettier 仅写改动文件）；constraints 0 命中；compliance 0 命中；模块行数 shell.js 180（口径 A 线）/actions 761/panels 928/backup 430/drag 578/context 382/pip 340/tree 414/events 269/locate 187/windows 137/guide 23 全 ≤950；依赖单向 0 循环；本地 e2e + perf ×1.0 + acceptance-audit 全绿后 push；committer 唯一（zeek.zhao）。

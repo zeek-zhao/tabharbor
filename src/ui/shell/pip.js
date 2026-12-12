@@ -1,23 +1,18 @@
 // ============================================================================
 // src/ui/shell/pip.js —— 置顶小窗（PiP）宿主域（R6-PR5 自 shell.js 出仓，方案书 r6-plan §1.3）
 // ----------------------------------------------------------------------------
-// 范围（对应 shell.js 原 PiP 宿主区块）：
-//   fillStaticPanels        只读快捷键表/指南按宿主填充（跨面板域产物）
+// 范围（对应 shell.js 原 PiP 宿主区块）：；  fillStaticPanels        只读快捷键表/指南按宿主填充（跨面板域产物）
 //   createShellController   第二控制器工厂：PiP 打开时在 pipWin.document 上实例化
 //                           与主页面同一批核心动作的控制器（R6-PR1 后点击/拖拽委托
 //                           为调用侧装配——bindLeafClickDelegation / bindTreeDrag
-//                           均为统一实现的第二次绑定，非重复实现）
-//   pipRefresh 注入         refreshOpen 时一并刷新浮窗（O5）
+//                           均为统一实现的第二次绑定，非重复实现）；  pipRefresh 注入         refreshOpen 时一并刷新浮窗（O5）
 //   pipBtn 生命周期         documentPictureInPicture.requestWindow / 骨架克隆 /
 //                           pipHost 登记 / pagehide 清理（取消置顶）
 //
-// 依赖单向（方案书 §1.3）：不 import shell.js / 兄弟模块。共享态经 deps
-// （shell/context.js 注册表）注入：
-//   - m/settings/openIds/favicons/pipState 一律 deps.<key> 活读（可重绑定态换绑后
-//     控制器拿到新模型，与原闭包 let 读法等价）；
+// 依赖单向（方案书 §1.3）：不 import shell.js / 兄弟模块。共享态经 deps；（shell/context.js 注册表）注入：
+//   - m/settings/openIds/favicons/pipState 一律 deps.<key> 活读（可重绑定态换绑后；    控制器拿到新模型，与原闭包 let 读法等价）；
 //   - pipWin / pipHost / pipRefresh 换绑写 deps.<key> = …（context.js 已备 setter）；
-//   - 跨域产物（面板/备份/回收站同步家族、委托工厂、渲染器、dispatchPanelAction）
-//     经惰性转发（调用时刻活读注册表），工厂创建期严禁缓存。
+//   - 跨域产物（面板/备份/回收站同步家族、委托工厂、渲染器、dispatchPanelAction）；    经惰性转发（调用时刻活读注册表），工厂创建期严禁缓存。
 // 函数体除上述注入点外逐字随迁（方案书 §3.2：pin 切片锚点随函数迁移）。
 // ============================================================================
 
@@ -78,12 +73,9 @@ export function createPip(deps) {
       '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.79 23.4c.6.11.82-.26.82-.58v-2.03c-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.2.08 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.5.99.11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.13-.3-.54-1.52.11-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6.01 0c2.29-1.55 3.3-1.23 3.3-1.23.65 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.63-5.5 5.93.43.37.82 1.1.82 2.22v3.29c0 .32.21.7.83.58A12 12 0 0 0 12 .3z"/></svg>',
   };
 
-  // 2026-11-24 PiP 复用审计（第一步：共享视图骨架）——
-  // PiP 窗口无法被顶层导航到 window.html（Chrome Document PiP「cannot be navigated」），
-  // 因此直接克隆宿主文档已渲染的骨架 DOM（#side + 弹窗 + 菜单 + toast）注入 PiP 空白文档。
-  // 骨架唯一来源 = 当前独立窗口自身，页脚（快捷键/指南/反馈）、快捷栏、弹窗与 toast
-  // 与主页面天然一致，不再手写 PIP_HTML；无网络请求（C11 出站红线）。
-  // mode 只控制少量差异：PiP 用紧凑标题栏 + 取消置顶按钮、隐藏「置顶」按钮、清空动态树。
+  // 2026-11-24 PiP 复用审计（第一步：共享视图骨架）——；PiP 窗口无法被顶层导航到 window.html（Chrome Document PiP「cannot be navigated」），
+  // 因此直接克隆宿主文档已渲染的骨架 DOM（#side + 弹窗 + 菜单 + toast）注入 PiP 空白文档。；骨架唯一来源 = 当前独立窗口自身，页脚（快捷键/指南/反馈）、快捷栏、弹窗与 toast
+  // 与主页面天然一致，不再手写 PIP_HTML；无网络请求（C11 出站红线）。；mode 只控制少量差异：PiP 用紧凑标题栏 + 取消置顶按钮、隐藏「置顶」按钮、清空动态树。
   // R6-PR5：自 shell.js 物理迁入本模块（唯一消费者为 pipBtn 装配段）。
   function buildShellSkeleton(mode = "pip") {
     const holder = document.createElement("div");
@@ -107,8 +99,7 @@ export function createPip(deps) {
       // 清空动态渲染的树（由控制器 renderView 重填），避免克隆旧快照
       const body = holder.querySelector("#spBody");
       if (body) body.innerHTML = "";
-      // 合并审计 9.3：每次打开 PiP 都重置克隆带入的残留态——
-      // 弹窗隐藏、密码框/令牌框清空、文件选择器清空，避免带入主页面未保存输入。
+      // 合并审计 9.3：每次打开 PiP 都重置克隆带入的残留态——；弹窗隐藏、密码框/令牌框清空、文件选择器清空，避免带入主页面未保存输入。
       holder.querySelectorAll(".mask").forEach((m) => (m.hidden = true));
       holder.querySelectorAll('input[type="password"]').forEach((i) => (i.value = ""));
       const file = holder.querySelector("#importFile");
@@ -130,10 +121,8 @@ export function createPip(deps) {
 
   // 置顶（仅独立窗口）：TH2-001 Q-F 裁决 = Document Picture-in-Picture 真置顶。
   // Chrome windows API 的 create/update 均无 alwaysOnTop 参数（该属性仅 Window 对象只读），
-  // 故用 PiP 浮窗承载树视图；浮窗由浏览器保证悬浮在最前，取消置顶 = 关闭浮窗；
-  // Chrome < 116 无 documentPictureInPicture 时显式降级提示（TH2-001 §Q-F）。
-  // R7（m10454）：置顶页面与独立标签工具页面保持一致——复用 renderTree 渲染
-  // 同一棵树（打开态/选中/折叠/复制/打开/关闭交互一致），不再是迷你列表。
+  // 故用 PiP 浮窗承载树视图；浮窗由浏览器保证悬浮在最前，取消置顶 = 关闭浮窗；；Chrome < 116 无 documentPictureInPicture 时显式降级提示（TH2-001 §Q-F）。
+  // R7（m10454）：置顶页面与独立标签工具页面保持一致——复用 renderTree 渲染；同一棵树（打开态/选中/折叠/复制/打开/关闭交互一致），不再是迷你列表。
   let pipWin = null;
   let pipCtl = null;
   const pipBtn = deps.root.querySelector("#btnPip");
@@ -162,8 +151,7 @@ export function createPip(deps) {
     const doc = host.doc;
     const body = host.body;
     const view = host.view; // { collapsed:Set, selectedId, searchQ }
-    // 合并审计 P0-1：补齐完整宿主上下文——共享动作函数（弹窗/设置/备份/回收站/定位）
-    // 一律从 host 读取输入框与写入状态，禁止闭包主页面 root。
+    // 合并审计 P0-1：补齐完整宿主上下文——共享动作函数（弹窗/设置/备份/回收站/定位）；一律从 host 读取输入框与写入状态，禁止闭包主页面 root。
     host.root = doc;
     host.status = doc.querySelector("#dataStatus");
     host.toastEl = doc.querySelector("#toast");
@@ -176,8 +164,7 @@ export function createPip(deps) {
       const settings = deps.settings;
       const openIds = deps.openIds;
       const favicons = deps.favicons;
-      // D4（2026-12-01 固化任务）：宿主视图同样应用「只看已打开」过滤（搜索遵循过滤后视图）。
-      // P0-1（2026-12-02 审计）：组合入口统一 visibleModel。
+      // D4（2026-12-01 固化任务）：宿主视图同样应用「只看已打开」过滤（搜索遵循过滤后视图）。；P0-1（2026-12-02 审计）：组合入口统一 visibleModel。
       const vp = editOp.visibleModel(m, {
         searchQ: view.searchQ,
         openIds,
@@ -207,8 +194,7 @@ export function createPip(deps) {
     host.render = renderView; // 供 locateActiveTab(host) 在 PiP 宿主内刷新选中/滚动
     // O12：新宿主（PiP）创建时同步两枚快捷栏开关，避免小窗里显示默认态。
     syncQuickbarToggles();
-    // 合并审计 P0-1：PiP 弹窗/面板复用主页面同一套宿主化绑定，
-    // 使设置分类、外观/复制选项、开关、回收站、编辑/新建、备份/导入导出在 PiP 内全部可用。
+    // 合并审计 P0-1：PiP 弹窗/面板复用主页面同一套宿主化绑定，；使设置分类、外观/复制选项、开关、回收站、编辑/新建、备份/导入导出在 PiP 内全部可用。
     bindEditNewModals(host);
     bindSettingPanelControls(host);
     bindBackupControls(host);
@@ -220,8 +206,7 @@ export function createPip(deps) {
     }
     if (opts.onReady) opts.onReady(renderView);
 
-    // 工具栏动作：C6（2026-12-02 复核）统一走 runToolAction(act, host)，
-    // 三宿主共用一份实现（此前 PiP 自带 runTool，与主页面逐按钮绑定各写一套）。
+    // 工具栏动作：C6（2026-12-02 复核）统一走 runToolAction(act, host)，；三宿主共用一份实现（此前 PiP 自带 runTool，与主页面逐按钮绑定各写一套）。
     const runTool = (act) => runToolAction(act, host);
 
     // 弹窗关闭 / 遮罩（PiP 文档内自洽）
@@ -266,8 +251,7 @@ export function createPip(deps) {
     });
 
     // 键盘：C2（2026-12-02 复核）PiP 接入与主宿主同一套 keymap 注册表——
-    // 先 matchAction 再交给共享 dispatchPanelAction，改键后两端同步生效；
-    // 输入框/文本域/可编辑元素照旧跳过（保留原生 Ctrl+C / Ctrl+V）。
+    // 先 matchAction 再交给共享 dispatchPanelAction，改键后两端同步生效；；输入框/文本域/可编辑元素照旧跳过（保留原生 Ctrl+C / Ctrl+V）。
     doc.addEventListener("keydown", async (e) => {
       const t = e.target;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
@@ -282,22 +266,19 @@ export function createPip(deps) {
       }
     });
 
-    // 拖拽：统一走 bindTreeDrag（R6-PR1 主/PiP 委托去重，与主宿主共用同一实现）。
-    // PiP 无悬停展开/dragleave 收尾（ctx 留空即不注入，见工厂差异点①）。
+    // 拖拽：统一走 bindTreeDrag（R6-PR1 主/PiP 委托去重，与主宿主共用同一实现）。；PiP 无悬停展开/dragleave 收尾（ctx 留空即不注入，见工厂差异点①）。
     deps.bindTreeDrag(body, host, {});
 
     void renderView();
     return { render: renderView };
   };
 
-  // O5：PiP 打开后注入刷新钩子——refreshOpen 时一并刷新浮窗，保证两处打开态实时同步。
-  // pipRefresh 在 context.js 为可换绑槽位，这里整体换绑注入（原 let 赋值等价）。
+  // O5：PiP 打开后注入刷新钩子——refreshOpen 时一并刷新浮窗，保证两处打开态实时同步。；pipRefresh 在 context.js 为可换绑槽位，这里整体换绑注入（原 let 赋值等价）。
   deps.pipRefresh = () => {
     if (pipCtl) void pipCtl.render();
   };
   // 2026-11-24 PiP 复用审计：PiP 骨架由 buildShellSkeleton('pip') 从独立窗口 HTML 生成，
-  // 事件由 createShellController 统一绑定（与主页面共用核心动作），彻底移除手写 PIP_HTML、
-  // pipToolAct 桥接与 pipWire 重复绑定。
+  // 事件由 createShellController 统一绑定（与主页面共用核心动作），彻底移除手写 PIP_HTML、；pipToolAct 桥接与 pipWire 重复绑定。
   pipBtn?.addEventListener("click", async () => {
     if (pipWin && !pipWin.closed) {
       pipWin.close(); // 取消置顶：pagehide 统一清理状态与高亮
@@ -323,8 +304,7 @@ export function createPip(deps) {
       pipWin.document
         .querySelector("#btnPipClose")
         ?.addEventListener("click", () => pipWin?.close());
-      // 合并审计 P1-2：PiP 宿主上下文登记到 allHosts，say/toast/主题/设置行广播覆盖它。
-      // view 快照：宿主对象创建时取值一次（原 deps. 写法在同一时刻求值，语义等价）。
+      // 合并审计 P1-2：PiP 宿主上下文登记到 allHosts，say/toast/主题/设置行广播覆盖它。；view 快照：宿主对象创建时取值一次（原 deps. 写法在同一时刻求值，语义等价）。
       const pipState = deps.pipState;
       const pipHost = {
         doc: pipWin.document,
@@ -354,8 +334,7 @@ export function createPip(deps) {
       say("置顶失败：" + err.message);
     }
   });
-  // 全屏卡片视图仍属 M3/M4 待交付：按钮保持 disabled（C6 后由 runToolAction("fullscreen")
-  // 统一提示），不再单独绑定，避免与其他快捷栏按钮双监听。
+  // 全屏卡片视图仍属 M3/M4 待交付：按钮保持 disabled（C6 后由 runToolAction("fullscreen")；统一提示），不再单独绑定，避免与其他快捷栏按钮双监听。
 
   return { fillStaticPanels, createShellController };
 }

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-11T14:45:56.901Z",
+  "generatedAt": "2026-12-12T07:24:29.047Z",
   "headless": true,
   "boundary": "真机 Chromium + 真实 MV3 扩展；定位四分支用可控 geolocation stub 覆盖（opaque origin 无法 grant），并记录真实静默授权结论；iframe/壁纸用注定失败 URL 验证兜底。",
   "geolocation": {
@@ -55,7 +55,7 @@
       "state": {
         "hint": "定位超时，请重试或输入城市。",
         "err": "定位超时，请重试或输入城市。",
-        "errHidden": false,
+        "errHidden": true,
         "cardHidden": false,
         "retryHidden": false,
         "mode": "location",
@@ -284,7 +284,7 @@
             "toast": "已定位当前激活标签",
             "nodes": 6,
             "leaves": 6,
-            "selected": "t_1763t0s",
+            "selected": "t_1oerl35",
             "showLink": false,
             "trashOpen": false,
             "theme": "dark"
@@ -676,7 +676,7 @@
             "toast": "已定位当前激活标签",
             "nodes": 10,
             "leaves": 12,
-            "selected": "t_1obfvo2",
+            "selected": "t_14k3ttw",
             "showLink": true,
             "trashOpen": false,
             "theme": "light"
@@ -830,8 +830,8 @@
           "after": {
             "status": "",
             "toast": "焦点已回到面板",
-            "nodes": 12,
-            "leaves": 16,
+            "nodes": 3,
+            "leaves": 3,
             "selected": "t1",
             "showLink": false,
             "trashOpen": false,
@@ -940,7 +940,7 @@
     "picked": {
       "tracks": [
         {
-          "id": "track-1797000377565-mjy07",
+          "id": "track-1797060289957-sylvo",
           "title": "local-tone",
           "source": "file",
           "url": "",

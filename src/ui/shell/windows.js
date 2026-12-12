@@ -2,19 +2,15 @@
 // src/ui/shell/windows.js —— 窗口形态适配（R6-PR2 自 shell.js 出仓，方案书 §1.3 H1~H2）
 // ----------------------------------------------------------------------------
 // H1 bindWidthBuckets：侧边栏响应式宽度分档（ResizeObserver 观察档位类写根节点）。
-// H2 bindWindowResize：独立窗口（.winmode）左右拖拽缩放（windows.update 实时改宽 +
-//   松手持久化 lastBounds.standaloneWidth）。
-// 两块均只依赖传入的宿主根节点与 core/repository + 浏览器全局，无 shell 共享态，
-// 因此不走 shell/context.js 注入，直接以参数传入 root。
+// H2 bindWindowResize：独立窗口（.winmode）左右拖拽缩放（windows.update 实时改宽 +；  松手持久化 lastBounds.standaloneWidth）。
+// 两块均只依赖传入的宿主根节点与 core/repository + 浏览器全局，无 shell 共享态，；因此不走 shell/context.js 注入，直接以参数传入 root。
 // ============================================================================
 
 import * as store from "../../core/repository.js";
 
 // ---- D6（2026-12-01）侧边栏响应式宽度分档 ----
-// ResizeObserver 观察 #side 实际宽度：<320 写 w-narrow（收起描述文案、紧凑留白），
-// 320–479 常规（默认样式，不写档位类），≥480 写 w-wide（舒展留白）。
-// 档位类写在 documentElement——设置面板等 .modal 覆盖层不是 #side 的 DOM
-// 后代（真机实测发现），写在根节点才能覆盖全部宿主 UI。
+// ResizeObserver 观察 #side 实际宽度：<320 写 w-narrow（收起描述文案、紧凑留白），；320–479 常规（默认样式，不写档位类），≥480 写 w-wide（舒展留白）。
+// 档位类写在 documentElement——设置面板等 .modal 覆盖层不是 #side 的 DOM；后代（真机实测发现），写在根节点才能覆盖全部宿主 UI。
 // 无 ResizeObserver 的宿主（老内核/测试 mock）安全跳过。
 export const bindWidthBuckets = (hostEl) => {
   if (!hostEl || typeof ResizeObserver === "undefined") return;

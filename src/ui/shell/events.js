@@ -42,15 +42,13 @@ export function bindStoreEvents(deps) {
   document.addEventListener("keydown", async (e) => {
     const t = e.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
-    // AI 任务：快捷键改动作注册表 + 本地 keymap（可录制/冲突提示/恢复默认）。
-    // 左右方向键：→ 聚焦当前网页、← 回到插件面板；均可在设置里重新录制。
+    // AI 任务：快捷键改动作注册表 + 本地 keymap（可录制/冲突提示/恢复默认）。；左右方向键：→ 聚焦当前网页、← 回到插件面板；均可在设置里重新录制。
     const action = keymap.matchAction(deps.settings.keymap, e);
     if (!action) return;
     await dispatchPanelAction(action, e, mainHost);
   });
   // ---- 浏览器标签事件 → 实时刷新打开态（D8 联带修复）----
-  // 刚 create 的标签 url 为 ""、真实地址在 pendingUrl，导航提交后才落 url；
-  // 依赖单次 query 拿不到打开态，必须监听 onCreated/onRemoved/onUpdated。
+  // 刚 create 的标签 url 为 ""、真实地址在 pendingUrl，导航提交后才落 url；；依赖单次 query 拿不到打开态，必须监听 onCreated/onRemoved/onUpdated。
   let tabsTimer = 0;
   const tabsChanged = () => {
     clearTimeout(tabsTimer);
@@ -70,14 +68,12 @@ export function bindStoreEvents(deps) {
     if (chrome.tabs.onUpdated)
       chrome.tabs.onUpdated.addListener((tabId, info) => {
         // 合并审计 P0-3（2026-11-24）：加载期也需去抖刷新——导航提交前 status=loading、
-        // info.url 尚未提交（目标在 pendingUrl），若只在 complete 刷新会停留在灰色。
-        // 沿用 150ms 批量去抖，不逐事件整树重渲染。
+        // info.url 尚未提交（目标在 pendingUrl），若只在 complete 刷新会停留在灰色。；沿用 150ms 批量去抖，不逐事件整树重渲染。
         if (info.url || info.status === "complete" || info.status === "loading" || info.pendingUrl)
           tabsChanged();
       });
   }
-  // D13a：面板激活 / 聚焦时主动拉一次快照兜底（后台事件漏发或 SW 未唤醒时）
-  // ——仅请求后台同步并刷新打开态，不新增任何手动刷新入口。
+  // D13a：面板激活 / 聚焦时主动拉一次快照兜底（后台事件漏发或 SW 未唤醒时）；——仅请求后台同步并刷新打开态，不新增任何手动刷新入口。
   const focusResync = () => {
     if (typeof chrome === "undefined" || !chrome.runtime?.sendMessage) {
       void refreshOpen();
@@ -96,8 +92,7 @@ export function bindStoreEvents(deps) {
   });
   window.addEventListener("focus", focusResync);
 
-  // P0-2（2026-12-04）：接收其它扩展文档的刷新广播（侧边栏 ↔ 独立窗 ↔ 主页）。
-  // 去抖入口与本地刷新共用，避免「广播 + storage.onChanged」各刷一次造成双刷。
+  // P0-2（2026-12-04）：接收其它扩展文档的刷新广播（侧边栏 ↔ 独立窗 ↔ 主页）。；去抖入口与本地刷新共用，避免「广播 + storage.onChanged」各刷一次造成双刷。
   if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
     chrome.runtime.onMessage.addListener((msg) => {
       if (msg && msg.type === "tabharbor:refresh") scheduleRefresh();
@@ -105,8 +100,7 @@ export function bindStoreEvents(deps) {
   }
 
   // ---- P0（m11790）：浏览器标签/窗口动态变动 → 快照重同步，保证模型树不变式 ----
-  // onCreated/onAttached/onDetached/onMoved + windows.onCreated/onRemoved：
-  // 标签跨原生窗口移动时自动切换宿主 Window，不破坏用户分组。
+  // onCreated/onAttached/onDetached/onMoved + windows.onCreated/onRemoved：；标签跨原生窗口移动时自动切换宿主 Window，不破坏用户分组。
   // 动态联动由 background/service-worker 统一监听并在 storage 层落盘；
   // UI 通过下方 storage.onChanged 订阅刷新，避免 UI 定时器重渲染与拖拽/折叠交互竞态。
 
@@ -145,10 +139,8 @@ export function bindStoreEvents(deps) {
             .map((key) => [key, changes[key].newValue || []])
         ),
       };
-      // 2026-11-28 浏览器实测任务：storage 变更 80ms 合并（多条模型键同批只刷一次）。
-      // 结构未变时只增量刷新打开态 class，不重建整树——避免与用户折叠/选中交互竞态
-      // （整树 innerHTML 重建会吃掉折叠态）；结构变化才回退整树刷新。
-      // trash 变更涉及角标/列表，走整树刷新（角标在 render 内更新）。
+      // 2026-11-28 浏览器实测任务：storage 变更 80ms 合并（多条模型键同批只刷一次）。；结构未变时只增量刷新打开态 class，不重建整树——避免与用户折叠/选中交互竞态
+      // （整树 innerHTML 重建会吃掉折叠态）；结构变化才回退整树刷新。；trash 变更涉及角标/列表，走整树刷新（角标在 render 内更新）。
       if (changes.trash) {
         window.clearTimeout(modelRefreshTimer);
         void render();
@@ -157,8 +149,7 @@ export function bindStoreEvents(deps) {
       window.clearTimeout(modelRefreshTimer);
       modelRefreshTimer = window.setTimeout(() => {
         void (async () => {
-          // 搜索过滤态：DOM 只是模型的子集，直接整树刷新最安全。
-          // D4：openOnly 同为展示层过滤（DOM ⊂ 模型），走整树刷新。
+          // 搜索过滤态：DOM 只是模型的子集，直接整树刷新最安全。；D4：openOnly 同为展示层过滤（DOM ⊂ 模型），走整树刷新。
           if (deps.searchQ || (deps.settings && deps.settings.openOnly)) {
             await refreshOpen();
             return;
@@ -192,8 +183,7 @@ export function bindStoreEvents(deps) {
             deps.pipRefresh();
             return;
           }
-          // 内容变化：按受影响父级子树局部重建。父级归属变化时新旧父级都要重建；
-          // 窗口自身内容变化或父级容器无法定位时，回退整树刷新。
+          // 内容变化：按受影响父级子树局部重建。父级归属变化时新旧父级都要重建；；窗口自身内容变化或父级容器无法定位时，回退整树刷新。
           const parents = new Set();
           let safe = true;
           for (const [id, info] of changed) {
