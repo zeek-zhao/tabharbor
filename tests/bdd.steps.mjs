@@ -3335,7 +3335,7 @@ step("那么", "主页页含配置导入导出按钮", () => {
 
 // ===== M4 定位当前激活标签（静态契约）=====
 step("那么", "定位逻辑按 active 查询并反查 tabId", () => {
-  const src = repoFile("src/ui/shell.js");
+  const src = repoFile("src/ui/shell/locate.js");
   // 合并审计任务三：定位抽成共享 locateActiveTab(host)，主页面与 PiP 复用。
   // TH-PLAN-2026-12-01-03 P0-1：跨窗口定位——全量 active 查询（不带 currentWindow），
   // 自身三页排除 + 聚焦普通窗口优先；tabId-only 反查保持不变。
@@ -3541,7 +3541,7 @@ step("那么", "本地与 GitHub 备份为先配置后确认的两步卡片", ()
 });
 // U1/R2：定位前同步浏览器快照（静态）
 step("那么", "定位前先同步浏览器快照再反查", () => {
-  const src = repoFile("src/ui/shell.js");
+  const src = repoFile("src/ui/shell/locate.js");
   const anchor = src.indexOf("const locateActiveTab = async");
   if (anchor < 0) throw new Error("缺共享 locateActiveTab(host)");
   const seg = src.slice(anchor, anchor + 3200);
@@ -3606,7 +3606,7 @@ step("那么", "叶子行尾有垃圾桶按钮且右键无删除入口且 Delete
 
 // 任务四：打开态派生（静态契约）
 step("那么", "打开态派生使用存活 tabId 集合不按 URL 过滤", () => {
-  const src = repoFile("src/ui/shell.js");
+  const src = repoFile("src/ui/shell/tree.js");
   const a = src.indexOf("async function deriveOpenState");
   const seg = src.slice(a, src.indexOf("// 浏览器当前打开的页面", a));
   if (!seg.includes("liveTabs") || !seg.includes("t.id != null"))
@@ -3616,7 +3616,7 @@ step("那么", "打开态派生使用存活 tabId 集合不按 URL 过滤", () =
   if (!seg.includes("computeOpenIds")) throw new Error("未调用 computeOpenIds");
 });
 step("那么", "打开态展示 URL 回退 pendingUrl 且不参与点亮", () => {
-  const src = repoFile("src/ui/shell.js");
+  const src = repoFile("src/ui/shell/tree.js");
   const a = src.indexOf("async function deriveOpenState");
   const seg = src.slice(a, src.indexOf("// 浏览器当前打开的页面", a));
   if (!seg.includes("t.pendingUrl")) throw new Error("展示 URL 未回退 pendingUrl");
@@ -3668,14 +3668,14 @@ step("那么", "该标签与祖链分组窗口均在打开集合", () => {
 
 // 任务三：定位加固
 step("那么", "定位逻辑严格 tabId-only 无 URL 兜底", () => {
-  const src = repoFile("src/ui/shell.js");
+  const src = repoFile("src/ui/shell/locate.js");
   const a = src.indexOf("const locateActiveTab = async");
   const seg = src.slice(a, a + 3200);
   if (!seg.includes("locateOp.pickLocateLeaf(")) throw new Error("定位未按 tabId 反查");
   if (/matchUrl|byUrl|t\.url ===/.test(seg)) throw new Error("定位引入 URL 兜底");
 });
 step("那么", "定位对 TabHarbor 内部页给出明确提示", () => {
-  const src = repoFile("src/ui/shell.js");
+  const src = repoFile("src/ui/shell/locate.js");
   const a = src.indexOf("const locateActiveTab = async");
   const seg = src.slice(a, a + 3200);
   // 2026-12-02 复核：检测正则归 core/locate.js（页面身份口径），shell 只做提示。
@@ -7922,7 +7922,7 @@ step("那么", "主页分类按钮只由一处渲染且右栏统计卡已移除"
 // ===== TH-PLAN-2026-12-01-03 M1（2026-12-01）：跨窗口定位 / 内部页采集 / openOnly 过滤 =====
 
 step("那么", "定位查询跨窗口且排除自身页", () => {
-  const src = repoFile("src/ui/shell.js");
+  const src = repoFile("src/ui/shell/locate.js");
   const anchor = src.indexOf("const locateActiveTab = async");
   if (anchor < 0) throw new Error("缺共享 locateActiveTab");
   const seg = src.slice(anchor, anchor + 2600);
@@ -7936,7 +7936,7 @@ step("那么", "定位查询跨窗口且排除自身页", () => {
 });
 
 step("那么", "定位候选优先聚焦普通窗口其次回退非自身标签", () => {
-  const src = repoFile("src/ui/shell.js");
+  const src = repoFile("src/ui/shell/locate.js");
   const anchor = src.indexOf("const locateActiveTab = async");
   const seg = src.slice(anchor, anchor + 2600);
   // 候选选择链：聚焦普通窗口 → 任意聚焦窗口 → 首个非自身候选。
@@ -7951,7 +7951,7 @@ step("那么", "定位候选优先聚焦普通窗口其次回退非自身标签"
 });
 
 step("那么", "定位在无候选激活页时给出明确提示文案", () => {
-  const src = repoFile("src/ui/shell.js");
+  const src = repoFile("src/ui/shell/locate.js");
   if (!src.includes("请先点击要定位的网页")) throw new Error("缺自身页激活提示文案");
   if (!src.includes("无法获取当前激活标签")) throw new Error("缺无激活标签提示文案");
 });
@@ -8157,7 +8157,7 @@ step("那么", "重复 URL 收藏为移出且不重复入库", () => {
   if (!seg.includes("sites.splice(at, 1)")) throw new Error("重复收藏应为移出");
   if (!seg.includes("sites.push(")) throw new Error("新收藏应入库");
   // 派生集合同样 trim 规范化。
-  if (!shell.includes("favoriteUrls = () =>")) throw new Error("缺 favoriteUrls 派生集合");
+  if (!treeSrc().includes("favoriteUrls = () =>")) throw new Error("缺 favoriteUrls 派生集合");
 });
 
 step("那么", "移出收藏不删除标签树叶子", () => {
@@ -8184,7 +8184,13 @@ step("那么", "移出收藏不删除标签树叶子", () => {
 step("那么", "星标状态由主页常用网址 URL 集合派生", () => {
   const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
   // 四条渲染路径（整树/宿主视图/局部展开/增量重建）都注入 favoriteUrls。
-  const count = shell.split("favoriteUrls: favoriteUrls()").length - 1;
+  // R6-PR3：其中两条渲染路径随视图派生域迁入 shell/tree.js，注入点跨 shell.js + tree.js 合并计数。
+  const tree = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/tree.js"), "utf8");
+  const count =
+    shell.split("favoriteUrls: favoriteUrls()").length -
+    1 +
+    tree.split("favoriteUrls: favoriteUrls()").length -
+    1;
   if (count < 4) throw new Error(`渲染路径注入 favoriteUrls 应 ≥4 处，实际 ${count}`);
   // 跨端同步：onChanged 分支检测常用网址集合变化并重渲染。
   const hook = shell.slice(shell.indexOf("changes.settings"));
@@ -8482,7 +8488,10 @@ step("那么", "visibleModel 先套搜索过滤再套 openOnly 过滤", () => {
 });
 
 step("那么", "渲染路径全部经由同一组合入口取视图", () => {
-  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  // R6-PR3：渲染路径迁入 shell/tree.js，visibleModel 组合入口跨 shell.js + tree.js 合并计数。
+  const js =
+    fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8") +
+    fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/tree.js"), "utf8");
   const uses = (js.match(/visibleModel\(/g) || []).length;
   if (uses < 4) throw new Error(`渲染路径应统一走 visibleModel（实测 ${uses} 处）`);
   // 旧的散装组合必须移除（searchFilter 直连 + openOnlyFilter 直连的旧写法）。
@@ -8641,7 +8650,7 @@ step("假如", "当前激活标签所在窗口与分组均处于折叠状态", (
 });
 
 step("那么", "定位命中后祖链展开目标行滚动到中心", () => {
-  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/locate.js"), "utf8");
   const i = js.indexOf("const locateActiveTab");
   const seg = js.slice(i, i + 6000);
   if (!seg.includes('scrollIntoView({ block: "center" })')) throw new Error("定位应滚动到中心");
@@ -8651,7 +8660,7 @@ step("那么", "定位命中后祖链展开目标行滚动到中心", () => {
 });
 
 step("那么", "目标行同时携带 selected 与 locate-highlight", () => {
-  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/locate.js"), "utf8");
   const i = js.indexOf("const locateActiveTab");
   const seg = js.slice(i, i + 6000);
   if (!seg.includes("locate-highlight")) throw new Error("定位目标行应携带 locate-highlight class");
@@ -8659,7 +8668,7 @@ step("那么", "目标行同时携带 selected 与 locate-highlight", () => {
 });
 
 step("那么", "高亮在约 2 秒后自动清除", () => {
-  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/locate.js"), "utf8");
   const i = js.indexOf("const locateActiveTab");
   const seg = js.slice(i, i + 6000);
   if (!seg.includes("setTimeout") || !seg.includes("locate-highlight"))
@@ -8682,7 +8691,7 @@ step("假如", "定位未命中目标或激活的是插件自身页", () => {
 });
 
 step("那么", "不添加 locate-highlight", () => {
-  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/locate.js"), "utf8");
   const i = js.indexOf("const locateActiveTab");
   const seg = js.slice(i, i + 6000);
   // 命中分支：flashLocateHighlight(viewBody, el) 调用先于命中 toast；
@@ -9098,7 +9107,7 @@ step("那么", "prefers-reduced-motion 下关闭呼吸动画保留静态高亮",
 });
 
 step("假如", "flashLocateHighlight 被调用", () => {
-  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/locate.js"), "utf8");
   const i = js.indexOf("const flashLocateHighlight");
   if (i < 0) throw new Error("缺 flashLocateHighlight");
   ctx.hlSlice = js.slice(i, i + 700);
@@ -9170,7 +9179,7 @@ step("假如", "openOnly 或搜索过滤后原选中叶子不可见", () => {
 });
 
 step("那么", "选中态落到首个可见叶子或清空", () => {
-  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/locate.js"), "utf8");
   if (!js.includes("realignSelectionToView")) throw new Error("缺选中态重对齐入口");
   const i = js.indexOf("const realignSelectionToView");
   const seg = js.slice(i, i + 600);
@@ -9178,7 +9187,7 @@ step("那么", "选中态落到首个可见叶子或清空", () => {
 });
 
 step("那么", "不保留被隐藏叶子的选中态", () => {
-  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/locate.js"), "utf8");
   const i = js.indexOf("const realignSelectionToView");
   const seg = js.slice(i, i + 600);
   if (!seg.includes("visibleIds.has(cur)")) throw new Error("应检测选中叶子是否被隐藏");
@@ -9190,12 +9199,12 @@ step("假如", "定位命中标签被搜索或 openOnly 过滤隐藏", () => {
 });
 
 step("那么", "以 toast 提示目标被当前过滤视图隐藏", () => {
-  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/locate.js"), "utf8");
   if (!js.includes("目标被当前过滤视图隐藏")) throw new Error("定位被过滤隐藏提示缺失");
 });
 
 step("那么", "不加定位高亮不静默失败", () => {
-  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  const js = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/locate.js"), "utf8");
   const fn = js.indexOf("const locateActiveTab");
   const seg = js.slice(fn, fn + 6000);
   const toastI = seg.indexOf("目标被当前过滤视图隐藏");
@@ -10538,7 +10547,7 @@ step("那么", "PiP 模式无候选并给出仅工具页原因", () => {
 });
 
 step("假如", "定位源码已加载", () => {
-  ctx.pipLocateShell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+  ctx.pipLocateShell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/locate.js"), "utf8");
 });
 
 step("那么", "PiP 宿主按 isPip 关闭 active 优先", () => {
@@ -11099,6 +11108,9 @@ step("那么", "模型不因工具页改变叶子顺序", () => {
 const shellSrc = () => fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
 // R6-PR2：拖拽域实现（D1~D5 事务/批量落点/回滚）出仓 shell/drag.js，锚点标识符逐字保留
 const dragSrc = () => fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/drag.js"), "utf8");
+// R6-PR3：视图派生域（A3~A11）出仓 shell/tree.js、定位域（E6）出仓 shell/locate.js，锚点标识符逐字保留
+const treeSrc = () => fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/tree.js"), "utf8");
+const locateSrc = () => fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/locate.js"), "utf8");
 const segFrom = (src, needle, len) => {
   const i = src.indexOf(needle);
   return i < 0 ? "" : src.slice(i, i + len);
@@ -11106,24 +11118,25 @@ const segFrom = (src, needle, len) => {
 
 step("假如", "外壳源码已加载", () => {
   ctx.shell = shellSrc();
+  ctx.tree = treeSrc();
 });
 
 step("那么", "刷新统一走 refreshAllHostViews", () => {
-  if (!ctx.shell.includes("const refreshAllHostViews = async () =>"))
+  if (!ctx.tree.includes("const refreshAllHostViews = async () =>"))
     throw new Error("缺统一刷新入口 refreshAllHostViews");
-  if (!ctx.shell.includes("const refreshOpen = refreshAllHostViews"))
+  if (!ctx.tree.includes("const refreshOpen = refreshAllHostViews"))
     throw new Error("refreshOpen 应指向统一入口，避免第二套刷新实现");
 });
 
 step("那么", "统一入口同时刷打开态与渲染", () => {
-  const seg = segFrom(ctx.shell, "const refreshAllHostViews = async () =>", 260);
+  const seg = segFrom(ctx.tree, "const refreshAllHostViews = async () =>", 260);
   if (!seg.includes("applyOpenState()")) throw new Error("统一入口应刷打开态派生态");
   if (!seg.includes("render()")) throw new Error("统一入口应重渲染树");
   if (!seg.includes("pipRefresh()")) throw new Error("统一入口应同步同源 PiP 视图");
 });
 
 step("那么", "广播使用 tabharbor refresh 消息", () => {
-  const seg = segFrom(ctx.shell, "const broadcastRefresh", 400);
+  const seg = segFrom(ctx.tree, "const broadcastRefresh", 400);
   if (!seg.includes("tabharbor:refresh")) throw new Error("广播消息类型应为 tabharbor:refresh");
   if (!seg.includes("runtime?.sendMessage")) throw new Error("广播应走 runtime.sendMessage");
 });
@@ -11131,14 +11144,14 @@ step("那么", "广播使用 tabharbor refresh 消息", () => {
 step("那么", "收到广播后走去抖刷新入口", () => {
   const seg = segFrom(ctx.shell, 'msg.type === "tabharbor:refresh"', 160);
   if (!seg.includes("scheduleRefresh()")) throw new Error("收到广播应走去抖刷新入口");
-  const deb = segFrom(ctx.shell, "const scheduleRefresh = () =>", 260);
+  const deb = segFrom(ctx.tree, "const scheduleRefresh = () =>", 260);
   if (!deb.includes("clearTimeout(refreshTimer)"))
     throw new Error("去抖入口应先清定时器（避免双刷）");
   if (!deb.includes("refreshOpen()")) throw new Error("去抖入口最终应调用统一刷新");
 });
 
 step("那么", "本地刷新不反向广播", () => {
-  const seg = segFrom(ctx.shell, "const refreshAllHostViews = async () =>", 260);
+  const seg = segFrom(ctx.tree, "const refreshAllHostViews = async () =>", 260);
   if (seg.includes("broadcastRefresh")) {
     throw new Error("本地刷新不得反向广播，否则多宿主互相触发形成刷新环");
   }
@@ -11180,7 +11193,7 @@ step("那么", "手动刷新后广播其它宿主", () => {
 });
 
 step("那么", "打开态派生只读浏览器标签快照", () => {
-  const seg = segFrom(ctx.shell, "async function deriveOpenState", 1200);
+  const seg = segFrom(ctx.tree, "async function deriveOpenState", 1200);
   if (!seg.includes("perfTabsQuery(")) throw new Error("打开态应由浏览器标签查询派生");
   if (!seg.includes("computeOpenIds(")) throw new Error("打开态应复用 align.computeOpenIds");
 });
@@ -11309,7 +11322,7 @@ step("那么", "反查该 tabId 返回该叶子", () => {
 });
 
 step("那么", "定位反查复用共享反查函数", () => {
-  const src = ctx.shell || shellSrc();
+  const src = locateSrc();
   const seg = segFrom(src, "const locateActiveTab", 3000);
   if (!seg.includes("locateOp.pickLocateLeaf(")) throw new Error("定位反查应复用共享函数");
   if (seg.includes("m.tabs.find((t) => t.tabId === activeId)"))
