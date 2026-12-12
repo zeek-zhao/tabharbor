@@ -11,19 +11,12 @@ import { WIN_EXTRA_HTML } from "../assets/win-extra.template.js";
 import * as homepage from "../core/homepage.js";
 import * as io from "../core/import-export.js";
 import * as tabsOp from "../core/tabs-op.js";
-import * as locateOp from "../core/locate.js";
 import * as newtabOp from "../core/newtab.js";
 import * as keymap from "../core/keymap.js";
-import { perfCounters, markPerf, measurePerf, visibleBatches } from "../core/perf.js";
+import { perfCounters, markPerf } from "../core/perf.js";
 import * as editOp from "../core/edit-op.js";
 import * as trashOp from "../core/trash-op.js";
-import {
-  bootAlign,
-  pairWindows,
-  computeOpenIds,
-  realignIfEmpty,
-  syncBrowserSnapshot,
-} from "../core/align.js";
+import { bootAlign, syncBrowserSnapshot } from "../core/align.js";
 import {
   findNode,
   addTab,
@@ -41,8 +34,11 @@ import * as ghProxy from "../core/gh-proxy.js";
 import { createGhProxyPanel } from "./gh-proxy-panel.js";
 // R6-PR2（2026-12-12）：shell/* 模块化第一批（方案书 r6-plan §1.3 依赖单向：
 // shell/* 只 import 本 context 与 core/*，模块间禁止互 import；共享态经 shellCtx 注入）
-import { createShellContext } from "./shell/context.js";
+import { createShellContext, extendShellContext } from "./shell/context.js";
 import { createDragController } from "./shell/drag.js";
+// R6-PR3：视图派生域（tree）与定位域（locate）出仓（方案书 §1.3 A3~A11 / E6）
+import { createTreeOps } from "./shell/tree.js";
+import { createLocate } from "./shell/locate.js";
 import { bindWidthBuckets, bindWindowResize } from "./shell/windows.js";
 
 // FR-045/054：主题解析——仅接受 light，其余（含缺省）一律深色
@@ -192,54 +188,8 @@ const perfTabsQuery = (...args) => {
 // D17（定稿）：图标表只按 tabId 精确索引（`id:${tabId}`），叶子渲染时按 tabId 取，无 URL 兜底
 // （同一链接多开会串图标）。图标是派生态、不入库；Chrome 不提供图标时回退通用兜底图标
 // .fav-generic（H1：不再用状态圆点，打开态由 .on/.off 表达）。
-async function deriveOpenState(m) {
-  const empty = { openIds: new Set(), favicons: new Map() };
-  try {
-    if (typeof chrome === "undefined" || !chrome.tabs?.query) return empty;
-    const tabs = await perfTabsQuery({});
-    // 合并审计 P0-3（2026-11-24）：拆分「存活集合」与「展示集合」。
-    // 打开态只信 tabId，与 URL 无关——Chrome 标签在导航提交前 url 为空、目标在 pendingUrl，
-    // 若先按 url 非空过滤会把存活 tabId 排除，导致「先亮后灰」误判（违背 D17 tabId-only）。
-    // liveTabs：所有 tabId 非空的标签，用于 computeOpenIds，不按 url/pendingUrl 过滤。
-    const liveTabs = tabs.filter((t) => t != null && t.id != null);
-    const openIds = computeOpenIds(
-      m,
-      liveTabs.map((t) => ({ id: t.id }))
-    );
-    const favicons = new Map();
-    for (const t of liveTabs) {
-      // 展示 URL 优先 t.url，为空回退 t.pendingUrl；仅用于决定「是否值得取图标」，
-      // 不用于点亮叶子（pendingUrl 不参与任何绑定/点亮）。favicon 缺失走通用兜底图标。
-      const shownUrl = String(t.url || t.pendingUrl || "");
-      if (!shownUrl.trim()) continue;
-      if (t.favIconUrl) favicons.set(`id:${t.id}`, t.favIconUrl);
-    }
-    return { openIds, favicons };
-  } catch {
-    return empty;
-  }
-}
-
-// 浏览器当前打开的页面（D11：全部类型）→ bootAlign/realignIfEmpty 入参 [{id,title,url}]
-async function queryOpenTabs() {
-  if (typeof chrome === "undefined" || !chrome.tabs?.query) return [];
-  const tabs = await perfTabsQuery({});
-  // 2026-11-25 审计 P0-2：不再因 url 为空丢弃有 tabId 的标签（导航提交前地址在 pendingUrl）。
-  // 快照元数据统一携带 pendingUrl/index/active/windowId；绑定仍只按 tabId。
-  return tabs
-    .filter((t) => t.id != null && String(t.url || t.pendingUrl || "").trim().length > 0)
-    .map((t) => ({
-      id: t.id,
-      title: t.title || t.url || t.pendingUrl || "",
-      url: t.url,
-      pendingUrl: t.pendingUrl,
-      index: t.index,
-      active: !!t.active,
-      windowId: t.windowId,
-      // P0-2（2026-12-04）：新标签的来源标签——补入时用它定位父容器（可能是嵌套组）。
-      openerTabId: t.openerTabId,
-    }));
-}
+// R6-PR3（2026-12-12）：deriveOpenState / queryOpenTabs 出仓至 shell/tree.js
+// （bootShell 装配处 createTreeOps 解构，调用点零改动）。
 
 // F2（m11442）：真实浏览器窗口 → [{ id, focused, tabs }]；无 windows API 时返回 null
 // （退回旧 bootAlign 单窗口语义，测试环境/无权限时不至于整页不可用）。
@@ -411,283 +361,132 @@ export async function bootShell(root) {
     selectedId: null,
     searchQ: "",
   };
-  const applyOpenState = async () => {
-    const st = await deriveOpenState(m);
-    openIds = st.openIds;
-    favicons = st.favicons;
-    pipState.openIds = new Set(openIds);
-    pipState.favicons = favicons;
-  };
-  // A2（2026-11-29 复核 P1）：增量刷新内容指纹。
-  // 只比对 DOM data-id 集合会漏掉「id 不变、标题/URL/父级/tabId/备注变了」的情况，
-  // 造成 DOM 残留旧文案/旧归属。指纹刻意不含 open/collapsed/selectedId 等派生态——
-  // 打开态与选中态由 applyOpenState + class 切换刷新，不应触发 DOM 重建。
-  let lastFingerprints = new Map(); // id -> { sig, parentId }
-  const nodeSignature = (n) =>
-    [n.kind, n.parentId || "", n.title || "", n.url || "", n.tabId ?? "", n.note || ""].join(
-      "\u0001"
-    );
-  const buildFingerprints = (model) => {
-    const map = new Map();
-    const nodes = [...(model.windows || []), ...(model.groups || []), ...(model.tabs || [])];
-    for (const n of nodes) map.set(n.id, { sig: nodeSignature(n), parentId: n.parentId || null });
-    return map;
-  };
-  // 局部重建用的深度：子树深度 = 祖先 .node 个数（窗口 0 → 其子 1）。
-  const childrenDepth = (el, hostBody) => {
-    let depth = 0;
-    let cur = el.parentElement;
-    while (cur && cur !== hostBody) {
-      if (cur.classList?.contains("node")) depth++;
-      cur = cur.parentElement;
-    }
-    return depth;
-  };
-  // ===== 2026-12-01 大子树分块展开（方案 A，docs/2026-12-01_EXPAND_PERF_PLAN.md）=====
-  // 子树叶子数超过阈值时，展开首帧只写目标直属层（展开子分组的子树为空占位），
-  // 深层后代按 rAF 分块填充；完成契约 = 目标子树叶子全部出现在 DOM（基准/E2E 按叶子数等待）。
-  // 取消契约 = children.dataset.foldGen 代号失配或元素断连（再次折叠/整树重渲染）即中止在途写入。
-  // 拖拽悬停展开保持同步整写（拖拽需要即时完整落点），不走分块。
-  let foldChunkSeq = 0;
-  const EXPAND_CHUNK_THRESHOLD = 300;
-  const EXPAND_CHUNK_LEAVES = 150;
-  const startChunkedExpand = (hostBody, children, viewModel, nodeId, opts, depth) => {
-    const gen = ++foldChunkSeq;
-    children.dataset.foldGen = String(gen);
-    // 目标容器校验代号；子分组容器只校验连接性——它们是目标后代，
-    // 目标代号失配清空时自然断连，同样满足取消契约。
-    const alive = (el) => !!el && el.isConnected && el.dataset.foldGen === String(gen);
-    const resolveChildren = (parentId) =>
-      parentId === nodeId
-        ? children
-        : hostBody
-            .querySelector(`.node[data-id="${parentId}"]`)
-            ?.querySelector(":scope > .node-children");
-    // 队列项：{parentId, depth, tabsStart, groupsQueued}。
-    // 首处理：浅层整写（分组容器 + 前 150 标签）并入队展开子分组；之后每次追加 ≤150 标签。
-    const queue = [{ parentId: nodeId, depth, tabsStart: 0, groupsQueued: false }];
-    const processItem = (item) => {
-      const el = resolveChildren(item.parentId);
-      if (!el || !el.isConnected) return false;
-      if (item.parentId === nodeId && !alive(el)) return false;
-      const tabs = opts.index.tabsByParent.get(item.parentId) || [];
-      if (!item.groupsQueued) {
-        item.groupsQueued = true;
-        measurePerf("renders", () => {
-          el.innerHTML = renderChildrenLevel(
-            viewModel,
-            item.parentId,
-            opts,
-            item.depth,
-            EXPAND_CHUNK_LEAVES
-          );
-        });
-        for (const g of opts.index.groupsByParent.get(item.parentId) || []) {
-          if (!(opts.collapsed && opts.collapsed.has(g.id))) {
-            queue.push({
-              parentId: g.id,
-              depth: item.depth + 1,
-              tabsStart: 0,
-              groupsQueued: false,
-            });
-          }
-        }
-        item.tabsStart = Math.min(tabs.length, EXPAND_CHUNK_LEAVES);
-      } else {
-        const end = Math.min(tabs.length, item.tabsStart + EXPAND_CHUNK_LEAVES);
-        measurePerf("renders", () => {
-          el.insertAdjacentHTML(
-            "beforeend",
-            renderTabsSlice(viewModel, item.parentId, opts, item.tabsStart, end)
-          );
-        });
-        item.tabsStart = end;
-      }
-      if (item.tabsStart < tabs.length) queue.push(item);
-      return true;
-    };
-    const pump = () => {
-      if (!alive(children)) return;
-      const item = queue.shift();
-      if (!item) {
-        if (hostBody === body) perfCounters.domNodes = body.querySelectorAll("*").length;
-        return;
-      }
-      if (!processItem(item)) return;
-      requestAnimationFrame(pump);
-    };
-    requestAnimationFrame(pump);
-  };
-  const updateCollapsedNode = (
-    hostBody,
-    nodeId,
-    view,
-    viewOpenIds = openIds,
-    viewFavicons = favicons
-  ) => {
-    const nodeEl = hostBody?.querySelector(`.node[data-id="${nodeId}"]`);
-    const children = nodeEl?.querySelector(":scope > .node-children");
-    if (!nodeEl || !children) return false;
-    const isCollapsed = view.collapsed.has(nodeId);
-    nodeEl.classList.toggle("collapsed", isCollapsed);
-    if (isCollapsed) {
-      // 代号变化使任何在途分块写入立即失效（取消契约）。
-      children.dataset.foldGen = String(++foldChunkSeq);
-      measurePerf("renders", () => {
-        children.innerHTML = "";
-      });
-    } else {
-      // D4（2026-12-01 固化任务）：局部展开与整树同源——先「只看已打开」再搜索。
-      // P0-1（2026-12-02 审计）：组合入口统一为 visibleModel（搜索先于 openOnly）。
-      // 过滤集合用宿主自身打开态（viewOpenIds 默认共享 openIds），与整树过滤口径一致。
-      const viewModel = editOp.visibleModel(m, {
-        searchQ: view.searchQ,
-        openIds: viewOpenIds,
-        openOnly: !!(settings && settings.openOnly),
-      });
-      const index = buildRenderIndex(viewModel);
-      const opts = {
-        openIds: viewOpenIds,
-        favicons: viewFavicons,
-        linkShow: !!settings.linkShow,
-        selectedId: view.selectedId,
-        collapsed: view.collapsed,
-        index,
-        openCounts: buildOpenCounts(index, viewOpenIds),
-        favoriteUrls: favoriteUrls(),
-      };
-      const depth = childrenDepth(children, hostBody);
-      if (subtreeLeafCount(index, nodeId) <= EXPAND_CHUNK_THRESHOLD) {
-        measurePerf("renders", () => {
-          children.innerHTML = renderChildrenInner(viewModel, nodeId, opts, depth);
-        });
-      } else {
-        startChunkedExpand(hostBody, children, viewModel, nodeId, opts, depth);
-      }
-    }
-    if (hostBody === body) perfCounters.domNodes = body.querySelectorAll("*").length;
-    return true;
-  };
-  // TH-PLAN-2026-12-01-03 P0-2（D2）：星标收藏集合——主页常用网址规范化 URL（trim 后精确比对）。
-  const favoriteUrls = () =>
-    new Set(
-      ((settings.homepage && settings.homepage.sites) || []).map((s) =>
-        String((s && s.url) || "").trim()
-      )
-    );
-  const render = async () => {
-    // D4（2026-12-01 固化任务）：「只看已打开」过滤视图。搜索遵循过滤后视图：先过滤再匹配。
-    // P0-1（2026-12-02 审计）：组合入口统一 visibleModel（先搜索后 openOnly）。
-    let view = editOp.visibleModel(m, {
-      searchQ,
-      openIds,
-      openOnly: !!(settings && settings.openOnly),
-    });
-    // 2026-11-28 浏览器实测任务：父级索引 O(n) 预构建 + 渲染计数/耗时/DOM 节点数。
-    const index = buildRenderIndex(view);
-    measurePerf("renders", () => {
-      body.innerHTML = view.windows.length
-        ? renderTree(view, {
-            openIds,
-            favicons,
-            linkShow: !!settings.linkShow,
-            selectedId,
-            collapsed,
-            index,
-            favoriteUrls: favoriteUrls(),
-          })
-        : renderEmpty(settings.openOnly ? "open-only" : "");
-    });
-    perfCounters.domNodes = body.querySelectorAll("*").length;
-    if (perfCounters.domNodes > 500) visibleBatches(perfCounters.domNodes, 500);
-    // A2：整树渲染后记录内容指纹基线，供 storage 变更时的增量判断使用。
-    lastFingerprints = buildFingerprints(view);
-    ensureDropzone();
-    const stats = root.querySelector("#stats");
-    if (stats) stats.innerHTML = renderStats(view, openIds);
-    body.classList.toggle("show-link", !!settings.linkShow);
-    updateTrashBadge();
-  };
-  // C6（2026-12-02 复核）：主宿主也暴露统一 render 钩子，供共享动作分发/键鼠动作复用。
-  mainHost.render = render;
-  const updateTrashBadge = () => {
-    const badge = root.querySelector("#trashBadge");
-    if (!badge) return;
-    const n = (m.trash || []).length;
-    badge.style.display = n ? "inline-block" : "none";
-    badge.textContent = String(n);
-  };
+  // ---- #31 拖拽（FR-025~032）：标题辅助（拖拽域实现已出仓 shell/drag.js，见下方 dragCtl）。
+  // R6-PR3：声明上移至共享上下文装配处之前——createShellContext 对稳定引用按值登记，
+  // 必须先于 ctx 对象字面量初始化（否则 TDZ：Cannot access 'titleOf' before initialization，
+  // 该错误仅在真实 Chromium 模块引导出现，BDD 不执行 bootShell 因此不拦截）。
+  const titleOf = (id) => findNode(m, id)?.title || "";
+
+  // ---- R6-PR3（2026-12-12）：视图派生域（A3~A11）与定位域（E6）出仓至 shell/tree.js、
+  // shell/locate.js。共享上下文注册表在此提前创建（原位于拖拽装配处）：
+  // 可重绑定（let）一律 getter 活引用；需要整体换绑的键（openIds/favicons/selectedId）
+  // 与设置换绑键（settings）补 setter；稳定引用以值登记。drag/locate/后续 events 域
+  // 全部经本注册表注入（方案书 §1.3：shell/* 只 import shell/context 与 core/*）。
+  const shellCtx = createShellContext({
+    root,
+    body,
+    allHosts,
+    toast,
+    say,
+    titleOf,
+    // mainHost 在 PiP 宿主创建时整体重赋值（见下方 mainHost = {…}），getter 活读防陈旧 null
+    get mainHost() {
+      return mainHost;
+    },
+    renderChildrenInner,
+    buildRenderIndex,
+    buildOpenCounts,
+    renderTree,
+    renderEmpty,
+    renderStats,
+    subtreeLeafCount,
+    renderChildrenLevel,
+    renderTabsSlice,
+    perfTabsQuery,
+    requestSwResync,
+    queryRealWindows,
+    ensureDropzone,
+    pipState,
+    get m() {
+      return m;
+    },
+    get settings() {
+      return settings;
+    },
+    set settings(value) {
+      settings = value;
+    },
+    get openIds() {
+      return openIds;
+    },
+    set openIds(value) {
+      openIds = value;
+    },
+    get favicons() {
+      return favicons;
+    },
+    set favicons(value) {
+      favicons = value;
+    },
+    get collapsed() {
+      return collapsed;
+    },
+    get selectedId() {
+      return selectedId;
+    },
+    set selectedId(value) {
+      selectedId = value;
+    },
+    get searchQ() {
+      return searchQ;
+    },
+    // pipRefresh 是下方 let（PiP 控制器创建后注入 render）；getter 调用时刻活读，
+    // 引导期首刷时为空操作（原口径：O5 持有者规避 TDZ）。
+    get pipRefresh() {
+      return pipRefresh;
+    },
+  });
+  // 视图派生域（tree.js）：A4~A10 + 顶层 deriveOpenState/queryOpenTabs。解构保留全部
+  // 原名字面量，shell.js 既有调用点/断言锚零改动；产物经 extendShellContext 回登记，
+  // 供 locate/drag/后续 events 域消费。
+  const treeOps = createTreeOps(shellCtx);
+  const {
+    deriveOpenState,
+    queryOpenTabs,
+    applyOpenState,
+    nodeSignature,
+    buildFingerprints,
+    childrenDepth,
+    startChunkedExpand,
+    updateCollapsedNode,
+    favoriteUrls,
+    render,
+    updateTrashBadge,
+    refreshAllHostViews,
+    refreshOpen,
+    broadcastRefresh,
+    scheduleRefresh,
+    removeToTrash,
+    reloadModelFromStore,
+  } = treeOps;
+  extendShellContext(shellCtx, {
+    refreshOpen,
+    render,
+    applyOpenState,
+    deriveOpenState,
+    queryOpenTabs,
+    buildFingerprints,
+    startChunkedExpand,
+    updateCollapsedNode,
+    favoriteUrls,
+    updateTrashBadge,
+    removeToTrash,
+    reloadModelFromStore,
+    scheduleRefresh,
+    broadcastRefresh,
+  });
+  // 定位域（locate.js）：E6 三函数。主宿主调用点（runToolAction / renderView）经解构原样。
+  const locateOps = createLocate(shellCtx);
+  const { locateActiveTab, realignSelectionToView, flashLocateHighlight } = locateOps;
+  extendShellContext(shellCtx, {
+    locateActiveTab,
+    realignSelectionToView,
+    flashLocateHighlight,
+  });
   // O5：视图同步钩子——PiP 控制器创建后注入其 render；PiP 未打开时为空操作。
   // 用持有者避免 refreshOpen（引导期即调用）引用尚在 TDZ 的 pipCtl。
   let pipRefresh = () => {};
-  // 唯一刷新入口：派生态 + 主宿主 + 同源 PiP 一起刷（P0-2：三端同步不得只刷当前 DOM）。
-  const refreshAllHostViews = async () => {
-    await applyOpenState();
-    await render();
-    pipRefresh();
-  };
-  const refreshOpen = refreshAllHostViews;
-  // P0-2（2026-12-04）：三端同步——同一扩展的侧边栏 / 独立窗 / 主页是不同 document，
-  // 各自持有一份模型副本。模型落盘后靠 chrome.storage.onChanged 同步；打开态这类
-  // 「不落盘的派生态」则需要显式广播，避免各宿主各刷各的、彼此看到旧状态。
-  // 同一 document 内的置顶小窗由 pipRefresh 同步（同源共享模型），不走消息，天然不双刷。
-  const broadcastRefresh = (reason) => {
-    try {
-      chrome?.runtime?.sendMessage?.({ type: "tabharbor:refresh", reason: reason || "" });
-    } catch {
-      // 无 runtime（测试环境）时忽略
-    }
-  };
-  // 统一刷新入口（80ms 去抖）：本地刷新与远端广播合并成一次，禁止双刷。
-  let refreshTimer = 0;
-  const scheduleRefresh = () => {
-    if (refreshTimer) clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(() => {
-      refreshTimer = 0;
-      void refreshOpen();
-    }, 80);
-  };
-  // R5（m10454）：删除到回收站后的统一收尾——若模型被删空且浏览器仍有
-  // 未关闭网页，重新读取当天浏览器状态重建「当前浏览器窗口」展示。
-  const removeToTrash = async (id, msg) => {
-    // 2026-11-24 回收站口径定稿：删除入回收站 = 模型节点移出 + 同步关闭对应真实网页。
-    //   容器（窗口/分组）：closeNode 关闭子树内全部存活网页（逐叶按 tabId，失败跳过该叶）。
-    //   叶子：tabId 仍存活时先 closeLeaf 关闭；标签已不存在视为无需关闭，照常入站。
-    //   关闭调用抛错：不入回收站（避免模型与浏览器状态不一致），给出可读失败提示。
-    const node = findNode(m, id);
-    if (!node) return;
-    const isContainer = node.kind !== "tab";
-    const hadBoundTab = !isContainer && node.tabId != null;
-    let closed = 0;
-    try {
-      if (isContainer) {
-        closed = await tabsOp.closeNode(chrome, m, id);
-      } else if (hadBoundTab) {
-        closed = await tabsOp.closeLeaf(chrome, m, id);
-      }
-    } catch (err) {
-      say(
-        "删除失败：关闭网页出错（" +
-          (err && err.message ? err.message : err) +
-          "），节点未移入回收站"
-      );
-      return;
-    }
-    const entry = trashOp.trashNode(m, id, new Date().toLocaleString("zh-CN"));
-    if (!entry) return;
-    try {
-      if (realignIfEmpty(m, await queryOpenTabs())) {
-        msg = `${msg}；已重新读取浏览器打开状态`;
-      }
-    } catch {
-      // 无浏览器 API（测试环境）时跳过重读
-    }
-    await store.saveModel(m);
-    await refreshOpen();
-    if (closed) msg = `${msg}；已同步关闭 ${closed} 个网页`;
-    else if (hadBoundTab) msg = `${msg}；对应网页已不存在，未重复关闭`;
-    toast(msg);
-  };
+  // C6（2026-12-02 复核）：主宿主也暴露统一 render 钩子，供共享动作分发/键鼠动作复用。
   await applyOpenState();
 
   // M1-1 启动归类（FR-024/027）：把浏览器已打开标签对齐到「当前浏览器窗口」（多退少补）。
@@ -697,15 +496,8 @@ export async function bootShell(root) {
   // P2（2026-12-04 复核）：启动同步交给 SW 写盘，UI 只重读结果。
   // 降级路径（无 runtime 消息通道：测试环境/极旧内核）才由 UI 自己同步，且**不**做顺序对齐、
   // 不落盘——顺序对齐的唯一写者始终是 SW，避免双写竞态。
-  const reloadModelFromStore = async () => {
-    const next = await store.loadAll();
-    m.windows = next.windows;
-    m.groups = next.groups;
-    m.tabs = next.tabs;
-    m.trash = next.trash;
-    if (next.settings) settings = next.settings;
-    return next;
-  };
+  // R6-PR3（2026-12-12）：reloadModelFromStore 出仓至 shell/tree.js
+  // （上方装配处解构，下方启动编排调用点零改动）。
   try {
     const realWindows = await queryRealWindows();
     const snap = () => JSON.stringify([m.windows, m.groups, m.tabs]);
@@ -1269,47 +1061,13 @@ export async function bootShell(root) {
     return dirty;
   };
 
-  // ---- #31 拖拽（FR-025~032）：标题辅助（拖拽域实现已出仓 shell/drag.js，见下方 dragCtl）----
-  const titleOf = (id) => findNode(m, id)?.title || "";
+  // ---- #31 拖拽（FR-025~032）：标题辅助 titleOf 已随 R6-PR3 上移至共享上下文装配处
+  // （createShellContext 之前）——按值登记要求先于 ctx 字面量初始化。
 
-  // ---- R6-PR2（2026-12-12）：shell/* 模块化第一批——共享上下文注册表 + 拖拽域出仓 ----
-  // 方案书 r6-plan §1.3：shell/* 只 import shell/context 与 core/*，共享态经注册表注入；
-  // 可重绑定（let）的 m/settings/openIds/favicons/collapsed/selectedId/searchQ 一律以
-  // getter 登记（活引用，导入恢复/设置保存会整体换绑），消费方在使用时刻读取，
-  // 禁止解构快照；稳定引用（root/body/toast/refreshOpen/render* 等）直接以值登记。
-  const shellCtx = createShellContext({
-    root,
-    body,
-    allHosts,
-    toast,
-    say,
-    titleOf,
-    refreshOpen,
-    renderChildrenInner,
-    buildRenderIndex,
-    buildOpenCounts,
-    get m() {
-      return m;
-    },
-    get settings() {
-      return settings;
-    },
-    get openIds() {
-      return openIds;
-    },
-    get favicons() {
-      return favicons;
-    },
-    get collapsed() {
-      return collapsed;
-    },
-    get selectedId() {
-      return selectedId;
-    },
-    get searchQ() {
-      return searchQ;
-    },
-  });
+  // R6-PR2 批次说明：shell/* 共享上下文注册表（createShellContext）于 R6-PR3 起
+  // 上移至视图派生域装配处（拖拽域之前）——tree/locate 域同样经它注入；
+  // 可重绑定键一律 getter 活引用 + 需要整体换绑的键补 setter（openIds/favicons/
+  // selectedId/settings），稳定引用以值登记。拖拽域装配（下方）不变。
   // 拖拽域控制器（D1~D5：dragKindOf / resolveDrop / 拖拽事务 / 悬停展开 / bindTreeDrag
   // 统一委托）。主宿主与 PiP 宿主各调用一次 bindTreeDrag（PR-1 统一语义，pin 固化）；
   // 悬停展开（D4）仅经 ctx 注入主宿主，PiP 不传即无（原口径）。
@@ -1826,165 +1584,9 @@ export async function bootShell(root) {
   // ---- #30 工具栏：定位 / 展收全部 / 搜索 ----
   // U1（2026-11-24 UI 审计）：已移除顶部全局「新建分组」按钮（三处 quickbar 同步删除），
   // 新建分组入口保留在窗口/分组行内「添加分组」加号与右键菜单。
-  // 合并审计 P1-1 / 任务三：TabHarbor 自身工具页判定已下沉到 core/locate.js
-  // （isOwnToolPage / chooseLocateTarget），按页面身份排除，不在此重复一份正则。
-  // 定位当前激活标签——主页面与 PiP 共用同一套逻辑（G3：tabId-only，禁止 URL/标题兜底）。
-  // host 缺省为主页面；isPip 宿主使用自己的 view/body/渲染，结果通过 toast 广播到两端。
-  // 2026-12-02 复核（2.3）：候选选择下沉到 core/locate.chooseLocateTarget（纯函数，BDD 直测）。
-  // 旧实现只查 active，active 全是自身工具页时直接放弃；现改为按 lastAccessed 降级到最近真实网页。
-  const locateActiveTab = async (host = mainHost) => {
-    // P0-1（2026-12-01 固化任务）：跨窗口查询激活标签。独立窗/PiP 自身也是浏览器窗口，
-    // 旧 { active:true, currentWindow:true } 会命中插件自身页导致无法定位普通网页；
-    // 改为全量 active 查询 + 自身工具页（页面身份）排除 + 聚焦普通窗口优先。
-    let actives = [];
-    try {
-      if (typeof chrome?.tabs?.query === "function") {
-        actives = (await perfTabsQuery({ active: true })) || [];
-      }
-    } catch {
-      actives = [];
-    }
-    let winsInfo = null;
-    try {
-      if (typeof chrome?.windows?.getAll === "function") {
-        winsInfo = await chrome.windows.getAll({ populate: false });
-      }
-    } catch {
-      winsInfo = null;
-    }
-    // 2026-12-02 提示词：置顶小窗（Document PiP）会抢焦点，active 结果与用户「最近在看的
-    // 网页」无关，故 PiP 直接放弃 active，改为全量真实网页按 lastAccessed 倒序取最近一条；
-    // 侧边栏 / 独立窗仍走「active 优先，无真实页再降级」。
-    const pipMode = !!(host && host.isPip);
-    const activePick = locateOp.chooseLocateTarget({
-      actives,
-      allTabs: [],
-      windows: winsInfo,
-      preferActive: !pipMode,
-    });
-    let allTabs = [];
-    if (pipMode || !activePick.tab) {
-      if (typeof chrome?.tabs?.query === "function") {
-        try {
-          allTabs = (await perfTabsQuery({})) || [];
-        } catch {
-          allTabs = [];
-        }
-      }
-    }
-    const picked = locateOp.chooseLocateTarget({
-      actives,
-      allTabs,
-      windows: winsInfo,
-      preferActive: !pipMode,
-    });
-    const activeTab = picked.tab;
-    const activeId = activeTab && activeTab.id != null ? activeTab.id : null;
-    if (activeId == null) {
-      // P0-1：有打开页但全是插件自身页（独立窗/PiP 常态）→ 提示先打开要定位的网页，
-      // 不误报「内部页不在书签树」；连标签都没有时给出权限/无活动标签的可读原因。
-      if (picked.reason === "only-tool-pages") {
-        toast("当前打开的标签都是 TabHarbor 自身页，请先点击要定位的网页");
-      } else {
-        toast("无法获取当前激活标签（无浏览器权限或无活动标签）");
-      }
-      return;
-    }
-    // tabId-only 反查；未命中先同步真实窗口/标签快照（含未配对窗口配对）再二次反查。
-    // P0-1（2026-12-04 R1）：反查后二次校验页面身份——绑在自身工具页上的脏叶子不算命中。
-    let target = locateOp.pickLocateLeaf(m, activeId);
-    if (!target) {
-      try {
-        // P2（2026-12-04 复核）：未命中时请 SW 同步并落盘，UI 重读后再反查——
-        // UI 不再自己写模型，避免与 SW 的同步结果互相覆盖。
-        const sw = await requestSwResync();
-        if (sw) {
-          await reloadModelFromStore();
-          await applyOpenState();
-          target = locateOp.pickLocateLeaf(m, activeId);
-        } else {
-          const realWindows = await queryRealWindows();
-          const openTabs = await queryOpenTabs();
-          if (realWindows || openTabs.length) {
-            const snapshot = {
-              windows: realWindows || [],
-              tabs: openTabs.length ? openTabs : (realWindows || []).flatMap((w) => w.tabs || []),
-            };
-            syncBrowserSnapshot(m, snapshot);
-            await applyOpenState();
-            target = locateOp.pickLocateLeaf(m, activeId);
-          }
-        }
-      } catch {
-        // 无浏览器 API（测试环境）时跳过同步，继续下面的明确原因分支
-      }
-    }
-    if (!target) {
-      // P0-2（2026-11-25 审计）：区分待导航标签与确无代表叶子，避免误报「不在书签树中」。
-      const pending = String(activeTab.pendingUrl || "").trim();
-      if (pending) {
-        toast("当前标签仍在导航中（地址尚未提交），请稍后重试定位");
-      } else {
-        toast("当前激活标签未归入书签树，且同步浏览器快照后仍无法归属");
-      }
-      return;
-    }
-    // 命中后：按宿主写入选中态、展开祖链、渲染并滚动到可视区。
-    const viewCollapsed = host.view ? host.view.collapsed : collapsed;
-    const viewBody = host.view ? host.body : body;
-    host.view ? (host.view.selectedId = target.id) : (selectedId = target.id);
-    let cur = findNode(m, target.parentId);
-    while (cur) {
-      viewCollapsed.delete(cur.id);
-      cur = cur.parentId ? findNode(m, cur.parentId) : null;
-    }
-    if (host.view) {
-      if (host.render) await host.render();
-    } else {
-      await render();
-    }
-    const el = viewBody?.querySelector(`.leaf[data-id="${target.id}"]`);
-    if (!el) {
-      // P0-3（TH-PLAN-2026-12-02-02）：目标存在但被搜索/openOnly 过滤视图隐藏——
-      // 明确提示而非静默失败；不加定位高亮（无可见目标）。
-      toast("目标被当前过滤视图隐藏：清除搜索或关闭「只看已打开」后可定位显示");
-      return;
-    }
-    el.scrollIntoView({ block: "center" });
-    flashLocateHighlight(viewBody, el);
-    // 降级路径要说明「为什么不是当前激活页」，避免用户以为定位错位；
-    // PiP 走专属兜底（不依赖 active），文案也要说清依据。
-    toast(
-      picked.reason !== "recent-fallback"
-        ? "已定位当前激活标签"
-        : pipMode
-          ? "已定位最近访问的网页（置顶小窗不依赖当前激活页）"
-          : "已定位最近访问的网页（当前激活的是插件自身页）"
-    );
-  };
-  // P0-2（TH-PLAN-2026-12-02-02）：过滤视图变化后重对齐选中态——
-  // 原选中叶子被 openOnly/搜索隐藏时不保留幽灵选中，落到首个可见叶子或清空。
-  const realignSelectionToView = (view, host = mainHost) => {
-    const visibleIds = new Set((view.tabs || []).map((t) => t.id));
-    const cur = host.view.selectedId;
-    if (!cur || visibleIds.has(cur)) return;
-    // O2/C6（2026-12-02 复核）：按宿主写回，PiP 的选中态不再落回主宿主变量。
-    host.view.selectedId = view.tabs[0] ? view.tabs[0].id : null;
-  };
-  // P0-3（2026-12-02 审计）：定位强高亮——目标行 2 秒自动清除；
-  // 普通 selectLeaf 不走这里（普通单击不触发定位高亮）。
-  let locateHlTimer = 0;
-  const flashLocateHighlight = (scope, el) => {
-    if (!el) return;
-    scope
-      ?.querySelectorAll(".leaf.locate-highlight")
-      .forEach((n) => n.classList.remove("locate-highlight"));
-    el.classList.add("locate-highlight");
-    clearTimeout(locateHlTimer);
-    locateHlTimer = setTimeout(() => {
-      el.classList.remove("locate-highlight");
-    }, 2000);
-  };
+  // R6-PR3（2026-12-12）：定位域（E6）出仓至 shell/locate.js（上方装配处解构
+  // locateActiveTab / realignSelectionToView / flashLocateHighlight，调用点零改动）。
+  // C6（2026-12-02 复核）：定位 / 展开收起统一由 runToolAction 分发（下方快捷栏委托），
   // C6（2026-12-02 复核）：定位 / 展开收起统一由 runToolAction 分发（下方快捷栏委托），
   // 这里不再单独绑定，避免同一按钮双监听导致一次点击执行两遍。
   const searchInput = root.querySelector("#q");
@@ -3238,7 +2840,7 @@ export async function bootShell(root) {
             return;
           }
           const nextFp = buildFingerprints(m);
-          const prevFp = lastFingerprints;
+          const prevFp = treeOps.lastFingerprints;
           const sameIds =
             prevFp.size === nextFp.size && [...nextFp.keys()].every((id) => prevFp.has(id));
           if (!sameIds) {
@@ -3308,7 +2910,7 @@ export async function bootShell(root) {
           for (const { pid, el } of targets) {
             el.innerHTML = renderChildrenInner(m, pid, opts, childrenDepth(el));
           }
-          lastFingerprints = nextFp;
+          treeOps.lastFingerprints = nextFp;
           perfCounters.domNodes = body.querySelectorAll("*").length;
           updateTrashBadge();
           pipRefresh();

@@ -137,7 +137,7 @@
 那么 "src/core/import-export.js" 包含 "mergeAsImportedWindow"
 
 场景: R5 删空后重读浏览器打开状态
-那么 "src/ui/shell.js" 包含 "realignIfEmpty"
+那么 "src/ui/shell/tree.js" 包含 "realignIfEmpty"
 那么 "src/ui/shell.js" 包含 "removeToTrash"
 那么 "src/ui/shell.js" 包含 "queryOpenTabs"
 那么 "src/core/align.js" 包含 "realignIfEmpty"

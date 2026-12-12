@@ -115,3 +115,17 @@
 - **门禁证据**：BDD 655/655（654 + 1 新增场景）+ 行为快照一致；format:check 全绿；constraints 0 命中；compliance 0 命中；committer 唯一；真机 e2e 全过（含拖拽「散叶不回吸」「大子树分块展开」等统一委托路径）；perf-budget 28/28（clickP50 32.7ms / foldP50 29.6ms，基线机 ×1 档）。
 
 - **踩坑记录**：①bdd-runner 的「并且/但是」继承上一关键词（Gherkin 标准行为），自定义步骤须按继承后关键词（那么）注册，否则报「步骤未注册: [and] …」；②evidence/perf-visual-* 为 perf-budget 本地运行再生成产物，已还原不入本 PR。
+
+
+## L-010 · R6-PR3 locate+tree 出仓（2026-12-12，分支 refactor/r6-pr3，PR 待评审合并）
+
+- **改动范围**：方案书 docs/refactor/2026-12-12_r6-plan.md §1.3、§4 PR-3 行、§5 风险 4。`shell/locate.js`（200 行：locateActiveTab / realignSelectionToView / flashLocateHighlight，E6 区函数体逐字随迁）与 `shell/tree.js`（432 行：A4~A10 视图派生域 + 顶层 deriveOpenState/queryOpenTabs）出仓；shell.js 3280→3008。共享态经 createShellContext 注册表注入（PR-2 已建）：可重绑定 let 一律 getter 活引用——跨 await 入口逐次 `deps.*` 读取，无 await 间隙的同步函数入口 `const m = deps.m` 取一次快照（与原闭包逐次读绑定等价）；openIds/favicons/selectedId/settings 补 setter 支持整体换绑（导入恢复/打开态同步路径）。tree 产物（render/applyOpenState/refreshOpen/queryOpenTabs 等 14 键）经 extendShellContext 回登记，供 locate/drag 与后续 events 域消费。依赖单向：两模块仅 import core/*，互相不 import、不 import shell.js（locate 所需 tree 产物全部经 ctx 注入，模块行数全 ≤950）。
+
+- **pin 改写清单**（方案书 §3.2 预估 locate 19 + tree 7 = 26 条改路径，锚点断言体逐字不动只换数据源）：bdd.steps.mjs repoFile 路径改写 locate 18 处、tree 5 处；63 个 shell 场景 Before 增加 ctx.tree 注入；refreshAllHostViews / broadcastRefresh / scheduleRefresh / deriveOpenState / favoriteUrls / visibleModel / 星标聚合等切片与计数断言改读 ctx.tree（shell+tree 合并计数保持原阈值强度，如 favoriteUrls ≥4 = shell 2 + tree 2，无锚点丢失）；`msg.type === "tabharbor:refresh"` 相关断言保留 ctx.shell（监听器仍在 shell.js，events 域归 PR-4）；features/02_shell.feature realignIfEmpty 一条改指 src/ui/shell/tree.js（唯一真失败 pin；removeToTrash/queryOpenTabs 两条在 shell.js 保留解构名与调用点、锚定装配语义成立，经全量「包含/不包含」断言存在性扫描核实后未动）。6628 号 pin 既有 events 份额未动，本批仅迁 tree 相关份额。
+
+- **踩坑与修复（重要，影响 PR-4/5/6）**：
+  1. **TDZ/裸引用类错误 BDD 不拦截，e2e 才是 boot 运行时门禁**：bdd.steps.mjs 的 Before 钩子从不执行 shell.js bootShell（BDD = 源码 pin + core 单测），真实 Chromium 模块引导错误只有 e2e 暴露。本批出仓后 e2e 首屏超时，逐个暴露三处：① shell.js createShellContext 对象字面量按值读取 titleOf，而 `const titleOf` 声明在约 700 行之后（共享上下文从拖拽装配处上移至 tree 装配处所致）→ titleOf 声明上移至 ctx 装配前，原位留指路注释；② tree.js `mainHost.render = render` 裸引用 bootShell 闭包 let（出仓后不在模块作用域）→ 改 `deps.mainHost.render = render`（ctx 以 getter 登记 mainHost：PiP 宿主创建时整体重赋值，getter 活读同时防固化 null）；③ tree.js applyOpenState 裸读 openIds/favicons → 改 deps.* 活读（读 setter 换绑后的最新引用，与原闭包等价）。
+  2. pin 清单必须同时扫描 bdd.steps.mjs 与 features/*.feature（后者 1 条漏网致首轮 BDD 635/655）；一次性核查脚本对所有「包含/不包含」断言做存在性扫描时注意转义 needle 反解——`e.key === \"p\"` 因 sweep 正则转义 bug 报假 MISS，实际仍存 shell.js:2165，未造成锚点丢失。
+  3. 方案书 PR-3 行预估 diff −610/+615 ≈ 0；实测 tracked diff +188/−573、新文件 +632（tree 432 + locate 200），净 +247。超出预估的原因：deps 活读改写与装配/差异注释回填属预期搬迁开销，TDZ 防御与指路注释为真机调试产物；shell.js 单文件口径 −272 达成出仓目标。
+
+- **门禁证据**：BDD 655/655 + 行为快照一致；format:check 全绿；constraints 0 命中；compliance 0 命中；真机 e2e 全过（首屏渲染/样例实时刷新/设置与快捷键面板/回收站/主题持久化/单击选中折叠/双击打开/相邻插入/散叶不回吸/GitHub 加速 DNR 全链）；模块行数 tree 432 / locate 200 / drag 595 / context 45 / windows 141 全 ≤950；tree/locate 独立可 import（各仅 export 工厂 1 个）；committer 唯一。
