@@ -32,7 +32,7 @@ export function formatCopy(m, nodeId, settings) {
 // 剪贴板依赖注入：生产传 navigator.clipboard，测试传记录器
 // C4（2026-12-02 复核）：navigator.clipboard 不可用/被拒绝时走 textarea + execCommand 兜底，
 // 两条链路都失败再抛可读错误（API 不支持 / 权限拒绝 / 文档未聚焦 / 未知错误四类）。
-export const CLIPBOARD_MSG = {
+const CLIPBOARD_MSG = {
   unsupported: "当前浏览器不支持剪贴板写入，请手动选择文本复制",
   denied: "剪贴板权限被拒绝，请在浏览器地址栏允许后重试",
   unfocused: "文档未聚焦，请先点击面板空白处再复制",
@@ -40,7 +40,7 @@ export const CLIPBOARD_MSG = {
 };
 
 // 错误分类：只按 name/message 判定，不依赖具体浏览器实现细节。
-export function clipboardErrorText(err) {
+function clipboardErrorText(err) {
   const name = (err && err.name) || "";
   const msg = String((err && err.message) || "");
   if (name === "NotAllowedError" || /denied|permission|权限/i.test(msg))

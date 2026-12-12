@@ -1,5 +1,5 @@
 // TH2 service worker（FR-013/014/015/016）——点击图标按打开模式分支；右键图标开侧边栏；安装默认值；快捷键命令广播
-import { DEFAULT_SETTINGS, loadAll, saveSettings, saveModel } from "../core/store.js";
+import { DEFAULT_SETTINGS, loadAll, saveSettings, saveModel } from "../core/repository.js";
 import { registerAutoBackup, runAutoBackup } from "../core/import-export.js";
 import { syncBrowserSnapshot } from "../core/align.js";
 import { alignLeafOrder, clearAutoInserted } from "../core/order.js";

@@ -9,7 +9,7 @@ import { sanitizeGhProxyForExport, toStoredGhProxy } from "./gh-proxy.js";
 // repository 不反向导入本模块，无循环依赖。
 import { DEFAULT_SETTINGS } from "./repository.js";
 
-export const EXPORT_VERSION = 1;
+const EXPORT_VERSION = 1;
 
 /**
  * 2026-12-04 GitHub 加速集成：导出前脱敏。
@@ -647,7 +647,7 @@ export function classifyBackupError(error) {
 }
 
 /** 构造带结构化 code 的配额错误，供 UI 归类为可读中文。 */
-export function quotaError(message) {
+function quotaError(message) {
   const err = new Error(message);
   err.code = "storage-quota";
   return err;
@@ -854,14 +854,6 @@ export async function uploadGist(chrome, settings, content, fetchImpl = globalTh
 }
 
 /**
- * GitHub Gist 完整备份（2026-11-25）：Token 取 login → login 派生密码加密 → 上传私有 Gist。
- * 复用 runAutoBackup 的全部校验；返回对象不含密码，login 不写日志/设置。
- */
-export async function backupToGist(chrome, model, settings, fetchImpl = globalThis.fetch) {
-  return runAutoBackup(chrome, model, settings, fetchImpl);
-}
-
-/**
  * 从 GitHub Gist 恢复完整快照（2026-11-25，补齐此前缺失的 GET 恢复链路）。
  * GET /gists/{id} → 按 ghFileName/特征定位 TabHarbor 文件 → owner.login 解密 →
  * 结构校验（restoreSealedSnapshot 内含 importJSON/validateTree，失败抛错不写库）。
@@ -961,7 +953,7 @@ const MAX_LOCAL_BACKUPS = 20;
 // 2026-12-06 v0.5.2：storage.local 无 unlimitedStorage 权限，配额 10MB。
 // 预留余量，达到 8MB 即拒绝新快照，避免把模型/回收站/设置的共享配额写爆。
 export const LOCAL_QUOTA_PRECHECK_BYTES = 8 * 1024 * 1024;
-export const LOCAL_QUOTA_HINT = "本地存储接近上限：请清理本地快照或回收站后再备份";
+const LOCAL_QUOTA_HINT = "本地存储接近上限：请清理本地快照或回收站后再备份";
 
 /**
  * 保存可恢复的本地快照（2026-11-25：明文/加密两种，绝不保存任何密码字段）。

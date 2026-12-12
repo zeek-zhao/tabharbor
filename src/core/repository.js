@@ -90,7 +90,7 @@ export const DEFAULT_SETTINGS = {
  * 不保留：主题、打开方式、复制格式、备份目标、快捷键映射、GitHub 加速配置等可改乱的项。
  * 返回全新对象，不修改入参；走 migrateSettings 以复用版本标记与 ghProxy 归一化。
  */
-export const RESET_KEEP_KEYS = ["ghToken", "ghBackupSalt", "ghGistId", "onboarded", "homepage"];
+const RESET_KEEP_KEYS = ["ghToken", "ghBackupSalt", "ghGistId", "onboarded", "homepage"];
 export function resetSettingsKeepCredentials(current) {
   const src = current && typeof current === "object" ? current : {};
   const fresh = migrateSettings({});
@@ -171,7 +171,7 @@ const isPlainObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
  * 写前规范化/校验：任何写入都必须先过这里，校验失败不写脏数据。
  * kind: "model" | "settings" | "trash" | "bounds"
  */
-export function normalizeBeforeWrite(kind, value) {
+function normalizeBeforeWrite(kind, value) {
   if (kind === "settings") return migrateSettings(value);
   if (kind === "trash") {
     const list = Array.isArray(value) ? value : [];
@@ -414,7 +414,7 @@ export function saveBounds(patch, chromeApi = globalThis.chrome) {
 
 /* ---------- 订阅 ---------- */
 // 变更分类补丁：{ keys, changes, patch:{model?,settings?,trash?,bounds?} }
-export function classifyChanges(changes) {
+function classifyChanges(changes) {
   const keys = Object.keys(changes || {}).filter((k) => ALL_KEYS.includes(k));
   const patch = {};
   if (keys.some((k) => MODEL_KEYS.includes(k))) {
@@ -445,3 +445,29 @@ export function subscribe(handler, chromeApi = globalThis.chrome) {
 
 // C3 二期预留（本轮不实现）：本地音乐文件 / 壁纸原图的 Blob 存储接口——
 // 元数据继续放 storage.local，Blob 未来放独立数据库；此处仅保留边界说明，不引入 IndexedDB。
+
+// ---- R5-P1：store.js 兼容门面并入本模块（2026-12-12）----
+// loadAll 为 store 时代的语义别名（读侧入口），旧调用方（shell/home/SW/BDD）无需改动。
+export const loadAll = (chromeApi = globalThis.chrome) => readAll(chromeApi);
+// open/tabId 是打开态绑定字段：由 align.js 依 tabs.query 快照写回模型叶子，随 tabs 一起入库；
+// 真正的「是否打开」判定仍以浏览器实时快照为准（只按 tabId，D17 无 URL 兜底），落库值仅作绑定锚点。
+
+// 2026-12-06 v0.5.2（P1）：回收站容量上限（与 storage.local 10MB 配额共享）。
+// 默认 200 条，超出淘汰最旧（数组尾部），避免 trash 无上限只增不减把配额写爆。
+export const MAX_TRASH_ENTRIES = 200;
+
+// 回收站单条追加：写前统一规范化（规范化在 saveTrash 内），超出上限淘汰最旧。
+export async function appendTrash(entry, chromeApi = globalThis.chrome) {
+  const { trash } = await readAll(chromeApi);
+  const next = [{ ...entry, savedAt: entry.savedAt || new Date().toISOString() }, ...trash].slice(
+    0,
+    MAX_TRASH_ENTRIES
+  );
+  return saveTrash(next, chromeApi);
+}
+
+// 模型键（含 trash/settings 视需要）变更广播：双模式实时同步的数据通道（FR-001/FR-012）。
+// 旧签名 (keys, changes) 保持不变，内部走仓储层 subscribe 的分类补丁。
+export function onModelChanged(handler, chromeApi = globalThis.chrome) {
+  return subscribe(({ keys, changes }) => handler(keys, changes), chromeApi);
+}

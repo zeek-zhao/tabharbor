@@ -890,7 +890,7 @@ step("那么", "窗口 {} 的列表序位是 {}", (title, n) => {
 
 /* R3：回收站随模型持久化到 chrome.storage */
 step("当", "保存模型到存储", async () => {
-  const store = await import("../src/core/store.js");
+  const store = await import("../src/core/repository.js");
   await store.saveModel(ctx.m, ctx.mock.chrome);
 });
 
@@ -1015,7 +1015,7 @@ step("那么", "{} 的快捷栏图标序为 {}", (rel, expect) => {
 });
 
 /* ---------- 场景组：存储层 v2（FR-008~011，SRS §3.2） ---------- */
-import * as store from "../src/core/store.js";
+import * as store from "../src/core/repository.js";
 import * as repo from "../src/core/repository.js";
 import * as keymap from "../src/core/keymap.js";
 
@@ -2031,7 +2031,7 @@ step("那么", "导入节点已重新生成哈希 id", () => {
 });
 
 step("那么", "广播了 onModelChanged 事件", async () => {
-  const store = await import("../src/core/store.js");
+  const store = await import("../src/core/repository.js");
   let received = false;
   const originalChrome = globalThis.chrome;
   globalThis.chrome = ctx.mock.chrome;
@@ -4174,7 +4174,7 @@ const makeThreeCatFetch =
 
 step("当", "备份完整快照到 Gist", async () => {
   ctx.threeCatFetch = makeThreeCatFetch();
-  ctx.gistBackupResult = await io.backupToGist(
+  ctx.gistBackupResult = await io.runAutoBackup(
     ctx.gistChrome,
     ctx.m,
     ctx.gistSettings,
@@ -4340,7 +4340,7 @@ step("那么", "两份 HTML 均含本地 Gist HTML 三卡片的全部按钮 ID",
   const shell = repoFile("src/ui/shell.js");
   for (const token of [
     "exportLocalSnapshot",
-    "backupToGist",
+    "runAutoBackup",
     "restoreFromGist",
     "#btnRestoreGithub",
   ])
@@ -5790,7 +5790,6 @@ step("那么", "旧后台开关与单条便签已收敛到唯一状态源", () =
   // 全仓源码（除迁移函数外）不得读写旧开关。
   const src = [
     "src/core/repository.js",
-    "src/core/store.js",
     "src/ui/shell.js",
     "src/home/home.js",
     "src/core/tabs-op.js",

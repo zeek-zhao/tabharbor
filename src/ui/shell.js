@@ -4,7 +4,7 @@
 // #30 树交互对齐原型 v16：leaf 选中/双击打开、行内复制/关闭、单击折叠、右键菜单、
 //     搜索过滤、定位、新建分组/备注/编辑弹窗、启动归类（bootAlign）
 // #31 M2 整理对齐原型 v16：拖拽落点（leaf/group/window 全层级）、回收站恢复/彻底删除、键盘导航
-import * as store from "../core/store.js";
+import * as store from "../core/repository.js";
 // R1（2026-12-11）三宿主共享面板模板：静态导入，运行时零 fetch（C11 主动出站红线）
 import { PANEL_HTML } from "../assets/panel.template.js";
 import { WIN_EXTRA_HTML } from "../assets/win-extra.template.js";
@@ -3552,7 +3552,7 @@ export async function bootShell(root) {
           return;
         }
         // 2026-11-25：加密密码自动取 GitHub login（GET /user），无需手动填写、不落盘。
-        const result = await io.backupToGist(chrome, m, settings);
+        const result = await io.runAutoBackup(chrome, m, settings);
         if (result.gistId && result.gistId !== settings.ghGistId) {
           settings = await store.saveSettings({ ghGistId: result.gistId });
           m.settings = settings;
