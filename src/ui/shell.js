@@ -945,99 +945,140 @@ export async function bootShell(root) {
     toast(`已复制 ${count} 条（${scope}·${fmt}）${skipped ? `，跳过 ${skipped} 条离线标签` : ""}`);
   };
 
+  // R6-PR1（2026-12-12）：接线样板参数化 bindClick(root, sel, fn)——按选择器绑定单击监听，
+  // 目标缺失时静默跳过（与旧 `q(sel)?.addEventListener(...)` 等价）。本批仅用于本次触碰区段；
+  // 全仓收编（方案书 §2.1 第 3 项）归 PR-6。
+  const bindClick = (root, sel, fn) => {
+    const el = root?.querySelector?.(sel);
+    if (el) el.addEventListener("click", fn);
+  };
+
   // ---- #30 树区事件委托：单击折叠 / 选中 / 复制 / 关闭，双击打开 ----
   // R3a（2026-12-12）：点击委托从 closest-chain 改为数据驱动路由表。
-  // 语义不变式：①数组顺序 = 原 chain 顺序，首个命中生效；②命中即 stopPropagation + return
-  // （与原每分支一致）；③skipDisabled 在 holder 解析前判定；④holder 为 null 时静默返回。
-  const clickRoutes = [
-    // P0-2（2026-12-01）：星标收藏/移出——仅作用于叶子行按钮（主页面委托）。
-    {
-      sel: ".leaf .star-x",
-      holder: ".leaf",
-      skipDisabled: true,
-      run: (id, _b, h) => runMenuAct("favorite-toggle", id, "leaf", h),
-    },
-    {
-      sel: ".copy-x",
-      holder: getNodeHolder,
-      run: async (id, _b, h) => {
-        try {
-          await copyNode(id, h);
-        } catch (err) {
-          say("复制失败：" + err.message);
+  // R6-PR1（2026-12-12）：主/PiP 树区点击委托去重——此前 PiP 在 createShellController 内
+  // 另持一份内联 closest 链（与主宿主语义重合约九成，方案书 §1.2 C2/G2）。现收敛为单一
+  // 工厂 bindLeafClickDelegation，由主宿主与 PiP 宿主各调用一次。
+  // 语义不变式：①路由数组顺序 = 原两条 chain 的公共顺序，首个命中生效；②命中即
+  // stopPropagation + return（与原每分支一致）；③skipDisabled 在 holder 解析前判定；
+  // ④holder 为 null 时静默返回。
+  // 逐动作差异点核对（保行为；差异口径见各条注释）：
+  // ① .tri 折叠：PiP 旧实现显式先认 .tri 再走整行，主宿主无 .tri 分支（靠 node-row 兜底）——
+  //    .tri 恒在 node-row 内且与其同源（render.js 所有 node-row 均带 data-target），统一后
+  //    仅保留整行分支，两端结果一致。
+  // ② .close-x：主宿主旧实现内联 closeLeaf+refreshOpen+toast，PiP 走 runMenuAct("close-leaf")——
+  //    两分支动作与 toast 文案逐字相同，统一走共享实现。唯一残余差异是 runMenuAct 先 findNode
+  //    兜底（节点不存在时静默返回，旧主宿主内联路径此时会 toast「网页未在浏览器打开」）；
+  //    行由模型渲染，节点不存在时行不存在，该路径实际不可达。
+  // ③ rename/edit-link：主宿主旧实现硬编码 mainHost，PiP 传宿主自身——统一传触发宿主
+  //    （主宿主时 host === mainHost，行为不变）。
+  // ④ 整行折叠：主宿主旧实现传临时对象 {collapsed,selectedId,searchQ}+共享 openIds/favicons
+  //    默认参；PiP 传宿主 view——统一传宿主自身 view（mainState 经 getter/setter 桥接同一份
+  //    闭包态，等价），两宿主折叠互不影响；渲染兜底保留两端口径（主 await render，PiP 走
+  //    host.render，与 runMenuAct 折叠分支同款惯例）。
+  // ⑤ 行点击：主宿主旧实现不校验 data-target（渲染契约下恒有值），PiP 校验——统一取校验侧。
+  // ⑥ 双击打开：主宿主 await / PiP void（监听器内无人观察 promise，外显一致）——统一 void。
+  const bindLeafClickDelegation = (host) => {
+    const body = host.body;
+    const view = host.view;
+    const clickRoutes = [
+      // P0-2（2026-12-01）：星标收藏/移出——仅作用于叶子行按钮（主页面委托）。
+      {
+        sel: ".leaf .star-x",
+        holder: ".leaf",
+        skipDisabled: true,
+        run: (id, _b, h) => runMenuAct("favorite-toggle", id, "leaf", h),
+      },
+      {
+        sel: ".copy-x",
+        holder: getNodeHolder,
+        run: async (id, _b, h) => {
+          try {
+            await copyNode(id, h);
+          } catch (err) {
+            say("复制失败：" + err.message);
+          }
+        },
+      },
+      {
+        sel: '[data-act="rename"]',
+        holder: ".node, .leaf",
+        // 差异点③：原主宿主恒传 mainHost、PiP 传宿主自身；统一传触发宿主。
+        run: (id, _b, h) => openEditModal(id, h),
+      },
+      {
+        sel: '[data-act="edit-link"]',
+        holder: ".leaf",
+        // 差异点③：同上。
+        run: (id, _b, h) => openLinkModal(id, h),
+      },
+      { sel: '[data-act="add-tab"]', holder: ".node", run: (id) => addTabToContainer(id) },
+      {
+        sel: '[data-act="add-group-inline"]',
+        holder: ".node",
+        run: (id, _b, h) => addGroupToContainer(id, h),
+      },
+      // 分组行容器动作（open-all/close-all/trash）先于行尾垃圾桶路由（同为 data-act="trash"）。
+      {
+        sel: '.node-row [data-act="open-all"], .node-row [data-act="close-all"], .node-row [data-act="trash"]',
+        holder: ".node",
+        skipDisabled: true,
+        run: (id, btn, h) => runMenuAct(btn.dataset.act, id, btn.closest(".node").dataset.kind, h),
+      },
+      // 2026-11-27 P0：行尾垃圾桶——删除到回收站（复用共享 del 动作，含相邻焦点处理）。
+      {
+        sel: '[data-act="trash"]',
+        holder: ".leaf",
+        run: (id, _b, h) => runMenuAct("del", id, "leaf", h),
+      },
+      // 2026-11-24 行内按钮审计：已移除叶子「打开」按钮（.open-x）；
+      // 打开网页统一由双击叶子 / Enter / 右键批量动作触发，openLeafById 核心动作保留。
+      {
+        sel: ".close-x",
+        holder: ".leaf",
+        // D8：行内关闭只关这一个标签页（同 URL 多开时不再全关）。
+        // 差异点②：主宿主旧实现内联 closeLeaf+toast，PiP 走 runMenuAct("close-leaf")——
+        // 两分支动作与文案逐字相同，统一走共享实现。
+        run: (id, _b, h) => runMenuAct("close-leaf", id, "tab", h),
+      },
+    ];
+    body?.addEventListener("click", async (e) => {
+      for (const r of clickRoutes) {
+        const btn = e.target.closest(r.sel);
+        if (!btn) continue;
+        e.stopPropagation();
+        if (r.skipDisabled && btn.disabled) return;
+        const holder = typeof r.holder === "function" ? r.holder(btn) : btn.closest(r.holder);
+        if (holder?.dataset.id) await r.run(holder.dataset.id, btn, host);
+        return;
+      }
+      const row = e.target.closest(".node-row");
+      if (row?.dataset.target) {
+        // FR-013：单击分组名 / 窗口名（含 .tri）折叠子树（切换）；只更新目标子容器，保留其余 DOM。
+        // 差异点④⑤：折叠态写在宿主自身 view 上；局部更新失败时主宿主 await 整树渲染、
+        // PiP 走宿主自身 renderView（经 host.render 暴露），与 runMenuAct 折叠分支同款惯例。
+        const id = row.dataset.target;
+        view.collapsed = editOp.collapsedToggle(view.collapsed, id);
+        if (!updateCollapsedNode(body, id, view, view.openIds, view.favicons)) {
+          if (host.isPip) await host.render?.();
+          else await render();
         }
-      },
-    },
-    {
-      sel: '[data-act="rename"]',
-      holder: ".node, .leaf",
-      run: (id) => openEditModal(id, mainHost),
-    },
-    { sel: '[data-act="edit-link"]', holder: ".leaf", run: (id) => openLinkModal(id, mainHost) },
-    { sel: '[data-act="add-tab"]', holder: ".node", run: (id) => addTabToContainer(id) },
-    {
-      sel: '[data-act="add-group-inline"]',
-      holder: ".node",
-      run: (id, _b, h) => addGroupToContainer(id, h),
-    },
-    // 分组行容器动作（open-all/close-all/trash）先于行尾垃圾桶路由（同为 data-act="trash"）。
-    {
-      sel: '.node-row [data-act="open-all"], .node-row [data-act="close-all"], .node-row [data-act="trash"]',
-      holder: ".node",
-      skipDisabled: true,
-      run: (id, btn, h) => runMenuAct(btn.dataset.act, id, btn.closest(".node").dataset.kind, h),
-    },
-    // 2026-11-27 P0：行尾垃圾桶——删除到回收站（复用共享 del 动作，含相邻焦点处理）。
-    {
-      sel: '[data-act="trash"]',
-      holder: ".leaf",
-      run: (id, _b, h) => runMenuAct("del", id, "leaf", h),
-    },
-    // 2026-11-24 行内按钮审计：已移除叶子「打开」按钮（.open-x）；
-    // 打开网页统一由双击叶子 / Enter / 右键批量动作触发，openLeafById 核心动作保留。
-    {
-      sel: ".close-x",
-      holder: ".leaf",
-      // D8：行内关闭只关这一个标签页（同 URL 多开时不再全关）
-      run: async (id) => {
-        const n = await tabsOp.closeLeaf(chrome, m, id);
-        await refreshOpen();
-        toast(n ? "已关闭网页" : "网页未在浏览器打开");
-      },
-    },
-  ];
-  body.addEventListener("click", async (e) => {
-    for (const r of clickRoutes) {
-      const btn = e.target.closest(r.sel);
-      if (!btn) continue;
-      e.stopPropagation();
-      if (r.skipDisabled && btn.disabled) return;
-      const holder = typeof r.holder === "function" ? r.holder(btn) : btn.closest(r.holder);
-      if (holder?.dataset.id) await r.run(holder.dataset.id, btn, mainHost);
-      return;
-    }
-    const row = e.target.closest(".node-row");
-    if (row) {
-      // FR-013：单击分组名 / 窗口名折叠子树（切换）；只更新目标子容器，保留其余 DOM。
-      const id = row.dataset.target;
-      collapsed = editOp.collapsedToggle(collapsed, id);
-      if (!updateCollapsedNode(body, id, { collapsed, selectedId, searchQ })) await render();
-      return;
-    }
-    const leaf = e.target.closest(".leaf");
-    if (leaf) {
-      // FR-036（D3 修复）：单击只就地切换选中类，不重渲染——
-      // 之前整树 innerHTML 重建会吃掉第二次 click，双击永远不触发
-      selectedId = leaf.dataset.id;
-      body.querySelectorAll(".leaf.selected").forEach((x) => x.classList.remove("selected"));
-      leaf.classList.add("selected");
-    }
-  });
-  body.addEventListener("dblclick", async (e) => {
-    const leaf = e.target.closest(".leaf");
-    if (!leaf?.dataset.id) return;
-    await openLeafById(leaf.dataset.id);
-  });
+        return;
+      }
+      const leaf = e.target.closest(".leaf");
+      if (leaf?.dataset.id) {
+        // FR-036（D3 修复）：单击只就地切换选中类，不重渲染——
+        // 之前整树 innerHTML 重建会吃掉第二次 click，双击永远不触发
+        view.selectedId = leaf.dataset.id;
+        body.querySelectorAll(".leaf.selected").forEach((x) => x.classList.remove("selected"));
+        leaf.classList.add("selected");
+      }
+    });
+    body?.addEventListener("dblclick", (e) => {
+      const leaf = e.target.closest(".leaf");
+      if (leaf?.dataset.id) void openLeafById(leaf.dataset.id); // 差异点⑥：见块首注释
+    });
+  };
+  bindLeafClickDelegation(mainHost);
 
   // 双击/Enter 共用：打开选中标签（聚焦或新建）。
   // R1：新建成功后回填浏览器 tabId，此后该叶子以 tabId 精确识别。
@@ -1238,8 +1279,6 @@ export async function bootShell(root) {
 
   // ---- #31 拖拽（FR-025~032）：leaf/group/window 全层级事件委托 ----
   const titleOf = (id) => findNode(m, id)?.title || "";
-  let dragSrc = null; // { id, kind: "leaf"|"group"|"window" }
-  let dragOver = null; // 本次 dragover 解析出的落点 { id, kind, row }（与 drop 复用，避免两处解析不一致）
 
   // N1 修正：拖拽类型一律以「模型 kind + 数组归属」为准（levels.kindByMembership），
   // 不信任 DOM data-kind（重渲染/互转后可能读到旧值）。DOM 仅作兜底。
@@ -1684,70 +1723,94 @@ export async function bootShell(root) {
     }, 600);
   };
 
-  const clearDragMarks = () => {
-    body.querySelectorAll(".dragover").forEach((x) => x.classList.remove("dragover"));
-    body.querySelectorAll(".dragging").forEach((x) => x.classList.remove("dragging"));
+  // ---- R6-PR1（2026-12-12）：主/PiP 树拖拽委托统一 ----
+  // 原主宿主 D5 与 PiP createShellController 内联拖拽（方案书 §1.2 D5/G2）近乎同构；
+  // 拖拽事务核心（resolveDrop / applyDrop / D14 tabs.move 同步）本就共享，此处统一事件接线为
+  // 参数化工厂 bindTreeDrag，主宿主与 PiP 宿主各调用一次。
+  // 差异点核对（保行为）：
+  // ① 悬停展开（D4）与 dragleave 兜底仅主宿主存在——经 ctx.onDragOverHit /
+  //    ctx.onDragReset / ctx.onDragLeave 注入，PiP 不传即无（原口径）。
+  // ② dragover 清除标记口径：PiP 旧实现经 clearMarks 连源行 .dragging 一并清除（首次
+  //    dragover 后源行高亮即消失）；主宿主仅清 .dragover、保留 .dragging 至 dragend。
+  //    统一取主宿主口径（仅清 .dragover）——PiP 源行 .dragging 由此保留到拖拽结束，与
+  //    主宿主视觉一致；落点判定与 drop 数据流两端不变。
+  const bindTreeDrag = (body, host, ctx = {}) => {
+    let src = null; // { id, kind: "leaf"|"group"|"window" }
+    let over = null; // 本次 dragover 解析出的落点 { id, kind, row }（与 drop 复用，避免两处解析不一致）
+    const clearMarks = () => {
+      body?.querySelectorAll(".dragover").forEach((x) => x.classList.remove("dragover"));
+      body?.querySelectorAll(".dragging").forEach((x) => x.classList.remove("dragging"));
+    };
+    body?.addEventListener("dragstart", (e) => {
+      const hit = resolveDrop(e.target);
+      if (!hit) return;
+      e.stopPropagation();
+      // 拖拽源类型以模型为准（互转后 DOM data-kind 与模型保持一致，但仍以模型为唯一事实源）
+      src = { id: hit.id, kind: hit.kind };
+      const el = e.target.closest(".leaf, .node");
+      if (el) el.classList.add("dragging");
+      e.dataTransfer.effectAllowed = "move";
+      try {
+        e.dataTransfer.setData("text/plain", src.id);
+      } catch {
+        // 某些环境禁止 setData，拖拽源仍以 src 记录
+      }
+    });
+    body?.addEventListener("dragend", () => {
+      clearMarks();
+      ctx.onDragReset?.(); // 主宿主：悬停展开收尾；PiP 原本无此步骤
+      src = null;
+      over = null;
+    });
+    if (ctx.onDragLeave) {
+      // 差异点①：dragleave 取消悬停展开计时仅主宿主绑定（PiP 旧实现未监听 dragleave）。
+      body?.addEventListener("dragleave", (e) => ctx.onDragLeave(e));
+    }
+    body?.addEventListener("dragover", (e) => {
+      if (!src) return;
+      const hit = resolveDrop(e.target);
+      if (!hit) {
+        over = null;
+        ctx.onDragReset?.();
+        clearMarks();
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = "move";
+      // 落点缓存：drop 直接复用，避免两次解析得到不同目标
+      over = hit;
+      // 差异点②：仅清 .dragover（保留源行 .dragging 至 dragend），两端统一按主宿主口径。
+      body?.querySelectorAll(".dragover").forEach((x) => x.classList.remove("dragover"));
+      hit.row?.classList.add("dragover");
+      ctx.onDragOverHit?.(hit); // 主宿主：悬停 600ms 自动展开钩子；PiP 无
+    });
+    body?.addEventListener("drop", async (e) => {
+      if (!src) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const dropped = src;
+      // 优先用 dragover 缓存的落点（与用户看到的虚线框一致），没有则现场解析
+      const hit = over || resolveDrop(e.target);
+      clearMarks();
+      ctx.onDragReset?.();
+      src = null;
+      over = null;
+      if (!hit) return;
+      const moved = await applyDrop(dropped.id, dropped.kind, hit.kind, hit.id, hit);
+      if (moved) {
+        await store.saveModel(m);
+        await refreshOpen();
+      }
+    });
   };
-  body.addEventListener("dragstart", (e) => {
-    const hit = resolveDrop(e.target);
-    if (!hit) return;
-    e.stopPropagation();
-    // 拖拽源类型以模型为准（互转后 DOM data-kind 与模型保持一致，但仍以模型为唯一事实源）
-    dragSrc = { id: hit.id, kind: hit.kind };
-    const el = e.target.closest(".leaf, .node");
-    if (el) el.classList.add("dragging");
-    e.dataTransfer.effectAllowed = "move";
-    try {
-      e.dataTransfer.setData("text/plain", dragSrc.id);
-    } catch {
-      // 某些环境禁止 setData，拖拽源仍以 dragSrc 记录
-    }
-  });
-  body.addEventListener("dragend", () => {
-    clearDragMarks();
-    clearHoverExpand();
-    dragSrc = null;
-    dragOver = null;
-  });
-  body.addEventListener("dragleave", (e) => {
-    // 离开拖拽区域时取消悬停展开计时（避免拖出后仍偷偷展开）
-    if (!body.contains(e.relatedTarget)) clearHoverExpand();
-  });
-  body.addEventListener("dragover", (e) => {
-    if (!dragSrc) return;
-    const hit = resolveDrop(e.target);
-    if (!hit) {
-      dragOver = null;
-      clearHoverExpand();
-      clearDragMarks();
-      return;
-    }
-    e.preventDefault();
-    e.stopPropagation();
-    e.dataTransfer.dropEffect = "move";
-    // 落点缓存：drop 直接复用，避免两次解析得到不同目标
-    dragOver = hit;
-    body.querySelectorAll(".dragover").forEach((x) => x.classList.remove("dragover"));
-    hit.row.classList.add("dragover");
-    maybeHoverExpand(hit);
-  });
-  body.addEventListener("drop", async (e) => {
-    if (!dragSrc) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const src = dragSrc;
-    // 优先用 dragover 缓存的落点（与用户看到的虚线框一致），没有则现场解析
-    const hit = dragOver || resolveDrop(e.target);
-    clearDragMarks();
-    clearHoverExpand();
-    dragSrc = null;
-    dragOver = null;
-    if (!hit) return;
-    const moved = await applyDrop(src.id, src.kind, hit.kind, hit.id, hit);
-    if (moved) {
-      await store.saveModel(m);
-      await refreshOpen();
-    }
+  bindTreeDrag(body, mainHost, {
+    onDragOverHit: maybeHoverExpand,
+    onDragReset: clearHoverExpand,
+    onDragLeave: (e) => {
+      // 离开拖拽区域时取消悬停展开计时（避免拖出后仍偷偷展开）
+      if (!body.contains(e.relatedTarget)) clearHoverExpand();
+    },
   });
 
   // ---- #31 键盘导航（原型 14 键中的已实现子集）----
@@ -2939,17 +3002,6 @@ export async function bootShell(root) {
     }
     if (opts.onReady) opts.onReady(renderView);
 
-    // 就地选中，不整树重渲染（保留双击/第二次点击）
-    const selectLocal = (id) => {
-      view.selectedId = id;
-      body?.querySelectorAll(".leaf.selected").forEach((x) => x.classList.remove("selected"));
-      body?.querySelector(`.leaf[data-id="${id}"]`)?.classList.add("selected");
-    };
-    const toggleLocal = (id) => {
-      view.collapsed = editOp.collapsedToggle(view.collapsed, id);
-      if (!updateCollapsedNode(body, id, view, view.openIds, view.favicons)) void renderView();
-    };
-
     // 工具栏动作：C6（2026-12-02 复核）统一走 runToolAction(act, host)，
     // 三宿主共用一份实现（此前 PiP 自带 runTool，与主页面逐按钮绑定各写一套）。
     const runTool = (act) => runToolAction(act, host);
@@ -2968,8 +3020,8 @@ export async function bootShell(root) {
     doc.querySelectorAll(".quickbar [data-act], .searchbar [data-act]").forEach((btn) => {
       btn.addEventListener("click", () => void runTool(btn.dataset.act));
     });
-    q("#btnKeys")?.addEventListener("click", () => void runTool("keys"));
-    q("#btnGuide")?.addEventListener("click", () => void runTool("guide"));
+    bindClick(doc, "#btnKeys", () => void runTool("keys"));
+    bindClick(doc, "#btnGuide", () => void runTool("guide"));
     const sQ = q("#q");
     if (sQ) {
       // 2026-11-29 复核 D1：PiP/独立窗宿主与主壳共用同一防抖语义（此前逐键直接重渲染）。
@@ -2984,106 +3036,9 @@ export async function bootShell(root) {
       });
     }
 
-    // 树交互：点击（折叠 / 复制 / 关闭 / 重命名 / 行内加号 / 选中）
-    body?.addEventListener("click", async (e) => {
-      const tri = e.target.closest(".node-row .tri");
-      if (tri) {
-        const node = tri.closest(".node");
-        if (node) toggleLocal(node.dataset.id);
-        return;
-      }
-      // P0-2（2026-12-01）：星标收藏/移出——仅作用于叶子行按钮。
-      const starX = e.target.closest(".leaf .star-x");
-      if (starX) {
-        e.stopPropagation();
-        if (starX.disabled) return;
-        const holder = starX.closest(".leaf");
-        if (holder?.dataset.id)
-          await runMenuAct("favorite-toggle", holder.dataset.id, "leaf", host);
-        return;
-      }
-      const copyX = e.target.closest(".copy-x");
-      if (copyX) {
-        e.stopPropagation();
-        // C1（2026-12-02 复核）：与主宿主共用 getNodeHolder——.node-row 无 data-id，
-        // 必须回溯 .node 才拿得到节点 ID（旧实现读 .node-row.dataset.id 恒为 undefined）。
-        const holder = getNodeHolder(copyX);
-        if (holder?.dataset.id) {
-          try {
-            await copyNode(holder.dataset.id, host);
-          } catch (err) {
-            say("复制失败：" + err.message);
-          }
-        }
-        return;
-      }
-      const rename = e.target.closest('[data-act="rename"]');
-      if (rename) {
-        e.stopPropagation();
-        const holder = rename.closest(".node, .leaf");
-        if (holder?.dataset.id) openEditModal(holder.dataset.id, host);
-        return;
-      }
-      const linkBtn = e.target.closest('[data-act="edit-link"]');
-      if (linkBtn) {
-        e.stopPropagation();
-        const leaf = linkBtn.closest(".leaf");
-        if (leaf?.dataset.id) openLinkModal(leaf.dataset.id, host);
-        return;
-      }
-      const addTab = e.target.closest('[data-act="add-tab"]');
-      if (addTab) {
-        e.stopPropagation();
-        const node = addTab.closest(".node");
-        if (node?.dataset.id) await addTabToContainer(node.dataset.id);
-        return;
-      }
-      const addGroup = e.target.closest('[data-act="add-group-inline"]');
-      if (addGroup) {
-        e.stopPropagation();
-        const node = addGroup.closest(".node");
-        if (node?.dataset.id) addGroupToContainer(node.dataset.id, host);
-        return;
-      }
-      const containerAction = e.target.closest(
-        '.node-row [data-act="open-all"], .node-row [data-act="close-all"], .node-row [data-act="trash"]'
-      );
-      if (containerAction) {
-        e.stopPropagation();
-        if (containerAction.disabled) return;
-        const node = containerAction.closest(".node");
-        if (node?.dataset.id)
-          await runMenuAct(containerAction.dataset.act, node.dataset.id, node.dataset.kind, host);
-        return;
-      }
-      const trashBtn = e.target.closest('[data-act="trash"]');
-      if (trashBtn) {
-        e.stopPropagation();
-        const leaf = trashBtn.closest(".leaf");
-        if (leaf?.dataset.id) await runMenuAct("del", leaf.dataset.id, "leaf", host);
-        return;
-      }
-      const closeX = e.target.closest(".close-x");
-      if (closeX) {
-        e.stopPropagation();
-        const leaf = closeX.closest(".leaf");
-        if (leaf?.dataset.id) await runMenuAct("close-leaf", leaf.dataset.id, "tab", host);
-        return;
-      }
-      // C3（2026-12-02 复核）：整行点击折叠——名称或行内空白处都能收起/展开，
-      // 不再只认三角。行内按钮分支都已提前 return（并 stopPropagation），不会误折叠。
-      const row = e.target.closest(".node-row");
-      if (row?.dataset.target) {
-        toggleLocal(row.dataset.target);
-        return;
-      }
-      const leaf = e.target.closest(".leaf");
-      if (leaf?.dataset.id) selectLocal(leaf.dataset.id);
-    });
-    body?.addEventListener("dblclick", (e) => {
-      const leaf = e.target.closest(".leaf");
-      if (leaf?.dataset.id) void openLeafById(leaf.dataset.id);
-    });
+    // 树交互：点击/双击委托统一走 bindLeafClickDelegation（R6-PR1 主/PiP 委托去重，
+    // 与主宿主共用同一实现；逐动作语义差异核对见该工厂块首注释）。
+    bindLeafClickDelegation(host);
 
     // 右键不再显示节点自定义菜单；叶子继续阻止默认右键菜单。
     body?.addEventListener("contextmenu", (e) => {
@@ -3109,62 +3064,9 @@ export async function bootShell(root) {
       }
     });
 
-    // 拖拽：共享 resolveDrop / applyDrop 核心动作
-    let dSrc = null;
-    let dOver = null;
-    const clearMarks = () => {
-      body?.querySelectorAll(".dragover").forEach((x) => x.classList.remove("dragover"));
-      body?.querySelectorAll(".dragging").forEach((x) => x.classList.remove("dragging"));
-    };
-    body?.addEventListener("dragstart", (e) => {
-      const hit = resolveDrop(e.target);
-      if (!hit) return;
-      e.stopPropagation();
-      dSrc = { id: hit.id, kind: hit.kind };
-      e.target.closest(".leaf, .node")?.classList.add("dragging");
-      e.dataTransfer.effectAllowed = "move";
-      try {
-        e.dataTransfer.setData("text/plain", dSrc.id);
-      } catch {
-        /* 环境禁止 setData */
-      }
-    });
-    body?.addEventListener("dragend", () => {
-      clearMarks();
-      dSrc = null;
-      dOver = null;
-    });
-    body?.addEventListener("dragover", (e) => {
-      if (!dSrc) return;
-      const hit = resolveDrop(e.target);
-      if (!hit) {
-        dOver = null;
-        clearMarks();
-        return;
-      }
-      e.preventDefault();
-      e.stopPropagation();
-      e.dataTransfer.dropEffect = "move";
-      dOver = hit;
-      clearMarks();
-      hit.row?.classList.add("dragover");
-    });
-    body?.addEventListener("drop", async (e) => {
-      if (!dSrc) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const src = dSrc;
-      const hit = dOver || resolveDrop(e.target);
-      clearMarks();
-      dSrc = null;
-      dOver = null;
-      if (!hit) return;
-      const moved = await applyDrop(src.id, src.kind, hit.kind, hit.id, hit);
-      if (moved) {
-        await store.saveModel(m);
-        await refreshOpen();
-      }
-    });
+    // 拖拽：统一走 bindTreeDrag（R6-PR1 主/PiP 委托去重，与主宿主共用同一实现）。
+    // PiP 无悬停展开/dragleave 收尾（ctx 留空即不注入，见工厂差异点①）。
+    bindTreeDrag(body, host, {});
 
     void renderView();
     return { render: renderView };

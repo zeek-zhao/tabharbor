@@ -7134,36 +7134,40 @@ step("那么", "容器行内动作按钮均有 aria 标签", () => {
 
 step("那么", "容器行内按钮点击不会触发行折叠", () => {
   const shell = repoFile("src/ui/shell.js");
-  const mainDelegate = shell.slice(
-    shell.indexOf('body.addEventListener("click", async (e) =>'),
-    shell.indexOf(
-      "// ---- #30 右键菜单",
-      shell.indexOf('body.addEventListener("click", async (e) =>')
-    )
+  // R6-PR1（2026-12-12）：主/PiP 树区点击委托收敛为单一工厂 bindLeafClickDelegation，
+  // 主宿主与 PiP 宿主各绑定一次。原断言（主/PiP 两份委托各自含 stopPropagation +
+  // 行内动作全覆盖）的保护意图不变，并升级为：①实现唯一；②两端各调用且仅调用一次；
+  // ③统一委托内行内动作仍具备阻止冒泡与动作全覆盖；④行内路由先于整行折叠分支。
+  const starts = shell.split("const bindLeafClickDelegation = (host) => {").length - 1;
+  if (starts !== 1) throw new Error(`统一点击委托应仅一份实现，实际 ${starts}`);
+  const calls = (shell.match(/bindLeafClickDelegation\((mainHost|host)\);/g) || []).length;
+  if (calls !== 2) throw new Error(`主宿主与 PiP 应各调用一次统一委托，实际 ${calls}`);
+  if (!shell.includes("bindLeafClickDelegation(mainHost);"))
+    throw new Error("主宿主未接入统一委托");
+  if (!shell.includes("bindLeafClickDelegation(host);")) throw new Error("PiP 宿主未接入统一委托");
+  const defStart = shell.indexOf("const bindLeafClickDelegation = (host) => {");
+  const delegate = shell.slice(
+    defStart,
+    shell.indexOf("bindLeafClickDelegation(mainHost);", defStart)
   );
-  const pipDelegateStart = shell.indexOf("// 树交互：点击");
-  const pipDelegate = shell.slice(
-    pipDelegateStart,
-    shell.indexOf('body?.addEventListener("dblclick"', pipDelegateStart)
-  );
-  for (const [label, delegate] of [
-    ["主宿主", mainDelegate],
-    ["PiP", pipDelegate],
-  ]) {
-    if (!delegate.includes("stopPropagation()"))
-      throw new Error(`${label}行内动作缺少阻止冒泡保护`);
-    for (const act of [
-      "add-tab",
-      "add-group-inline",
-      "open-all",
-      "close-all",
-      "copy",
-      "rename",
-      "trash",
-    ])
-      if (!delegate.includes(`data-act=\"${act}\"`) && !delegate.includes(act))
-        throw new Error(`${label}未处理${act}`);
-  }
+  if (!delegate.includes("stopPropagation()"))
+    throw new Error("统一点击委托行内动作缺少阻止冒泡保护");
+  for (const act of [
+    "add-tab",
+    "add-group-inline",
+    "open-all",
+    "close-all",
+    "copy",
+    "rename",
+    "trash",
+  ])
+    if (!delegate.includes(act)) throw new Error(`统一点击委托未处理${act}`);
+  // 行内路由（首个命中即 stopPropagation+return）必须先于整行 .node-row 折叠分支，
+  // 保证行内按钮点击永不落入行折叠。
+  const routeIdx = delegate.indexOf("for (const r of clickRoutes)");
+  const rowIdx = delegate.indexOf('closest(".node-row")');
+  if (routeIdx < 0 || rowIdx < 0) throw new Error("统一点击委托缺少路由分发或整行折叠分支");
+  if (rowIdx < routeIdx) throw new Error("整行折叠分支应位于行内路由分发之后");
 });
 
 step("那么", "打开按钮在没有后代标签时禁用", () => {
@@ -8124,9 +8128,12 @@ step("那么", "收藏动作复用 normalizeSite 且分类固定 other", () => {
   if (!seg.includes('category: "other"')) throw new Error("收藏分类必须固定 other");
   if (/chrome\.bookmarks\./.test(seg)) throw new Error("收藏不得调用 chrome.bookmarks");
   if (/chrome\.history\./.test(seg)) throw new Error("收藏不得调用 chrome.history");
-  // 主页面与 PiP 宿主两套事件委托都必须接星标分支。
-  const starWiring = shell.split(".leaf .star-x").length - 1;
-  if (starWiring < 2) throw new Error(`星标点击委托应覆盖主页面+宿主两处，实际 ${starWiring}`);
+  // R6-PR1：主/PiP 星标点击委托统一——.leaf .star-x 路由仅存在于统一点击委托一份实现内，
+  // 且 bindLeafClickDelegation 由主宿主与 PiP 宿主各调用一次（防止任一宿主漏接或重复绑定回潮）。
+  const starRoutes = shell.split(".leaf .star-x").length - 1;
+  if (starRoutes !== 1) throw new Error(`星标路由应仅存在于统一点击委托内，实际 ${starRoutes}`);
+  const starCalls = (shell.match(/bindLeafClickDelegation\((mainHost|host)\);/g) || []).length;
+  if (starCalls !== 2) throw new Error(`星标点击委托应覆盖主页面+PiP 两宿主，实际 ${starCalls}`);
   const site = homepage.normalizeSite(
     { title: "文档", url: "https://a.example.com/", category: "other" },
     0
@@ -9645,6 +9652,12 @@ step("那么", "主宿主快捷栏按钮统一委托给 runToolAction", () => {
     throw new Error("PiP 快捷栏未走共享分发");
   const alias = ctx.mainShell.indexOf("const runTool = (act) => runToolAction(act, host);");
   if (alias < 0) throw new Error("PiP runTool 应直接别名到 runToolAction");
+  // R6-PR1 补强：主/PiP 快捷栏委托各仅绑定一次（防重复绑定回潮）。
+  const mainDelegate = (ctx.mainShell.match(/runToolAction\(btn\.dataset\.act, mainHost\)/g) || [])
+    .length;
+  const pipDelegate = (ctx.mainShell.match(/void runTool\(btn\.dataset\.act\)/g) || []).length;
+  if (mainDelegate !== 1 || pipDelegate !== 1)
+    throw new Error(`快捷栏应主/PiP 各仅一次委托（主 ${mainDelegate}/PiP ${pipDelegate}）`);
 });
 
 step("那么", "open-only open-mode refresh-sync 在共享分发内持久化", () => {
@@ -9787,17 +9800,21 @@ step("那么", "getNodeHolder 先取叶子自身再回溯容器节点", () => {
 });
 
 step("那么", "主宿主与 PiP 的复制入口共用 getNodeHolder", () => {
-  // R3a（2026-12-12）点击委托路由化：主宿主复制入口收敛为路由表单一 holder 引用，
-  // PiP 入口保持直接调用。不变式不变（两端共用同一解析），守卫升级为三重校验：
-  // ①主路由显式引用 getNodeHolder；②PiP 仍直接调用 getNodeHolder(copyX)；
-  // ③分发器对路由 holder 统一调用（避免绕过）。
+  // R3a（2026-12-12）点击委托路由化 + R6-PR1（2026-12-12）主/PiP 委托去重：
+  // 复制入口收敛为统一点击委托内的单一路由（holder: getNodeHolder），分发器统一调用，
+  // 主/PiP 两宿主各接入一次同一委托。不变式不变（两端共用同一解析），守卫升级：
+  // ①统一路由显式引用 getNodeHolder 且仅一份；②分发器对路由 holder 统一调用（避免绕过）；
+  // ③两端各调用一次统一委托；④PiP 内联 closest(".copy-x") 分支不得回潮。
   const main = (ctx.copyShell.match(/sel: "\.copy-x",\s*holder: getNodeHolder/g) || []).length;
-  const pip = (ctx.copyShell.match(/getNodeHolder\(copyX\)/g) || []).length;
   const dispatch = ctx.copyShell.includes('typeof r.holder === "function" ? r.holder(btn)');
-  if (main < 1 || pip < 1 || !dispatch)
+  const calls = (ctx.copyShell.match(/bindLeafClickDelegation\((mainHost|host)\);/g) || []).length;
+  if (main !== 1 || calls !== 2 || !dispatch)
     throw new Error(
-      `复制入口未共用 getNodeHolder（主路由 ${main}/PiP ${pip}/统一分发 ${dispatch ? 1 : 0}）`
+      `复制入口未共用 getNodeHolder（路由 ${main}/统一分发 ${dispatch ? 1 : 0}/两端调用 ${calls}/2）`
     );
+  // 负向守卫：PiP 内联复制委托分支不得回潮。
+  if (ctx.copyShell.includes('e.target.closest(".copy-x")'))
+    throw new Error("PiP 内联复制委托应已并入统一路由");
 });
 
 step("那么", "PiP 复制不再直接读 node-row 的 data-id", () => {
@@ -9949,13 +9966,16 @@ step("假如", "共享分发源码已加载", () => {
 });
 
 step("那么", "主宿主与 PiP 的 keydown 都先 matchAction 再分发", () => {
+  // R6-PR1 补强：由「各 ≥1」升级为「各恰 1」——matchAction 与 dispatchPanelAction
+  // 在主/PiP 两条 keydown 接线上各出现且仅出现一次（防重复绑定回潮）。
   const hits = (ctx.dispatchShell.match(/keymap\.matchAction\(settings\.keymap, e\)/g) || [])
     .length;
-  if (hits < 2) throw new Error(`主宿主与 PiP 应各自 matchAction（命中 ${hits}）`);
+  if (hits !== 2) throw new Error(`主宿主与 PiP 应各自 matchAction 且各仅一次（命中 ${hits}/2）`);
   const calls = (
     ctx.dispatchShell.match(/dispatchPanelAction\(action, e, (mainHost|host)\)/g) || []
   ).length;
-  if (calls < 2) throw new Error(`主宿主与 PiP 应共用 dispatchPanelAction（命中 ${calls}）`);
+  if (calls !== 2)
+    throw new Error(`主宿主与 PiP 应共用 dispatchPanelAction 且各仅一次（命中 ${calls}/2）`);
 });
 
 step("那么", "分发动作只读宿主视图的选中与折叠状态", () => {
@@ -9984,24 +10004,59 @@ step("假如", "PiP 点击委托源码已加载", () => {
 });
 
 step("那么", "点击 node-row 任意位置按 data-target 切换折叠", () => {
-  const i = ctx.pipShell.indexOf("// C3（2026-12-02 复核）：整行点击折叠");
-  if (i < 0) throw new Error("缺 PiP 整行折叠实现");
-  const seg = ctx.pipShell.slice(i, i + 400);
+  // R6-PR1：整行折叠并入统一点击委托 bindLeafClickDelegation（原 PiP 内联链与主宿主
+  // node-row 分支合并）。保护意图不变：整行点击按 data-target 切换宿主自身视图的折叠
+  // 集合，局部更新失败才整树重渲染。
+  const i = ctx.pipShell.indexOf("const bindLeafClickDelegation = (host) => {");
+  if (i < 0) throw new Error("缺统一树区点击委托");
+  const seg = ctx.pipShell.slice(i, i + 4200);
   if (!seg.includes('closest(".node-row")')) throw new Error("未委托 node-row 点击");
   if (!seg.includes("dataset.target")) throw new Error("未按 data-target 取节点 ID");
-  if (!seg.includes("toggleLocal(")) throw new Error("未复用宿主折叠切换");
+  if (!seg.includes("collapsedToggle(view.collapsed")) throw new Error("未复用宿主折叠切换");
+  if (!seg.includes("updateCollapsedNode(body, id, view, view.openIds, view.favicons)"))
+    throw new Error("整行折叠应走统一局部更新入口");
 });
 
 step("那么", "行内按钮分支先返回不触发整行折叠", () => {
-  const bodyStart = ctx.pipShell.indexOf(
-    "// 树交互：点击（折叠 / 复制 / 关闭 / 重命名 / 行内加号 / 选中）"
+  const bodyStart = ctx.pipShell.indexOf("const bindLeafClickDelegation = (host) => {");
+  if (bodyStart < 0) throw new Error("缺统一树区点击委托");
+  const seg = ctx.pipShell.slice(
+    bodyStart,
+    ctx.pipShell.indexOf("bindLeafClickDelegation(mainHost);", bodyStart)
   );
-  if (bodyStart < 0) throw new Error("缺 PiP 树区点击委托");
-  const seg = ctx.pipShell.slice(bodyStart, bodyStart + 4200);
-  const rowIdx = seg.indexOf("// C3（2026-12-02 复核）：整行点击折叠");
-  const copyIdx = seg.indexOf('e.target.closest(".copy-x")');
-  if (rowIdx < 0 || copyIdx < 0) throw new Error("点击委托结构不完整");
-  if (copyIdx > rowIdx) throw new Error("行内按钮分支应在整行折叠之前返回");
+  const routeIdx = seg.indexOf("for (const r of clickRoutes)");
+  const rowIdx = seg.indexOf('closest(".node-row")');
+  const copyIdx = seg.indexOf('sel: ".copy-x"');
+  if (routeIdx < 0 || rowIdx < 0 || copyIdx < 0) throw new Error("点击委托结构不完整");
+  if (copyIdx > rowIdx || rowIdx < routeIdx) throw new Error("行内按钮分支应在整行折叠之前返回");
+});
+
+// ---- R6-PR1：主/PiP 树拖拽委托统一（防回潮 pin）----
+step("那么", "主/PiP 拖拽委托统一为 bindTreeDrag 且各仅绑定一次", () => {
+  const shell = repoFile("src/ui/shell.js");
+  const defs = shell.split("const bindTreeDrag = (body, host, ctx = {}) => {").length - 1;
+  if (defs !== 1) throw new Error(`拖拽委托应仅一份实现 bindTreeDrag，实际 ${defs}`);
+  const calls = (shell.match(/bindTreeDrag\(body, (mainHost|host),/g) || []).length;
+  if (calls !== 2) throw new Error(`主宿主与 PiP 应各调用一次统一拖拽委托，实际 ${calls}`);
+  if (!shell.includes("bindTreeDrag(body, mainHost, {"))
+    throw new Error("主宿主未接入统一拖拽委托");
+  if (!shell.includes("bindTreeDrag(body, host, {});"))
+    throw new Error("PiP 宿主未接入统一拖拽委托");
+  const dragStarts = (shell.match(/addEventListener\("dragstart"/g) || []).length;
+  if (dragStarts !== 1)
+    throw new Error(`树区 dragstart 应仅绑定一次（统一委托内），实际 ${dragStarts}`);
+});
+
+step("那么", "拖拽悬停展开钩子仅经 ctx 注入主宿主", () => {
+  const shell = repoFile("src/ui/shell.js");
+  // 悬停展开（D4）为主宿主专属差异点：只能经 bindTreeDrag 的 ctx 参数注入，不允许在工厂内
+  // 按 host 写死分支（保持工厂与宿主解耦，PiP 不传 ctx 即天然无此行为）。
+  const i = shell.indexOf("const bindTreeDrag = (body, host, ctx = {}) => {");
+  const seg = shell.slice(i, shell.indexOf("bindTreeDrag(body, mainHost, {", i));
+  if (!seg.includes("ctx.onDragOverHit?.(")) throw new Error("悬停展开应经 ctx.onDragOverHit 注入");
+  if (!seg.includes("ctx.onDragReset?.()")) throw new Error("拖拽收尾应经 ctx.onDragReset 注入");
+  if (seg.includes("maybeHoverExpand")) throw new Error("拖拽工厂不得直接引用主宿主专属悬停展开");
+  if (seg.includes("clearHoverExpand")) throw new Error("拖拽工厂不得直接引用主宿主专属悬停收尾");
 });
 
 // ---- 新增需求：快捷栏主页按钮 ----
