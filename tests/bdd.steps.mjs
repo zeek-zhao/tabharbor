@@ -4530,18 +4530,21 @@ step("那么", "windows.create 以 popup 类型且宽度为 520", () => {
 
 step("那么", "拖拽手柄仅 winmode 绑定且用 windows.update 改宽并持久化 lastBounds", () => {
   const shell = repoFile("src/ui/shell.js");
+  const winSrc = repoFile("src/ui/shell/windows.js"); // R6-PR2：实现出仓 shell/windows.js
   const css = repoFile("src/assets/m2.css");
   const sw = repoFile("src/background/service-worker.js");
+  // 壳保留恰一次接线调用；实现锚点在 shell/windows.js 逐字保留
+  if (!shell.includes("bindWindowResize(root)")) throw new Error("壳缺独立窗缩放接线");
   // 手柄仅 winmode：有 .winmode 判定 + data-winmode 标记 + CSS 仅 winmode 显示
-  if (!shell.includes('root.querySelector(".winmode")')) throw new Error("未检测 winmode");
-  if (!shell.includes("data-winmode")) throw new Error("手柄未标记 winmode");
+  if (!winSrc.includes('root.querySelector(".winmode")')) throw new Error("未检测 winmode");
+  if (!winSrc.includes("data-winmode")) throw new Error("手柄未标记 winmode");
   if (!css.includes(".winmode.side") || !css.includes("max-width: none"))
     throw new Error("winmode 未解除 max-width");
   if (!css.includes(".win-resize-handle")) throw new Error("缺手柄样式");
   // 拖拽实时更新 + 松手持久化
-  if (!shell.includes("chrome.windows.update(currentWindowId"))
+  if (!winSrc.includes("chrome.windows.update(currentWindowId"))
     throw new Error("拖拽未调用 windows.update");
-  if (!shell.includes("store.saveBounds({ standaloneWidth")) throw new Error("松手未持久化宽度");
+  if (!winSrc.includes("store.saveBounds({ standaloneWidth")) throw new Error("松手未持久化宽度");
   // 开窗读保存宽度
   if (!sw.includes("lastBounds?.standaloneWidth")) throw new Error("开窗未读保存宽度");
   if (!sw.includes("normalizeStandaloneWidth")) throw new Error("缺宽度归一化");
@@ -4874,16 +4877,18 @@ step("那么", "saveBounds 合并写入而不清空其他 bounds 字段", async 
 
 step("那么", "拖拽起始宽度不依赖 outerWidth且监听可解绑并有失焦兜底", () => {
   const shell = repoFile("src/ui/shell.js");
-  // 起始宽度用保存宽度/clientWidth，不用 outerWidth
-  if (shell.includes("window.outerWidth")) throw new Error("仍在使用 outerWidth");
-  if (!shell.includes("lastBounds.standaloneWidth")) throw new Error("起始宽度未读保存值");
-  if (!shell.includes("document.documentElement?.clientWidth"))
+  const winSrc = repoFile("src/ui/shell/windows.js"); // R6-PR2：实现出仓 shell/windows.js
+  // 起始宽度用保存宽度/clientWidth，不用 outerWidth（壳与 windows 模块均不允许）
+  if (shell.includes("window.outerWidth") || winSrc.includes("window.outerWidth"))
+    throw new Error("仍在使用 outerWidth");
+  if (!winSrc.includes("lastBounds.standaloneWidth")) throw new Error("起始宽度未读保存值");
+  if (!winSrc.includes("document.documentElement?.clientWidth"))
     throw new Error("缺 clientWidth 回退");
   // 监听解绑 + blur/mouseleave 兜底
-  if (!shell.includes('removeEventListener("mousemove"')) throw new Error("mousemove 未解绑");
-  if (!shell.includes('removeEventListener("mouseup"')) throw new Error("mouseup 未解绑");
-  if (!shell.includes('window.addEventListener("blur"')) throw new Error("缺 blur 兜底");
-  if (!shell.includes('document.addEventListener("mouseleave"'))
+  if (!winSrc.includes('removeEventListener("mousemove"')) throw new Error("mousemove 未解绑");
+  if (!winSrc.includes('removeEventListener("mouseup"')) throw new Error("mouseup 未解绑");
+  if (!winSrc.includes('window.addEventListener("blur"')) throw new Error("缺 blur 兜底");
+  if (!winSrc.includes('document.addEventListener("mouseleave"'))
     throw new Error("缺 mouseleave 兜底");
   // saveBounds 合并语义（2026-11-29 阶段 C：实现迁入仓储门面）
   const storeSrc = repoFile("src/core/repository.js");
@@ -8325,34 +8330,38 @@ step("那么", "独立窗口 winmode 拖拽手柄契约保持不变", () => {
   const css = fs.readFileSync(path.join(REPO_ROOT, "src/assets/m2.css"), "utf8");
   if (!css.includes(".winmode.side")) throw new Error("winmode 专属规则应保留");
   const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
-  if (!shell.includes("data-winmode")) throw new Error("winmode 手柄接线应保留");
+  const winSrc = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/windows.js"), "utf8"); // R6-PR2
+  if (!shell.includes("bindWindowResize(root)")) throw new Error("壳缺独立窗缩放接线");
+  if (!winSrc.includes("data-winmode")) throw new Error("winmode 手柄接线应保留");
 });
 
 step("那么", "壳以 ResizeObserver 观察侧栏宽度写入窄常规宽三档类", () => {
   const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
-  if (!shell.includes("new ResizeObserver(")) throw new Error("应以 ResizeObserver 观察侧栏");
-  if (!shell.includes("w-narrow") || !shell.includes("w-normal") || !shell.includes("w-wide"))
+  const winSrc = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/windows.js"), "utf8"); // R6-PR2：分档实现出仓
+  if (!shell.includes("bindWidthBuckets(")) throw new Error("壳缺宽度分档接线");
+  if (!winSrc.includes("new ResizeObserver(")) throw new Error("应以 ResizeObserver 观察侧栏");
+  if (!winSrc.includes("w-narrow") || !winSrc.includes("w-normal") || !winSrc.includes("w-wide"))
     throw new Error("应写入 narrow/normal/wide 三档类");
   if (
-    !shell.includes("document.documentElement") ||
-    !shell.includes('rootEl.classList.toggle("w-narrow"')
+    !winSrc.includes("document.documentElement") ||
+    !winSrc.includes('rootEl.classList.toggle("w-narrow"')
   )
     throw new Error("档位类应写在 documentElement（modal 覆盖层不在 #side 内）");
 });
 
 step("那么", "分档阈值为小于320窄 320至479常规 480以上宽", () => {
-  const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
-  if (!shell.includes("320") || !shell.includes("480")) throw new Error("阈值应含 320/480");
+  const winSrc = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/windows.js"), "utf8"); // R6-PR2
+  if (!winSrc.includes("320") || !winSrc.includes("480")) throw new Error("阈值应含 320/480");
   const css = fs.readFileSync(path.join(REPO_ROOT, "src/assets/m2.css"), "utf8");
   if (!css.includes(".w-narrow .d") || !css.includes(".w-wide .sec-title"))
     throw new Error("CSS 应有窄/宽档样式契约（档位类在根节点覆盖 modal 覆盖层）");
 });
 
 step("那么", "无 ResizeObserver 环境安全跳过分档", () => {
-  const shell = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
-  const i = shell.indexOf("new ResizeObserver(");
-  const seg = shell.slice(Math.max(0, i - 400), i + 400);
-  if (!seg.includes("typeof ResizeObserver") && !shell.includes("typeof ResizeObserver"))
+  const winSrc = fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/windows.js"), "utf8"); // R6-PR2
+  const i = winSrc.indexOf("new ResizeObserver(");
+  const seg = winSrc.slice(Math.max(0, i - 400), i + 400);
+  if (!seg.includes("typeof ResizeObserver") && !winSrc.includes("typeof ResizeObserver"))
     throw new Error("应检查 typeof ResizeObserver 再使用");
 });
 
@@ -10034,7 +10043,9 @@ step("那么", "行内按钮分支先返回不触发整行折叠", () => {
 // ---- R6-PR1：主/PiP 树拖拽委托统一（防回潮 pin）----
 step("那么", "主/PiP 拖拽委托统一为 bindTreeDrag 且各仅绑定一次", () => {
   const shell = repoFile("src/ui/shell.js");
-  const defs = shell.split("const bindTreeDrag = (body, host, ctx = {}) => {").length - 1;
+  const dragSrc = repoFile("src/ui/shell/drag.js"); // R6-PR2：工厂出仓 shell/drag.js
+  const dragMod = dragSrc + "\n" + shell; // 实现与两端接线合并视图
+  const defs = dragMod.split("const bindTreeDrag = (body, host, ctx = {}) => {").length - 1;
   if (defs !== 1) throw new Error(`拖拽委托应仅一份实现 bindTreeDrag，实际 ${defs}`);
   const calls = (shell.match(/bindTreeDrag\(body, (mainHost|host),/g) || []).length;
   if (calls !== 2) throw new Error(`主宿主与 PiP 应各调用一次统一拖拽委托，实际 ${calls}`);
@@ -10042,21 +10053,29 @@ step("那么", "主/PiP 拖拽委托统一为 bindTreeDrag 且各仅绑定一次
     throw new Error("主宿主未接入统一拖拽委托");
   if (!shell.includes("bindTreeDrag(body, host, {});"))
     throw new Error("PiP 宿主未接入统一拖拽委托");
-  const dragStarts = (shell.match(/addEventListener\("dragstart"/g) || []).length;
+  const dragStarts = (dragMod.match(/addEventListener\("dragstart"/g) || []).length;
   if (dragStarts !== 1)
     throw new Error(`树区 dragstart 应仅绑定一次（统一委托内），实际 ${dragStarts}`);
 });
 
 step("那么", "拖拽悬停展开钩子仅经 ctx 注入主宿主", () => {
   const shell = repoFile("src/ui/shell.js");
+  const dragSrc = repoFile("src/ui/shell/drag.js"); // R6-PR2：工厂出仓 shell/drag.js
   // 悬停展开（D4）为主宿主专属差异点：只能经 bindTreeDrag 的 ctx 参数注入，不允许在工厂内
   // 按 host 写死分支（保持工厂与宿主解耦，PiP 不传 ctx 即天然无此行为）。
-  const i = shell.indexOf("const bindTreeDrag = (body, host, ctx = {}) => {");
-  const seg = shell.slice(i, shell.indexOf("bindTreeDrag(body, mainHost, {", i));
+  const i = dragSrc.indexOf("const bindTreeDrag = (body, host, ctx = {}) => {");
+  // 工厂段到模块导出（return）为止：导出清单允许列出钩子名，工厂体内不得引用
+  const seg = dragSrc.slice(i, dragSrc.indexOf("return { bindTreeDrag", i));
   if (!seg.includes("ctx.onDragOverHit?.(")) throw new Error("悬停展开应经 ctx.onDragOverHit 注入");
   if (!seg.includes("ctx.onDragReset?.()")) throw new Error("拖拽收尾应经 ctx.onDragReset 注入");
   if (seg.includes("maybeHoverExpand")) throw new Error("拖拽工厂不得直接引用主宿主专属悬停展开");
   if (seg.includes("clearHoverExpand")) throw new Error("拖拽工厂不得直接引用主宿主专属悬停收尾");
+  const callSeg = shell.slice(shell.indexOf("bindTreeDrag(body, mainHost, {"));
+  if (
+    !callSeg.includes("onDragOverHit: maybeHoverExpand,") ||
+    !callSeg.includes("onDragReset: clearHoverExpand,")
+  )
+    throw new Error("主宿主应以 ctx 注入悬停展开/收尾钩子");
 });
 
 // ---- 新增需求：快捷栏主页按钮 ----
@@ -11078,6 +11097,8 @@ step("那么", "模型不因工具页改变叶子顺序", () => {
 
 /* ---------- 2026-12-04 P0-2：三端同步与手动刷新 ---------- */
 const shellSrc = () => fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell.js"), "utf8");
+// R6-PR2：拖拽域实现（D1~D5 事务/批量落点/回滚）出仓 shell/drag.js，锚点标识符逐字保留
+const dragSrc = () => fs.readFileSync(path.join(REPO_ROOT, "src/ui/shell/drag.js"), "utf8");
 const segFrom = (src, needle, len) => {
   const i = src.indexOf(needle);
   return i < 0 ? "" : src.slice(i, i + len);
@@ -11768,7 +11789,7 @@ step("那么", "批量落点起点紧跟目标窗口前一组末位之后", () =
 });
 
 step("那么", "多标签分支调用批量落点函数", () => {
-  const src = ctx.shell || shellSrc();
+  const src = dragSrc(); // R6-PR2：拖拽事务在 shell/drag.js
   if (!src.includes("orderOp.targetBrowserIndexBatch("))
     throw new Error("多标签拖拽应使用批量落点函数");
   if (!src.includes("for (const tabId of plan.order)"))
@@ -11776,7 +11797,7 @@ step("那么", "多标签分支调用批量落点函数", () => {
 });
 
 step("那么", "多标签分支不再一律移到 index 0", () => {
-  const src = ctx.shell || shellSrc();
+  const src = dragSrc(); // R6-PR2：拖拽事务在 shell/drag.js
   const seg = segFrom(src, "const plan = winTabs", 1400);
   if (!seg.includes("cursor = res && res.index != null ? res.index + 1 : cursor + 1")) {
     throw new Error("应逐个贴在前一个之后（用 move 返回的真实 index 推进）");
@@ -11784,7 +11805,7 @@ step("那么", "多标签分支不再一律移到 index 0", () => {
 });
 
 step("那么", "每个标签移动前记录原窗口与原 index", () => {
-  const src = ctx.shell || shellSrc();
+  const src = dragSrc(); // R6-PR2：拖拽事务在 shell/drag.js
   const seg = segFrom(src, "const beforeOf = new Map", 1000);
   if (!seg.includes("windowId: destWindowId, index: t.index"))
     throw new Error("应记录目标窗口内的原 index");
@@ -11793,7 +11814,7 @@ step("那么", "每个标签移动前记录原窗口与原 index", () => {
 });
 
 step("那么", "回滚使用记录的原窗口与原 index", () => {
-  const src = ctx.shell || shellSrc();
+  const src = dragSrc(); // R6-PR2：拖拽事务在 shell/drag.js
   const seg = segFrom(src, "let restoreFailed = 0", 700);
   if (!seg.includes("windowId: mv.windowId, index: mv.index"))
     throw new Error("回滚应使用记录的原位置");
@@ -11801,7 +11822,7 @@ step("那么", "回滚使用记录的原窗口与原 index", () => {
 });
 
 step("那么", "回滚失败只提示不抛", () => {
-  const src = ctx.shell || shellSrc();
+  const src = dragSrc(); // R6-PR2：拖拽事务在 shell/drag.js
   const seg = segFrom(src, "let restoreFailed = 0", 900);
   if (!seg.includes("restoreFailed += 1")) throw new Error("回滚失败应计数");
   if (!seg.includes("个标签未能还原到原位置")) throw new Error("回滚失败应给可读提示");
