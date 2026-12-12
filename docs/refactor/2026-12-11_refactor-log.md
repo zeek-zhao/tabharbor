@@ -154,4 +154,4 @@
 
 - **净减实测**：shell.js 3008→2111（**−897**）；PR 全 diff +1273/−1030（净 **+243**，新文件 actions 791 + events 276 = +1067 属预期搬迁开销，含 deps 活读改写与差异注释回填；方案书 PR-4 行预估出仓 ~670 行，实测出仓 897 行达标，shell.js 向 §2.4 口径 A 的薄壳目标继续收敛）。
 
-- **门禁证据**：BDD 655/655 + 行为快照一致；format:check 全绿；constraints 0 命中；compliance 0 命中；模块行数 actions 791 / events 276 / tree 432 / locate 200 / drag 595 / windows 141 / context 45 全 ≤950；循环依赖守门（各模块仅 import core/*）0 命中；真机 e2e 全过（含 badge 放宽后的 GitHub 加速链路）；committer 唯一。
+- **门禁证据**：BDD 655/655 + 行为快照一致；format:check 全绿；constraints 0 命中；compliance 0 命中；模块行数 actions 791 / events 276 / tree 432 / locate 200 / drag 595 / windows 141 / context 45 全 ≤950；循环依赖守门（各模块仅 import core/*）0 命中；真机 e2e 全过（含 badge 放宽后的 GitHub 加速链路）；committer 唯一。CI 实况：run 48933153509 首轮 e2e 在 badge「已生效」等待段偶发超时（15s 仍不足一次，该段 PR#46 起历史脆弱），rerun --failed 后 e2e pass（1m43s）+ test pass 双绿；若后续批次再犯，备选加固：等待窗口 30s 或以 storage.ghProxy.lastError 落库态作双哨兵（DOM badge 与 storage 同源，回归哨兵语义等价，本批未改）。
