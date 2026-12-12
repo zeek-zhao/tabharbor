@@ -155,3 +155,28 @@
 - **净减实测**：shell.js 3008→2111（**−897**）；PR 全 diff +1273/−1030（净 **+243**，新文件 actions 791 + events 276 = +1067 属预期搬迁开销，含 deps 活读改写与差异注释回填；方案书 PR-4 行预估出仓 ~670 行，实测出仓 897 行达标，shell.js 向 §2.4 口径 A 的薄壳目标继续收敛）。
 
 - **门禁证据**：BDD 655/655 + 行为快照一致；format:check 全绿；constraints 0 命中；compliance 0 命中；模块行数 actions 791 / events 276 / tree 432 / locate 200 / drag 595 / windows 141 / context 45 全 ≤950；循环依赖守门（各模块仅 import core/*）0 命中；真机 e2e 全过（含 badge 放宽后的 GitHub 加速链路）；committer 唯一。CI 实况：run 48933153509 首轮 e2e 在 badge「已生效」等待段偶发超时（15s 仍不足一次，该段 PR#46 起历史脆弱），rerun --failed 后 e2e pass（1m43s）+ test pass 双绿；若后续批次再犯，备选加固：等待窗口 30s 或以 storage.ghProxy.lastError 落库态作双哨兵（DOM badge 与 storage 同源，回归哨兵语义等价，本批未改）。
+
+
+## L-012 · R6-PR5 panels/backup/pip 出仓 + 薄壳收敛（2026-12-12，分支 refactor/r6-pr5，PR 待评审合并）
+
+- **改动范围**：方案书 docs/refactor/2026-12-12_r6-plan.md §1.3、§4 PR-5 行、§5 风险 3/5。R6 拆分收官批：`shell/panels.js`（941 行：F1~F5 面板域——设置/备份面板生命周期与渲染、saveSettingsPatch/syncSettingRows、runToolAction 共享工具栏分发、renderView 整树渲染管线、bindEditNewModals、newtab 探测）、`shell/guide.js`（23 行：GUIDE_HTML 模板，自 panels 域独立出仓保 panels ≤950）、`shell/backup.js`（449 行：G1~G4 备份恢复域——syncBackupFields/refreshBackups/bindBackupControls/runAutoBackup 接线；io.js 语义别名链 R5-P1 已收敛，未重复改动）、`shell/pip.js`（361 行：PiP 宿主域——documentPictureInPicture 生命周期、buildShellSkeleton（物理迁入，TOOL_SVG 随迁）、PiP 侧控制器装配与委托调用侧接线；click/drag 委托实现在 PR-1 已统一，pip.js 仅装配）。同时共享基座下沉 `shell/context.js`（45→396：视图态 let/宿主注册表/toast-say/浏览器 API 性能包装/SEARCH_DEBOUNCE_MS 防抖/mountSideTemplate）。shell.js 2111→**180**（口径 A 薄壳验收线，仅余物理导出探针 + bootShell 装配 + 自动装配 IIFE），shell.js 从 R6 前 4025 → 180（**−3845**，累计口径）。
+
+- **语义差异点清单**（逐条保行为、写入对应模块注释）：
+  1. runToolAction 默认参数 `host = deps.mainHost` 活读（宿主可重注册，禁工厂期冻结）；panels.js:823 委托回调同口径活读 deps.mainHost。
+  2. saveSettingsPatch 主题广播经本地别名 applyThemeFn 转发（panels.js:441），allHosts() 遍历语义不变。
+  3. PiP 宿主对象 view: pipState 改 deps.pipState 工厂期快照——宿主对象字面量求值一次，与原闭包裸名语义等价（pip.js 注释）。
+  4. buildShellSkeleton 克隆残留态重置（弹窗隐藏/密码框清空/文件选择器清空）逐字随迁。
+  5. bootShell 装配顺序保持：context 基座 → tree/locate/drag/actions/events/panels/guide/backup/windows → pip（pip 依赖前序装配完成）。
+
+- **pin 改写清单**（方案书 §3.2 panels/backup/pip 三表预估 39 条；锚点断言体语义不动只换数据源）：
+  1. features/*.feature 24 条「src/ui/shell.js 包含 X」改指实际模块（02_shell 20 + 01_model 1 + 06_visual 2 + 15_homepage_audit 1）：renderTree→tree、restoreLast/copyContent/copyFormat/renderKeyTables/全屏卡片待实现/history/bookmarks→panels、GUIDE_HTML→guide、updateTrashBadge→tree、documentPictureInPicture/requestWindow→pip 等。
+  2. bdd.steps.mjs 红线清单改为**动态目录扫描** shellLayerFiles()（readdirSync src/ui/shell/*.js + shell.js 排序拼接）——后续批次新增模块零维护，漏检面归零；38 处 repoFile("src/ui/shell/*") 直读已覆盖各域。
+  3. bdd.steps.mjs 壳层级切片/计数断言约 40 组改「全层拼接源」shellLayer()（模块字典序在前、shell.js 收尾，定义先于装配的切片语义）：右键菜单、星标 4 行、visibleModel、ctx.dispatchShell/copyShell/pipShell/toggleShell/newtabShell 单体读源点、dragMod、manualResync 文案段、PiP 宿主化场景 5 步数据源（createShellController→pip、allHosts→context、saveSettingsPatch/bindEditNewModals→panels）等。
+  4. 锚点兼容性放宽 3 处（强度不变，repo 既有 (?:deps\.)? 先例）：runToolAction 定义正则、mainDelegate 计数正则、applyTheme(?:Fn)? 广播锚点——deps.* 活读改写改变 needle 字面量所致（L-011 踩坑①延续）。
+  5. deps.pipState needle 类：pip.js 补 `const pipState = deps.pipState` 速记行使锚点逐字保住（实现不 变，仅补别名）。
+
+- **踩坑记录**：①行号视图错位——python 行手术用 sed 行号定位会因前序编辑偏移，最终以 awk/grep 复核为准；②BDD 顺序执行使场景首步失败会跳过后续步，逐轮修复暴露连锁 FAIL（21→4→2→1→0 五轮收敛，全部为 pin 数据源类，无生产语义类）；③pip.js 物理迁入 buildShellSkeleton 时分两次编辑曾留函数体缺口（语法断裂），node --check 前置验证拦截；④gh 加速段 e2e 偶发 badge 等待超时：临时探针（独立第二实例 + pageerror/console 捕获）定位为——headless 下 optional_host_permissions 未预授时 chrome.permissions.request 永久挂起（等一个永远弹不出的原生窗），apply 串行队列被卡死、落库静默不发生；e2e 自身已用「manifest 提升 host_permissions 安装即授予」规避（granted 立即返回 true），探针按同款预授后 badge 链路全绿（已生效 4 条 + 排除域正确），证明 PR-5 未触碰该链路（core gh-proxy 零改动），此前失败属 L-011 在案的 SW 冷启动抖动，非本批缺陷。
+
+- **净减实测**：shell.js 2111→180（单文件口径 **−1931**）；PR 全 diff tracked +572/−2139 + 新文件 panels 941/guide 23/backup 449/pip 361（+1774）→ 净 **+207**（预期搬迁开销：deps 活读改写、差异注释回填、共享基座下沉 context.js +351；方案书 §2.4 口径 A 的 shell.js ≤180 薄壳验收线达成）。
+
+- **门禁证据**：BDD 655/655 + 行为快照一致；format:check 全绿；constraints 0 命中；compliance 0 命中；模块行数 panels 941 / actions 799 / drag 595 / backup 449 / tree 432 / pip 361 / events 279 / context 396 / locate 200 / windows 141 / guide 23 全 ≤950，shell.js 180 = 口径 A 验收线；依赖单向（backup/panels/pip 仅 import ./context.js，互不 import、不 import shell.js）0 循环；真机 e2e 一轮全过；committer 唯一。

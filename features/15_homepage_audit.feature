@@ -63,5 +63,5 @@
 
   # L4：只按 tabId，无 URL 兜底注释口径
   场景: L4 清理 url 兜底旧注释口径
-    那么 "src/ui/shell.js" 不包含 "url（兜底）双键索引"
+    那么 "src/ui/shell/tree.js" 不包含 "url（兜底）双键索引"
     并且 "src/ui/render.js" 不包含 "url 兜底索引"
