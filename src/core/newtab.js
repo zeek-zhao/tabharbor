@@ -8,7 +8,7 @@
 // 纯函数、零 IO：BDD 直接构造标签数组断言，不依赖真实 chrome。
 
 /** 地址是否就是扩展主页（容忍 query / hash 后缀，不做模糊前缀匹配）。 */
-export function isHomePageUrl(url, homeUrl) {
+function isHomePageUrl(url, homeUrl) {
   const u = String(url || "");
   const h = String(homeUrl || "");
   if (!u || !h) return false;

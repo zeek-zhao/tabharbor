@@ -12,8 +12,8 @@
 // U5（2026-11-24 UI 审计）：规则层正式登记 leaf→window（标签拖到 R1 顶层空白区升级为独立窗口，
 // 由 model.promoteLeafToTopWindow 实现），与 group→window / window→group 同属层级互转规则集。
 
-export const LEVEL = Object.freeze({ window: 1, group: 2, tab: 3 });
-export const BUCKETS = Object.freeze({
+const LEVEL = Object.freeze({ window: 1, group: 2, tab: 3 });
+const BUCKETS = Object.freeze({
   window: "windows",
   group: "groups",
   tab: "tabs",

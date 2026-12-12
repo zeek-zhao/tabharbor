@@ -1,7 +1,7 @@
 // TabHarbor 扩展内部主页脚本。
 // 从 chrome.storage 读 settings.homepage（Q1-Q4 定稿），渲染居中搜索框 + 常用网址网格，
 // 配置（引擎 / 自定义引擎 / 常用网址增删改排序）改动即持久化，主题跟随插件深/浅色。
-import * as store from "../core/store.js";
+import * as store from "../core/repository.js";
 import * as hp from "../core/homepage.js";
 import * as weather from "../core/weather.js";
 import * as onlineWp from "../core/wallpaper-online.js";

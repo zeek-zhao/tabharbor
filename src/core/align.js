@@ -24,10 +24,10 @@ import { AUTO_INSERTED_FLAG } from "./order.js";
 export { DEFAULT_WINDOW_TITLE } from "./model.js";
 // 历史默认节点标题（旧版本系统默认值），仅用于迁移识别，不用于新建。
 const LEGACY_WINDOW_TITLES = ["当前浏览器窗口"];
-export const CURRENT_WINDOW_TITLE = DEFAULT_WINDOW_TITLE; // 兼容旧导入（指向新默认值）
+const CURRENT_WINDOW_TITLE = DEFAULT_WINDOW_TITLE; // 兼容旧导入（指向新默认值）
 
 // 把历史系统默认节点迁移为新默认标题；无法识别为用户手工命名的窗口不动。
-export function migrateDefaultWindowTitles(model) {
+function migrateDefaultWindowTitles(model) {
   let migrated = 0;
   for (const w of model.windows || []) {
     if (LEGACY_WINDOW_TITLES.includes(w.title) || /^窗口\s*\d+$/.test(w.title)) {

@@ -10,13 +10,13 @@
 // - KEY 只进内存/存储，不进备份导出、不写日志。
 
 /** 规则 ID 号段基准：9100 为保留位，实际使用 9101–9105。 */
-export const RULE_ID_BASE = 9100;
+const RULE_ID_BASE = 9100;
 
 /** 默认代理地址（与 ai-tools 独立扩展一致，复用同一个 Worker 与同一把 PROXY_KEY）。 */
 export const DEFAULT_GH_PROXY_HOST = "cloudflare-github-proxy.zeek-zhao.workers.dev";
 
 /** 唯一允许的代理域名后缀（已定口径 1：不做自定义域名）。 */
-export const GH_PROXY_HOST_SUFFIX = ".workers.dev";
+const GH_PROXY_HOST_SUFFIX = ".workers.dev";
 
 /**
  * 五通道映射：id 由 RULE_ID_BASE 递增生成，label 同时是 Worker 通道名。
@@ -64,7 +64,7 @@ export const GH_PROXY_CHANNELS = [
 export const RULE_IDS = GH_PROXY_CHANNELS.map((_, i) => RULE_ID_BASE + 1 + i);
 
 /** 参与重定向的请求类型：刻意不含 websocket（redirect 不支持，混入会导致整批规则失效）。 */
-export const GH_PROXY_RESOURCE_TYPES = [
+const GH_PROXY_RESOURCE_TYPES = [
   "main_frame",
   "sub_frame",
   "stylesheet",
@@ -83,7 +83,7 @@ export const GH_PROXY_WILDCARD_ORIGIN = "https://*.workers.dev/*";
 
 /** 默认通道开关：github 网页通道默认关（2026-12-04 复核：main_frame 重定向会改写地址栏、
  *  破坏 GitHub 会话 Cookie 作用域/同源 fetch/OAuth redirect_uri，默认只代理四个数据通道）。 */
-export const DEFAULT_GH_PROXY_CHANNELS = Object.freeze({
+const DEFAULT_GH_PROXY_CHANNELS = Object.freeze({
   gh: false,
   api: true,
   raw: true,
@@ -92,7 +92,7 @@ export const DEFAULT_GH_PROXY_CHANNELS = Object.freeze({
 });
 
 /** 页面加速默认关：github.com 网页代理是实验能力，用户显式开启并知晓地址栏代价后才生效。 */
-export const DEFAULT_GH_PROXY_PAGE_PROXY = false;
+const DEFAULT_GH_PROXY_PAGE_PROXY = false;
 
 /** 设置默认值：passBackup 默认关（Token 不出本机，已定口径 2）；
  *  mode 默认 path（2026-12-04 复核：Cookie 模式依赖第三方 Cookie，浏览器策略可能拦截导致 401）。 */
@@ -111,7 +111,7 @@ export const DEFAULT_GH_PROXY = Object.freeze({
 });
 
 /** 允许的鉴权模式：cookie（URL 不含 KEY）/ path（URL 带 /KEY/，与命令行 git 一致）。 */
-export const GH_PROXY_MODES = ["cookie", "path"];
+const GH_PROXY_MODES = ["cookie", "path"];
 
 /**
  * 代理地址归一化：去协议头、去尾斜杠与路径、转小写。

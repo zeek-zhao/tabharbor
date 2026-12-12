@@ -33,7 +33,7 @@ const WMO = {
 };
 // 2026-11-29 复核 D3：定位权限状态 → 可读文案（纯函数，便于 BDD 直接断言）。
 // 红线：不承诺「在扩展内重新授权即可」——浏览器定位权限只能在浏览器/系统站点权限里恢复。
-export const GEO_PERMISSION_STATES = ["granted", "denied", "prompt", "unknown"];
+const GEO_PERMISSION_STATES = ["granted", "denied", "prompt", "unknown"];
 
 export function geoPermissionText(state) {
   const s = GEO_PERMISSION_STATES.includes(state) ? state : "unknown";
