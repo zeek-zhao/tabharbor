@@ -111,7 +111,7 @@
 那么 "src/ui/render.js" 不包含 "class=\"open-x\"
 那么 "src/ui/render.js" 包含 "close-x"
 那么 "src/assets/m2.css" 不包含 ".open-x"
-那么 "src/ui/shell.js" 包含 "closeLeaf"
+那么 "src/ui/shell/actions.js" 包含 "closeLeaf"
 
 场景: D6 备份面板按原型 opt-row 结构（备份方式/本地格式/子面板切换/三种导入入口）
 那么 "src/window/window.html" 包含 "data-setting=\"backup\""

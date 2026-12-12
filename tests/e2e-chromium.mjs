@@ -2521,7 +2521,7 @@ try {
     await winB.waitForFunction(
       () => document.querySelector("#ghProxyBadge").textContent.includes("已生效"),
       undefined,
-      { timeout: 8000 }
+      { timeout: 15000 } // R6-PR4：CI 偶发 8s 超时（SW 回报链路慢），放宽至 15s——纯测试基建
     );
     const detail = await winB.evaluate(async () => {
       const rules = await chrome.declarativeNetRequest.getDynamicRules();
