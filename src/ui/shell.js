@@ -1,5 +1,4 @@
-// TH2 双模式壳启动（FR-001）：两页面共用本模块——同一渲染入口、同一存储键读取。
-// R6-PR5（2026-12-12）薄壳收敛（方案书 r6-plan §1.3 §4 PR-5，验收口径 A）：
+// TH2 双模式壳启动（FR-001）：两页面共用本模块——同一渲染入口、同一存储键读取。；R6-PR5（2026-12-12）薄壳收敛（方案书 r6-plan §1.3 §4 PR-5，验收口径 A）：
 // 面板/备份/PiP/Guide 域出仓 src/ui/shell/* 后，本文件只保留「物理导出探针 re-export +
 // bootShell 域装配编排 + 页面自动装配 IIFE」；各域实现唯一一份地住在 shell/* 模块
 // （§3.2 pin 已随迁改指实际模块；宿主基座/模板装配/共享防抖在 shell/context.js）。
@@ -30,8 +29,7 @@ import { bindWidthBuckets, bindWindowResize } from "./shell/windows.js";
 import { GUIDE_HTML } from "./shell/guide.js";
 
 // 物理导出探针：bdd.steps:1598/1603 读 shell.themeOf/applyTheme（唯一实现在 panels.js）；
-// bdd.steps:7692/7708 读 shell.createSearchDebouncer/SEARCH_DEBOUNCE_MS（唯一实现在
-// context.js）。re-export 保探针零改动。
+// bdd.steps:7692/7708 读 shell.createSearchDebouncer/SEARCH_DEBOUNCE_MS（唯一实现在；context.js）。re-export 保探针零改动。
 export { themeOf, applyTheme };
 export { SEARCH_DEBOUNCE_MS, createSearchDebouncer } from "./shell/context.js";
 
@@ -51,8 +49,7 @@ export async function bootShell(root) {
   const body = root.querySelector("#spBody");
   const shellCtx = createShellContext(createHostBase(root, body, m, initial.settings));
   extendShellContext(shellCtx, { ...(await loadRenderers()), GUIDE_HTML });
-  // A3（2026-11-29 复核 P1）：仓储写入失败必须可见——失败批次已回写 pending 可重试，
-  // 但 UI 不能沉默。每个壳只注册一次，避免重复提示。
+  // A3（2026-11-29 复核 P1）：仓储写入失败必须可见——失败批次已回写 pending 可重试，；但 UI 不能沉默。每个壳只注册一次，避免重复提示。
   if (typeof store.onWriteError === "function" && !globalThis.__thWriteErrorBound) {
     globalThis.__thWriteErrorBound = true;
     store.onWriteError(() => shellCtx.say("保存失败：改动尚未写入本地存储，请重试"));
@@ -65,8 +62,7 @@ export async function bootShell(root) {
   extendShellContext(shellCtx, createLocate(shellCtx));
   await applyOpenState();
 
-  // M1-1 启动归类（FR-024/027）：把浏览器已打开标签对齐到「当前浏览器窗口」（多退少补）。
-  // F2：有 windows API 时先做「真实窗口 ↔ 模型窗口」配对；P2：顺序对齐与落盘的唯一写者
+  // M1-1 启动归类（FR-024/027）：把浏览器已打开标签对齐到「当前浏览器窗口」（多退少补）。；F2：有 windows API 时先做「真实窗口 ↔ 模型窗口」配对；P2：顺序对齐与落盘的唯一写者
   // 是 service worker，UI 只重读结果；降级路径（无 runtime 通道）由 UI 同步且不落盘。
   // 注意 m 一律经 shellCtx.m 活读：reloadModelFromStore 会整体换绑注册表内的模型。
   try {
@@ -146,8 +142,7 @@ export async function bootShell(root) {
   bindBackupControls(mainHost);
   bindWidthBuckets(root.querySelector("#side"));
   bindWindowResize(root);
-  // 事件域（events.js）：标签事件 / storage.onChanged 80ms 合并增量刷新 / 主宿主 keydown
-  // 依赖的运行时引用登记后，单次 bindStoreEvents 完成全部接线。
+  // 事件域（events.js）：标签事件 / storage.onChanged 80ms 合并增量刷新 / 主宿主 keydown；依赖的运行时引用登记后，单次 bindStoreEvents 完成全部接线。
   extendShellContext(shellCtx, {
     runToolAction,
     saveSettingsPatch,

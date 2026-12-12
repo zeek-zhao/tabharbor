@@ -11,8 +11,7 @@
 //                 refreshKeyTables / saveKeymap / onKeymapListClick
 //   F1  工具栏    searchInput 防抖接线 / SETTING_KEY / syncSettingRows /
 //                 saveSettingsPatch / syncOpenOnlyButtons / syncOpenModeButtons /
-//                 syncQuickbarToggles / manualResync
-//   F2  设置面板  bindSettingPanelControls（主宿主立即绑定）
+//                 syncQuickbarToggles / manualResync；  F2  设置面板  bindSettingPanelControls（主宿主立即绑定）
 //   F3  快捷栏    toggleTheme / runToolAction / quickbar·searchbar 统一委托 /
 //                 body 右键菜单屏蔽（树交互保护，随 E3 段落随迁）
 //   G4  回收站    trashPurgeTimer/Armed / syncTrashPurgeBtn / resetTrashPurge /
@@ -22,12 +21,9 @@
 // shell.js / 兄弟模块。共享态经 deps（shell/context.js 注册表）注入：
 //   - 可重绑定（let）的 m/settings/openIds/searchQ 一律 deps.<key> 活读；
 //     整体换绑写 deps.settings = …（saveSettingsPatch 等），与原闭包 let 赋值等价。
-//     有 await 的 handler 在入口取一次 const settings = deps.settings（面板操作瞬间
-//     模型不换绑，与原闭包逐次读绑定的实际时序一致）。
-//   - 跨域产物（tree/locate/backup/pip/actions）经惰性转发包装（调用时刻活读注册表），
-//     严禁工厂创建期一次性解构缓存（引导期尚未登记会缓存 undefined）。
-//   - host 默认参数一律 `= deps.mainHost`：调用时刻求值，与原闭包默认参数等价。
-// 函数体除上述注入点外逐字随迁（方案书 §3.2：pin 切片锚点随函数迁移）。
+//     有 await 的 handler 在入口取一次 const settings = deps.settings（面板操作瞬间；    模型不换绑，与原闭包逐次读绑定的实际时序一致）。
+//   - 跨域产物（tree/locate/backup/pip/actions）经惰性转发包装（调用时刻活读注册表），；    严禁工厂创建期一次性解构缓存（引导期尚未登记会缓存 undefined）。
+//   - host 默认参数一律 `= deps.mainHost`：调用时刻求值，与原闭包默认参数等价。；函数体除上述注入点外逐字随迁（方案书 §3.2：pin 切片锚点随函数迁移）。
 // ============================================================================
 
 import * as store from "../../core/repository.js";
@@ -40,8 +36,7 @@ import * as align from "../../core/align.js";
 import { findNode, addWindow, DEFAULT_WINDOW_TITLE } from "../../core/model.js";
 import { createSearchDebouncer, queryRealWindows, requestSwResync } from "./context.js";
 
-// FR-045/054：主题解析——仅接受 light，其余（含缺省）一律深色。
-// （原 shell.js 物理导出，R6-PR5 随面板域迁入；薄壳 re-export 保持
+// FR-045/054：主题解析——仅接受 light，其余（含缺省）一律深色。；（原 shell.js 物理导出，R6-PR5 随面板域迁入；薄壳 re-export 保持
 // bdd.steps:1598/1603 的 shell.themeOf/applyTheme 探针零改动。）
 export function themeOf(settings) {
   return settings && settings.theme === "light" ? "light" : "dark";
@@ -243,8 +238,7 @@ export function createPanels(deps) {
   bindEditNewModals(deps.mainHost);
 
   // ---- AI 任务：快捷键动作注册表 UI（录制 / 冲突提示 / 恢复默认）----
-  // 2026-11-28 复核 G3：录制捕获监听器统一挂移除函数——切换录制目标/取消/弹窗关闭时
-  // 都先清理上一次捕获，杜绝 keydown 捕获监听器泄漏与双捕获竞态。
+  // 2026-11-28 复核 G3：录制捕获监听器统一挂移除函数——切换录制目标/取消/弹窗关闭时；都先清理上一次捕获，杜绝 keydown 捕获监听器泄漏与双捕获竞态。
   // 2026-11-29 AI 任务（阶段 B）：录制表与只读指南表共用 renderKeyTables，同一份生效 keymap；
   // 删除静态 KEYS_TABLE，只读表一律从当前 keymap 动态生成（改键后两表同步）。
   let keymapRecording = null; // 正在录制的动作 id
@@ -339,8 +333,7 @@ export function createPanels(deps) {
         refreshKeyTables();
         return;
       }
-      // 2026-11-29 复核 B1：面板动作不得与浏览器全局命令同号——同号会被浏览器先截获，
-      // 面板动作「按了没反应」。这里直接拒绝保存并说明原因。
+      // 2026-11-29 复核 B1：面板动作不得与浏览器全局命令同号——同号会被浏览器先截获，；面板动作「按了没反应」。这里直接拒绝保存并说明原因。
       const globalConflicts = keymap.findGlobalConflicts(binding);
       if (globalConflicts.length) {
         toast(`与浏览器全局命令「${globalConflicts[0].label}」重号，请换一个键`);
@@ -364,15 +357,12 @@ export function createPanels(deps) {
   });
 
   // ---- #30 工具栏：定位 / 展收全部 / 搜索 ----
-  // U1（2026-11-24 UI 审计）：已移除顶部全局「新建分组」按钮（三处 quickbar 同步删除），
-  // 新建分组入口保留在窗口/分组行内「添加分组」加号与右键菜单。
+  // U1（2026-11-24 UI 审计）：已移除顶部全局「新建分组」按钮（三处 quickbar 同步删除），；新建分组入口保留在窗口/分组行内「添加分组」加号与右键菜单。
   // R6-PR3：定位域（E6）出仓至 shell/locate.js（定位/展收由 runToolAction 分发）。
-  // C6（2026-12-02 复核）：定位 / 展开收起统一由 runToolAction 分发（下方快捷栏委托），
-  // 这里不再单独绑定，避免同一按钮双监听导致一次点击执行两遍。
+  // C6（2026-12-02 复核）：定位 / 展开收起统一由 runToolAction 分发（下方快捷栏委托），；这里不再单独绑定，避免同一按钮双监听导致一次点击执行两遍。
   const searchInput = root.querySelector("#q");
   // 2026-11-28 浏览器实测任务：搜索输入 120ms 防抖（逐键全量渲染卡顿主因之一）。
-  // 2026-11-29 复核 D1：改走共享防抖工具（shell/context.js），主壳/独立窗/PiP 行为一致，
-  // 旧渲染可被取消。
+  // 2026-11-29 复核 D1：改走共享防抖工具（shell/context.js），主壳/独立窗/PiP 行为一致，；旧渲染可被取消。
   const searchDebouncer = createSearchDebouncer(() => render());
   searchInput?.addEventListener("input", () => {
     deps.searchQ = searchInput.value;
@@ -459,8 +449,7 @@ export function createPanels(deps) {
       btn.title = on ? "只看已打开：开（点击显示全部）" : "只看已打开：关（点击只看已打开）";
     }
   };
-  // P0-2（2026-12-02 审计）：「前后台打开」单按钮三端状态同步——
-  // aria-pressed 反映「当前是否后台打开」，title 随模式切换提示下一步动作。
+  // P0-2（2026-12-02 审计）：「前后台打开」单按钮三端状态同步——；aria-pressed 反映「当前是否后台打开」，title 随模式切换提示下一步动作。
   const syncOpenModeButtons = () => {
     const settings = deps.settings;
     const background = (settings && settings.openTabMode) === "background";
@@ -472,15 +461,13 @@ export function createPanels(deps) {
       btn.title = background ? "后台打开：开（点击切回前台）" : "后台打开：关（点击切到后台）";
     }
   };
-  // O12（2026-12-02 提示词）：「只看已打开」「前后台打开」两枚快捷栏开关的**唯一**同步入口。
-  // 此前只在「设置变更」与「打开设置弹窗」时同步，启动/新宿主创建时不调用 →
+  // O12（2026-12-02 提示词）：「只看已打开」「前后台打开」两枚快捷栏开关的**唯一**同步入口。；此前只在「设置变更」与「打开设置弹窗」时同步，启动/新宿主创建时不调用 →
   // 设置已持久化、过滤也生效，但按钮仍显示 HTML 默认态（看起来像开关没生效）。
   const syncQuickbarToggles = () => {
     syncOpenOnlyButtons();
     syncOpenModeButtons();
   };
-  // P0-2（2026-12-02 审计）：手动刷新同步——把启动时的快照同步流程提炼为可随时触发的动作。
-  // 查询真实窗口与打开标签 → 快照同步 → 有变更则保存模型并刷新主宿主与 PiP 视图；
+  // P0-2（2026-12-02 审计）：手动刷新同步——把启动时的快照同步流程提炼为可随时触发的动作。；查询真实窗口与打开标签 → 快照同步 → 有变更则保存模型并刷新主宿主与 PiP 视图；
   // 无变更也给出「已同步」反馈；错误路径可读提示，不静默失败。
   const manualResync = async () => {
     try {
@@ -544,8 +531,7 @@ export function createPanels(deps) {
     r.querySelectorAll(".cat-tab").forEach((tab) => {
       tab.addEventListener("click", () => activateCat(tab.dataset.cat));
     });
-    // v0.6.0 §3：恢复默认设置（二次确认，保留 Token/Gist 标识/盐/主页数据）。
-    // 用独立的 armed 状态与定时器，避免误触；执行后整页同步各面板。
+    // v0.6.0 §3：恢复默认设置（二次确认，保留 Token/Gist 标识/盐/主页数据）。；用独立的 armed 状态与定时器，避免误触；执行后整页同步各面板。
     let resetArmed = false;
     let resetTimer = null;
     const resetBtn = r.querySelector("#btnResetDefaults");
@@ -606,8 +592,7 @@ export function createPanels(deps) {
             "打开方式已设为：" + (value === "window" ? "独立窗口" : "侧边栏")
           );
         // M6/B4 + U6（2026-11-24 UI 审计）：备份目标只留本地/GitHub——
-        // 去 localFormat 三格式；R7：backupTarget 仅记录「上次目标」并供定时 alarm 依赖，
-        // 手动备份由卡片显式确认触发。
+        // 去 localFormat 三格式；R7：backupTarget 仅记录「上次目标」并供定时 alarm 依赖，；手动备份由卡片显式确认触发。
         else if (name === "backup") {
           void saveSettingsPatch({ backupTarget: value });
           const sub =
@@ -656,34 +641,39 @@ export function createPanels(deps) {
       toast(nextMode === "background" ? "已切换为后台打开" : "已切换为前台打开");
     });
     // P0-5（2026-12-02 审计）：新标签页接管指引四入口。
-    r.querySelector("#newtabOpenExtensions")?.addEventListener("click", async () => {
-      try {
-        await chrome.tabs.create({ url: "chrome://extensions/" });
-        toast("已打开扩展管理页");
-      } catch (err) {
-        say("打开扩展管理页失败：" + (err && err.message ? err.message : err));
-      }
-    });
-    r.querySelector("#newtabOpenHome")?.addEventListener("click", async () => {
-      try {
-        await chrome.tabs.create({ url: chrome.runtime.getURL("home/home.html") });
-        toast("已打开插件主页");
-      } catch (err) {
-        say("打开主页失败：" + (err && err.message ? err.message : err));
-      }
-    });
-    r.querySelector("#newtabOpenTest")?.addEventListener("click", async () => {
-      try {
-        await chrome.tabs.create({ url: "chrome://newtab/" });
-        toast("已打开新标签页；可回到本页点「重新检测」核对是否接管");
-      } catch (err) {
-        say("打开新标签页失败：" + (err && err.message ? err.message : err));
-      }
-    });
+    // P0-5（2026-12-02 审计）：新标签页接管指引四入口——三个「打开页面」按钮统一表驱动（create → toast，失败 say）。
+    for (const [sel, urlOf, okMsg, failMsg] of [
+      [
+        "#newtabOpenExtensions",
+        () => "chrome://extensions/",
+        "已打开扩展管理页",
+        "打开扩展管理页失败",
+      ],
+      [
+        "#newtabOpenHome",
+        () => chrome.runtime.getURL("home/home.html"),
+        "已打开插件主页",
+        "打开主页失败",
+      ],
+      [
+        "#newtabOpenTest",
+        () => "chrome://newtab/",
+        "已打开新标签页；可回到本页点「重新检测」核对是否接管",
+        "打开新标签页失败",
+      ],
+    ]) {
+      r.querySelector(sel)?.addEventListener("click", async () => {
+        try {
+          await chrome.tabs.create({ url: urlOf() });
+          toast(okMsg);
+        } catch (err) {
+          say(failMsg + "：" + (err && err.message ? err.message : err));
+        }
+      });
+    }
     r.querySelector("#newtabRedetect")?.addEventListener("click", () => {
       syncSettingRows(host);
-      // 辅助检测：是否已有接管后的扩展主页标签。
-      // O10（2026-12-02 复核）：旧实现用 { active:true, currentWindow:true }，侧边栏/PiP 的
+      // 辅助检测：是否已有接管后的扩展主页标签。；O10（2026-12-02 复核）：旧实现用 { active:true, currentWindow:true }，侧边栏/PiP 的
       // currentWindow 是宿主自身窗口而非新标签页窗口，检测必然取错标签；改为跨窗口扫全部
       // 标签、按扩展主页 URL 身份判定（core/newtab.detectHomeTakeover），不依赖 currentWindow。
       void (async () => {
@@ -728,8 +718,7 @@ export function createPanels(deps) {
       next === "dark" ? "已切换为深色主题" : "已切换为浅色主题"
     );
   };
-  // ===== C6（2026-12-02 复核）：工具栏动作单一实现 =====
-  // 侧边栏 / 独立窗口 / 置顶小窗的快捷栏按钮统一走 runToolAction(act, host)，
+  // ===== C6（2026-12-02 复核）：工具栏动作单一实现 =====；侧边栏 / 独立窗口 / 置顶小窗的快捷栏按钮统一走 runToolAction(act, host)，
   // 只保留「置顶小窗」这类宿主差异按钮在各自文档内绑定，避免三端各写一套继续漂移。
   const runToolAction = async (act, host = deps.mainHost) => {
     const doc = host.doc;
@@ -765,14 +754,12 @@ export function createPanels(deps) {
       await refreshOpen();
       toast(deps.settings.linkShow ? "已显示链接" : "已隐藏链接");
     } else if (act === "open-only") {
-      // D4（2026-12-01 固化任务）：「只看已打开」开关——持久化设置，
-      // 本端 refreshOpen 重渲染；其他端经 settings 订阅（onChanged）同步。
+      // D4（2026-12-01 固化任务）：「只看已打开」开关——持久化设置，；本端 refreshOpen 重渲染；其他端经 settings 订阅（onChanged）同步。
       const settings = deps.settings;
       const next = !(settings && settings.openOnly);
       await saveSettingsPatch({ openOnly: next });
       await refreshOpen();
-      // P0-2（TH-PLAN-2026-12-02-02）：过滤视图变化后重对齐选中态，
-      // 被隐藏叶子的选中态不保留（落到首个可见叶子或清空）。
+      // P0-2（TH-PLAN-2026-12-02-02）：过滤视图变化后重对齐选中态，；被隐藏叶子的选中态不保留（落到首个可见叶子或清空）。
       realignSelectionToView(
         editOp.visibleModel(deps.m, {
           searchQ: host.view.searchQ,
@@ -803,8 +790,7 @@ export function createPanels(deps) {
         say("打开历史失败：" + err.message);
       }
     } else if (act === "home") {
-      // 2026-12-02 新增需求：按当前树选中位置解析目标窗口，把主页标签加入该窗口。
-      // O1（2026-12-02 复核）：无选中/节点已删时回退第一个模型窗口（不必先选再点）；
+      // 2026-12-02 新增需求：按当前树选中位置解析目标窗口，把主页标签加入该窗口。；O1（2026-12-02 复核）：无选中/节点已删时回退第一个模型窗口（不必先选再点）；
       // 模型为空才新建一个窗口节点，随后仍由 addTabToContainer 的离线建窗路径兜底。
       const m = deps.m;
       let topWin = homepage.resolveHomeTargetWindow(m, host.view.selectedId);
@@ -822,8 +808,7 @@ export function createPanels(deps) {
     btn.addEventListener("click", () => void runToolAction(btn.dataset.act, deps.mainHost));
   });
 
-  // 回收站列表（#31 接线：恢复 / 彻底删除）——宿主化，主页面与 PiP 共用。
-  // 2026-11-29 AI 任务（阶段 A）：新增「清空回收站」两步确认（3 秒窗口，空态禁用）。
+  // 回收站列表（#31 接线：恢复 / 彻底删除）——宿主化，主页面与 PiP 共用。；2026-11-29 AI 任务（阶段 A）：新增「清空回收站」两步确认（3 秒窗口，空态禁用）。
   let trashPurgeTimer = 0;
   let trashPurgeArmed = false;
   const syncTrashPurgeBtn = (host) => {

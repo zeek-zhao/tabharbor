@@ -3577,7 +3577,8 @@ step("那么", "定位前先同步浏览器快照再反查", () => {
 // R5：指南文案同步（静态）
 step("那么", "指南文案反映三分类与右下角反馈", () => {
   const src = repoFile("src/ui/shell/guide.js");
-  const guide = src.slice(src.indexOf("const GUIDE_HTML"), src.indexOf("// N3（m10950）"));
+  // R6-PR6：GUIDE_HTML 已物理独占 guide.js，切片直读至文件尾（原 N3 锚点随 PR-5 迁移失效，-1 边界脆弱点收敛）
+  const guide = src.slice(src.indexOf("const GUIDE_HTML"));
   if (guide.includes("五类") || guide.includes("备份与恢复、主页、复制、反馈"))
     throw new Error("指南仍含旧五类分类描述");
   if (guide.includes("右下角 GitHub") || guide.includes("页面右下角"))

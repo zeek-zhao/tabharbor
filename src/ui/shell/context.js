@@ -1,30 +1,24 @@
 // ============================================================================
 // src/ui/shell/context.js —— shell/* 模块共享上下文注册表（R6-PR2 新建）
 // ----------------------------------------------------------------------------
-// 方案书：docs/refactor/2026-12-12_r6-plan.md §1.3（目录结构与依赖单向规则）。
-// 职责：为 src/ui/shell/* 各模块提供唯一一份共享态/动作注入点，替代原先
-// 「所有逻辑都长在 bootShell 闭包里」的隐式共享。依赖单向约束（§1.3，PR-4 起
-// 以 grep 门禁固化）：shell/* 只许 import 本模块与 core/*，模块之间禁止互 import；
+// 方案书：docs/refactor/2026-12-12_r6-plan.md §1.3（目录结构与依赖单向规则）。；职责：为 src/ui/shell/* 各模块提供唯一一份共享态/动作注入点，替代原先
+// 「所有逻辑都长在 bootShell 闭包里」的隐式共享。依赖单向约束（§1.3，PR-4 起；以 grep 门禁固化）：shell/* 只许 import 本模块与 core/*，模块之间禁止互 import；
 // 共享态一律经本注册表注入，不得直接反向 import shell.js。
 //
 // 关于可重绑定（let）共享态：shell.js 的 m/settings/openIds/favicons/collapsed/
 // selectedId/searchQ 都是 let 绑定（导入恢复、设置保存、打开态同步都会整体换绑）。
-// 注册表对这些键一律以 **getter** 形式登记（见 shell.js 的 createShellContext 调用），
-// 消费方在「使用时刻」读取，拿到的一定是当前活引用；严禁消费方一次性解构缓存，
+// 注册表对这些键一律以 **getter** 形式登记（见 shell.js 的 createShellContext 调用），；消费方在「使用时刻」读取，拿到的一定是当前活引用；严禁消费方一次性解构缓存，
 // 否则换绑后立即读到陈旧模型（这正是 getter 注入要防的事故）。
 //
-// 稳定引用（root/body/toast/say/titleOf/refreshOpen/renderChildrenInner 等
-// 生命周期内不换绑的 const 与函数引用）可直接以值登记。
+// 稳定引用（root/body/toast/say/titleOf/refreshOpen/renderChildrenInner 等；生命周期内不换绑的 const 与函数引用）可直接以值登记。
 // ============================================================================
 // R6-PR5（2026-12-12）薄壳收敛：宿主基座（视图态 let / 宿主注册表 / toast/say）、
 // 浏览器 API 性能包装、共享防抖与接线样板自 shell.js 下沉本模块（方案书 §1.3 §4
-// PR-5）。shell.js 收敛为「物理导出探针 + bootShell 装配 + 自动装配 IIFE」薄壳后，
-// 这些共享实现唯一一份地住在本模块，shell/* 各模块经 import 本模块使用。
+// PR-5）。shell.js 收敛为「物理导出探针 + bootShell 装配 + 自动装配 IIFE」薄壳后，；这些共享实现唯一一份地住在本模块，shell/* 各模块经 import 本模块使用。
 
 import { findNode } from "../../core/model.js";
 import { perfCounters, markPerf } from "../../core/perf.js";
-// R1（2026-12-11）三宿主共享面板模板：静态导入，运行时零 fetch（C11 主动出站红线）。
-// R6-PR5：#side 壳页模板装配随薄壳收敛下沉本模块（mountSideTemplate）。
+// R1（2026-12-11）三宿主共享面板模板：静态导入，运行时零 fetch（C11 主动出站红线）。；R6-PR5：#side 壳页模板装配随薄壳收敛下沉本模块（mountSideTemplate）。
 import { PANEL_HTML } from "../../assets/panel.template.js";
 import { WIN_EXTRA_HTML } from "../../assets/win-extra.template.js";
 
@@ -36,8 +30,7 @@ import { WIN_EXTRA_HTML } from "../../assets/win-extra.template.js";
  * @returns {object} 注册表对象本身——消费方按需解构稳定键 / 经 `deps.<key>` 读 getter 键。
  */
 export function createShellContext(initial = {}) {
-  // 用属性描述符拷贝而不是展开：`{ ...initial }` 会立即调用 getter 把活引用快照成
-  // 一次性值，恰是本模块要防的陈旧引用事故；defineProperties 保持 getter 原样。
+  // 用属性描述符拷贝而不是展开：`{ ...initial }` 会立即调用 getter 把活引用快照成；一次性值，恰是本模块要防的陈旧引用事故；defineProperties 保持 getter 原样。
   const registry = {};
   Object.defineProperties(registry, Object.getOwnPropertyDescriptors(initial));
   return registry;
@@ -126,8 +119,7 @@ export async function queryRealWindows() {
   }
 }
 
-// P2（2026-12-04 复核）：顺序对齐与落盘的唯一写者是 service worker。
-// UI 只做「请求同步 → 重读存储 → 重渲染」：两边各持一份模型副本、各自算完再写盘时，
+// P2（2026-12-04 复核）：顺序对齐与落盘的唯一写者是 service worker。；UI 只做「请求同步 → 重读存储 → 重渲染」：两边各持一份模型副本、各自算完再写盘时，
 // 后写者会用自己较旧的副本覆盖对方刚算出的顺序（表现为「刚整理好又跳回去」）。
 export async function requestSwResync() {
   if (typeof chrome === "undefined" || typeof chrome.runtime?.sendMessage !== "function")
@@ -142,8 +134,7 @@ export async function requestSwResync() {
 
 // ---- 渲染器动态加载（R6-PR5 自 shell.js bootShell 内动态 import 收敛）----
 // C11：渲染器仍走动态 import（历史设计，方案书风险 4 保持现状）；本模块只负责
-// 「一次加载、返回命名空间」，装配处 extendShellContext(ctx, await loadRenderers())
-// 一行完成 9 个渲染函数回登记（键名 = render.js 导出名）。
+// 「一次加载、返回命名空间」，装配处 extendShellContext(ctx, await loadRenderers())；一行完成 9 个渲染函数回登记（键名 = render.js 导出名）。
 export async function loadRenderers() {
   return await import("../render.js");
 }
@@ -172,15 +163,12 @@ export function createHostBase(root, body, initialM, initialSettings) {
   let collapsed = new Set();
   let selectedId = null;
   let searchQ = "";
-  // ===== 合并审计 P1-2（2026-11-24）：宿主上下文（主页面 / PiP 各一份）=====
-  // 状态栏、toast、弹窗输入框按宿主文档隔离；核心数据动作共享闭包，
-  // 只把「宿主 DOM 读写」下沉到 host。say/toast 广播到所有存活宿主，
-  // 因此无论从哪个宿主触发操作，两个宿主都看到一致反馈（PiP 内不再看不到结果）。
+  // ===== 合并审计 P1-2（2026-11-24）：宿主上下文（主页面 / PiP 各一份）=====；状态栏、toast、弹窗输入框按宿主文档隔离；核心数据动作共享闭包，
+  // 只把「宿主 DOM 读写」下沉到 host。say/toast 广播到所有存活宿主，；因此无论从哪个宿主触发操作，两个宿主都看到一致反馈（PiP 内不再看不到结果）。
   let pipHost = null; // PiP 打开时赋值（shell/pip.js 装配期写回）
   let mainHost = null;
   let mainState = null;
-  // O5：视图同步钩子——PiP 控制器创建后由 shell/pip.js 写回其 render；
-  // PiP 未打开时为空操作。pipWin 同理（PiP window 句柄，关闭时写回 null）。
+  // O5：视图同步钩子——PiP 控制器创建后由 shell/pip.js 写回其 render；；PiP 未打开时为空操作。pipWin 同理（PiP window 句柄，关闭时写回 null）。
   let pipWin = null;
   let pipRefresh = () => {};
   // R7 / 2026-11-24 PiP 复用：PiP 控制器视图态（selected/collapsed/searchQ 各自持有；
@@ -286,8 +274,7 @@ export function createHostBase(root, body, initialM, initialSettings) {
     set pipHost(value) {
       pipHost = value;
     },
-    // mainHost 在 PiP 宿主创建时不会被整体重赋值（PR-5 起宿主对象唯一在此创建），
-    // 仍以 getter 暴露保持既有消费口径（deps.mainHost 活读）。
+    // mainHost 在 PiP 宿主创建时不会被整体重赋值（PR-5 起宿主对象唯一在此创建），；仍以 getter 暴露保持既有消费口径（deps.mainHost 活读）。
     get mainHost() {
       return mainHost;
     },
@@ -356,8 +343,7 @@ export function createHostBase(root, body, initialM, initialSettings) {
 
 // ---- 页面模板装配（R6-PR5 自 shell.js 自动装配 IIFE 下沉）----
 // TH2-E2E-001：真实浏览器页面装载时先装配 #side 骨架再 bootShell（此前仅 BDD 直接调用
-// bootShell，真实页面从未启动——Playwright 冒烟发现）。Node/BDD 导入环境无 document，
-// 守卫留在薄壳（装配调用侧）；本函数只做 DOM 装配，失败时给出可见错误占位并抛出。
+// bootShell，真实页面从未启动——Playwright 冒烟发现）。Node/BDD 导入环境无 document，；守卫留在薄壳（装配调用侧）；本函数只做 DOM 装配，失败时给出可见错误占位并抛出。
 // R1 三宿主去重：window/sidebar 壳页只保留 #side 容器，共享面板与窗口专属控件
 // （win-ctrl/btnPip）由本处在 bootShell 前注入，锚点用 data-anchor/data-at 声明。
 // C11（2026-12-11）：模板以 ES Module 字符串静态导入，运行时零 fetch（红线扫描 A 类）。

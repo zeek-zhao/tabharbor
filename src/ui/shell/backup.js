@@ -4,8 +4,7 @@
 // 方案书：docs/refactor/2026-12-12_r6-plan.md §1.3（G 区）/ §4 PR-5 / §3.2 pin 随迁。
 // 切片对应（原 shell.js 2110 行态）：G1 syncBackupFields(1636-1663)、G2 GitHub 加速
 // 面板装配与转发(1665-1676)、G3 refreshBackups(1677-1690)、G5 bindBackupControls
-// (1693-2024)、G6 主宿主绑定入口(2025，留薄壳装配段调用)。
-// 依赖注入：唯一 import 依赖为 shell/context.js（注册表），core/*、assets/* 为单向
+// (1693-2024)、G6 主宿主绑定入口(2025，留薄壳装配段调用)。；依赖注入：唯一 import 依赖为 shell/context.js（注册表），core/*、assets/* 为单向
 // 公共依赖；宿主换绑键（m/settings）一律经 deps getter 活读 / setter 换绑。
 // ============================================================================
 import * as store from "../../core/repository.js";
@@ -30,8 +29,7 @@ export function createBackup(deps) {
   // ---- 备份与导入导出（D6：原型 opt-row 面板） ----
   const syncBackupFields = (host = mainHost) => {
     deps.syncSettingRows(host); // 备份目标 opt-row 选中态（R7：backupTarget 记录上次目标/定时依赖）
-    // U6（2026-11-24 UI 审计）：两张卡片配置区默认折叠，由「配置备份」按钮展开；
-    // 这里不再按 backupTarget 抢先展开，避免打开设置时暴露配置/密码框。
+    // U6（2026-11-24 UI 审计）：两张卡片配置区默认折叠，由「配置备份」按钮展开；；这里不再按 backupTarget 抢先展开，避免打开设置时暴露配置/密码框。
     // M8/B5/Q3：Gist 字段（去 repo/branch/path）
     for (const [id, key, fallback] of [
       ["ghToken", "ghToken", ""],
@@ -59,8 +57,7 @@ export function createBackup(deps) {
 
   // ---- GitHub 加速（v0.6.0 §4.2：DOM 逻辑已抽到 gh-proxy-panel.js 工厂）----
   // 纯函数层在 core/gh-proxy.js（BDD 直测）；本模块只装配依赖并持有面板实例。
-  // 语义别名链已由 R5-P1 收敛（方案书 §3.2 备注）：saveSettingsPatch 为 panels.js
-  // 产物经 ctx 登记，这里直接消费，勿在此重复实现。
+  // 语义别名链已由 R5-P1 收敛（方案书 §3.2 备注）：saveSettingsPatch 为 panels.js；产物经 ctx 登记，这里直接消费，勿在此重复实现。
   const ghPanel = createGhProxyPanel({
     getSettings: () => deps.settings,
     chrome,
@@ -85,8 +82,7 @@ export function createBackup(deps) {
       })
     );
   };
-  // U6（2026-11-24 UI 审计）：「配置备份」按钮展开对应卡片配置项（先配置、后确认）。
-  // 备份与导入导出控件——宿主化，主页面与 PiP 共用同一套绑定（P0-1）。
+  // U6（2026-11-24 UI 审计）：「配置备份」按钮展开对应卡片配置项（先配置、后确认）。；备份与导入导出控件——宿主化，主页面与 PiP 共用同一套绑定（P0-1）。
   const bindBackupControls = (host) => {
     const r = host.root;
     r.querySelectorAll("[data-backup-expand]").forEach((btn) => {
@@ -99,18 +95,13 @@ export function createBackup(deps) {
         if (sibling) sibling.classList.add("hidden");
       });
     });
-    // D6：导入入口（自动嗅探）通过隐藏文件输入。
-    // 2026-11-25：btnImportLocal / btnImportHtml 复用同一文件输入 + 内容嗅探，
+    // D6：导入入口（自动嗅探）通过隐藏文件输入。；2026-11-25：btnImportLocal / btnImportHtml 复用同一文件输入 + 内容嗅探，
     // 用 data-import 属性标记来源，但后端始终按内容识别，不让用户先选格式。
-    r.querySelectorAll("[data-import]").forEach((btn) => {
-      btn.addEventListener("click", () => r.querySelector("#importFile")?.click());
-    });
-    r.querySelector("#btnImportLocal")?.addEventListener("click", () => {
-      r.querySelector("#importFile")?.click();
-    });
-    r.querySelector("#btnImportHtml")?.addEventListener("click", () => {
-      r.querySelector("#importFile")?.click();
-    });
+    // R6-PR6：三个导入入口（本地完整快照 / 书签 HTML / 通用导入）共用同一隐藏文件输入，格式由内容嗅探识别。
+    for (const sel of ["#btnImportLocal", "#btnImportHtml", "[data-import]"])
+      r.querySelectorAll(sel).forEach((btn) =>
+        btn.addEventListener("click", () => r.querySelector("#importFile")?.click())
+      );
     // 本地加密开关：切换密码框显隐，并记录偏好（仅开关状态，不存密码）。
     r.querySelector("#localEncrypt")?.addEventListener("click", async (event) => {
       const sw = event.currentTarget;
@@ -129,9 +120,7 @@ export function createBackup(deps) {
       const file = event.target.files?.[0];
       if (!file) return;
       try {
-        // R2（m10454）：导入不做全量替换——解析后的内容合并为单个「导入书签」
-        // 新窗口（含内部层级），当前树数据/设置/回收站全部保留；导入的窗口
-        // 可整体拖出内容/拖入分组/删除，与普通窗口一致。
+        // R2（m10454）：导入不做全量替换——解析后的内容合并为单个「导入书签」；新窗口（含内部层级），当前树数据/设置/回收站全部保留；导入的窗口；可整体拖出内容/拖入分组/删除，与普通窗口一致。
         // B3（2026-11-24）：按内容嗅探格式，不按文件后缀——误命名文件也能正确识别。
         let imported;
         const text = await file.text();
@@ -139,8 +128,7 @@ export function createBackup(deps) {
         if (sniffed.kind === "linkmap") {
           imported = await io.importLinkMap(sniffed.data);
         } else if (sniffed.kind === "json") {
-          // 纯书签树 JSON（无完整快照标记）：容错解析（只需三层树，缺 settings/trash 补空），
-          // 合并为「导入书签」窗口，不覆盖设置/回收站。
+          // 纯书签树 JSON（无完整快照标记）：容错解析（只需三层树，缺 settings/trash 补空），；合并为「导入书签」窗口，不覆盖设置/回收站。
           imported = await io.parseBookmarkTree(sniffed.data, { settings: deps.settings });
         } else if (sniffed.kind === "full-snapshot") {
           // 2026-11-25 P0：完整明文 JSON 快照 → 结构校验 → 二次确认 → 全量覆盖
@@ -158,13 +146,12 @@ export function createBackup(deps) {
             )
           )
             return;
-          await store.saveModel(restored);
+          await store.saveModel(restored); // R6-PR6：此段内联保留——pin@4503 切片断言校验→确认→写库序，提取 helper 会使切片失察（违规已回退）
           deps.m = restored;
           if (restored.settings) deps.settings = await store.saveSettings(restored.settings);
           await deps.applyOpenState();
           await deps.refreshOpen();
-          // v0.5.2（P1）：导出文件自 0.5.2 起剔除 ghToken，恢复后需用户重新填写。
-          // say 覆盖 status 文本，提示须合并进同一句，不能分两次调用冲掉主文案。
+          // v0.5.2（P1）：导出文件自 0.5.2 起剔除 ghToken，恢复后需用户重新填写。；say 覆盖 status 文本，提示须合并进同一句，不能分两次调用冲掉主文案。
           const tokenTip1 = !restored.settings?.ghToken
             ? "；Token 未随备份导出，请重新填写 GitHub Token"
             : "";
@@ -173,8 +160,7 @@ export function createBackup(deps) {
         } else if (sniffed.kind === "html") {
           imported = await io.importHTML(text, deps.m);
         } else if (sniffed.kind === "homepage") {
-          // M9/Q1：主页配置导入不解释格式、不弹格式选择；只保留一次破坏性覆盖确认，
-          // 确认后整体覆盖当前搜索引擎、自定义引擎、常用网址和壁纸配置（不合并）。
+          // M9/Q1：主页配置导入不解释格式、不弹格式选择；只保留一次破坏性覆盖确认，；确认后整体覆盖当前搜索引擎、自定义引擎、常用网址和壁纸配置（不合并）。
           if (
             !window.confirm(
               "导入将整体覆盖当前搜索引擎、自定义引擎、常用网址与壁纸配置，是否继续？"
@@ -232,8 +218,7 @@ export function createBackup(deps) {
         event.target.value = "";
       }
     });
-    // U6/Q3（2026-11-24 UI 审计）：本地备份「先配置后确认」——密码在展开的卡片里填写，
-    // 点「本地备份」确认后才执行；密码不落盘、不进文件、不写日志、不做会话暂存。
+    // U6/Q3（2026-11-24 UI 审计）：本地备份「先配置后确认」——密码在展开的卡片里填写，；点「本地备份」确认后才执行；密码不落盘、不进文件、不写日志、不做会话暂存。
     r.querySelector("#btnBackupNow")?.addEventListener("click", async () => {
       try {
         const encrypted = r.querySelector("#localEncrypt")?.classList.contains("on") === true;
@@ -265,8 +250,7 @@ export function createBackup(deps) {
         say("备份失败：" + io.describeRestoreError(error));
       }
     });
-    // Q3（2026-11-24 UI 审计）：GitHub 备份两步流程第二步——
-    // 第一步「保存并校验配置」成功后，才允许单独点「确认备份」上传加密完整包。
+    // Q3（2026-11-24 UI 审计）：GitHub 备份两步流程第二步——；第一步「保存并校验配置」成功后，才允许单独点「确认备份」上传加密完整包。
     r.querySelector("#btnBackupGithub")?.addEventListener("click", async () => {
       try {
         if (!deps.settings.ghToken) {
@@ -283,8 +267,7 @@ export function createBackup(deps) {
         say(
           `加密快照已备份到私有 Gist：${result.gistId}（密码由 GitHub 登录名 + 本机随机盐派生，盐未上传）`
         );
-        // 首次备份生成了盐：core 层已持久化，这里用真实盐刷新内存 settings，
-        // 避免下次「保存并校验配置」写回旧 settings 时把盐覆盖掉。
+        // 首次备份生成了盐：core 层已持久化，这里用真实盐刷新内存 settings，；避免下次「保存并校验配置」写回旧 settings 时把盐覆盖掉。
         if (result?.saltGenerated && result?.salt) {
           deps.settings = await store.saveSettings({ ghBackupSalt: result.salt });
           deps.m.settings = deps.settings;
@@ -381,8 +364,7 @@ export function createBackup(deps) {
           return;
         }
         await saveGitHubSettings(patch);
-        // 2026-11-25：第一步只保存并校验配置；加密密码自动取 GitHub login，无需手填。
-        // B10/R8：明确提示 Token 明文保存在本机扩展存储。
+        // 2026-11-25：第一步只保存并校验配置；加密密码自动取 GitHub login，无需手填。；B10/R8：明确提示 Token 明文保存在本机扩展存储。
         say(
           "Gist 配置已保存并校验通过（Token 以明文保存在本机，请勿在公用设备使用）；加密密码自动使用 GitHub 登录名，现在可点「备份到 GitHub」"
         );
@@ -397,8 +379,7 @@ export function createBackup(deps) {
         return;
       }
       if (!window.confirm("恢复会全量替换当前树数据与设置（含主页配置），是否继续？")) return;
-      // 2026-11-25：按条目 encrypted 决定是否要密码——明文条目直接恢复，加密条目才提示。
-      // 先读列表元信息判断；密码不落盘、不暂存。
+      // 2026-11-25：按条目 encrypted 决定是否要密码——明文条目直接恢复，加密条目才提示。；先读列表元信息判断；密码不落盘、不暂存。
       let password = "";
       const meta = (await io.getBackupList(chrome)).find((b) => b.id === backupId);
       if (meta && meta.encrypted !== false) {
